@@ -1,0 +1,4 @@
+/target
+*.ipa
+.DS_Store
+/ios/build

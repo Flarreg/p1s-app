@@ -1,0 +1,12 @@
+[package]
+name = "bambu-proto"
+description = "Typed model of the Bambu Lab local MQTT protocol (P1 series): commands, status merging, HMS codes. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
