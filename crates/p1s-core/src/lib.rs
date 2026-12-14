@@ -10,7 +10,7 @@ use std::time::Duration;
 
 pub use bambu_cam::{CameraStream, Frame};
 pub use bambu_ftps::RemoteFile;
-pub use bambu_mqtt::{Connection, Event, FatalReason};
+pub use bambu_mqtt::{Connection, Error as MqttError, Event, FatalReason};
 pub use bambu_proto::{
     AmsTray, AmsUnit, Command, Fan, GcodeState, HmsCode, Light, PrintError, PrintOptions, PrintStage, PrinterStatus,
     SpeedLevel,
@@ -219,6 +219,11 @@ impl Printer {
 
     pub async fn stop(&self) -> Result<Outcome, Error> {
         self.command(Command::Stop).await
+    }
+
+    /// Disconnect from the printer. Background reconnects stop.
+    pub async fn close(&self) {
+        self.mqtt.close().await;
     }
 
     pub async fn refresh(&self) -> Result<(), Error> {

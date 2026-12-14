@@ -1,0 +1,27 @@
+[package]
+name = "p1s-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Swift bindings (UniFFI) for p1s-core, used by the iPad app"
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "p1s_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+p1s-core.workspace = true
+bambu-proto.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+uniffi = { version = "0.33", features = ["cli", "tokio"] }
+
+[dev-dependencies]
+p1s-mock.workspace = true
+threemf.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

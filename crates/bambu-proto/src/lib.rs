@@ -17,7 +17,7 @@ mod report;
 mod status;
 
 pub use command::{Command, Fan, Light, PrintOptions, SpeedLevel, ValidationError};
-pub use hms::{HmsCode, PrintError};
+pub use hms::{HmsCode, PrintError, Severity};
 pub use report::{Ack, ModuleVersion, Report};
 pub use status::{AmsTray, AmsUnit, GcodeState, PrintStage, PrinterStatus, StatusStore};
 
