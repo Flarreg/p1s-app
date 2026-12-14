@@ -1,0 +1,15 @@
+[package]
+name = "bambu-cam"
+description = "Client for the P1-series camera stream (TLS socket on port 6000, JPEG frames)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bambu-proto.workspace = true
+bambu-tls.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tracing.workspace = true
