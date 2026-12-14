@@ -1,0 +1,454 @@
+//! A long-lived MQTT connection to one Bambu printer.
+//!
+//! [`PrinterClient::connect`] spawns a task that keeps the connection up,
+//! reconnecting with backoff, subscribes to the report topic, asks for a full
+//! snapshot on every (re)connect and folds status into a [`StatusStore`].
+//! Consumers watch [`PrinterClient::status`] and [`PrinterClient::connection`]
+//! or subscribe to the raw [`Event`] stream.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use bambu_proto::{Ack, Command, ModuleVersion, PrinterStatus, Report, StatusStore, ValidationError};
+use bambu_tls::CertPin;
+use rumqttc::{AsyncClient, ConnectReturnCode, ConnectionError, EventLoop, MqttOptions, Packet, QoS, TlsConfiguration, Transport};
+use serde_json::Value;
+use tokio::sync::{broadcast, oneshot, watch};
+use tokio::task::JoinHandle;
+
+/// Everything needed to reach a printer on the local network.
+#[derive(Debug, Clone)]
+pub struct PrinterConfig {
+    pub host: String,
+    pub serial: String,
+    pub access_code: String,
+    pub port: u16,
+    pub pin: CertPin,
+}
+
+impl PrinterConfig {
+    pub fn new(host: impl Into<String>, serial: impl Into<String>, access_code: impl Into<String>) -> Self {
+        Self {
+            host: host.into(),
+            serial: serial.into(),
+            access_code: access_code.into(),
+            port: bambu_proto::ports::MQTT,
+            pin: CertPin::trust_on_first_use(),
+        }
+    }
+}
+
+/// State of the MQTT link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Connection {
+    Connecting,
+    Connected,
+    /// Lost the link; the client keeps retrying.
+    Reconnecting { reason: String, attempt: u32 },
+    /// Stopped for good: wrong access code, changed certificate, or closed.
+    Failed(FatalReason),
+    Closed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FatalReason {
+    /// The printer refused the user name or access code.
+    BadAccessCode,
+    /// The printer presented a different certificate from the pinned one.
+    CertificateChanged(String),
+}
+
+impl std::fmt::Display for FatalReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadAccessCode => f.write_str(
+                "the printer rejected the access code; check it on the printer screen (it can change after a firmware update)",
+            ),
+            Self::CertificateChanged(msg) => f.write_str(msg),
+        }
+    }
+}
+
+/// Things that happen on the connection.
+#[derive(Debug, Clone)]
+pub enum Event {
+    Connection(Connection),
+    Status(Arc<PrinterStatus>),
+    Ack(Ack),
+    Version(Vec<ModuleVersion>),
+    /// A message the protocol model doesn't know yet.
+    Unknown(Value),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Invalid(#[from] ValidationError),
+    #[error("not connected to the printer")]
+    NotConnected,
+    #[error("the printer didn't answer within {0:?}; the command may still have worked")]
+    Timeout(Duration),
+    #[error("the printer refused `{command}`: {reason}")]
+    Refused { command: String, reason: String },
+    #[error("MQTT client error: {0}")]
+    Client(#[from] rumqttc::ClientError),
+    #[error("connection closed")]
+    Closed,
+}
+
+struct Shared {
+    store: Mutex<StatusStore>,
+    status_tx: watch::Sender<Arc<PrinterStatus>>,
+    conn_tx: watch::Sender<Connection>,
+    events: broadcast::Sender<Event>,
+    pending: Mutex<HashMap<u64, (&'static str, oneshot::Sender<Ack>)>>,
+    raw_tx: watch::Sender<Arc<Value>>,
+}
+
+/// Handle to a running connection. Cloning is cheap; the connection closes
+/// when [`PrinterClient::close`] is called or every handle is dropped.
+#[derive(Clone)]
+pub struct PrinterClient {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    client: AsyncClient,
+    request_topic: String,
+    shared: Arc<Shared>,
+    seq: AtomicU64,
+    task: Mutex<Option<JoinHandle<()>>>,
+    status_rx: watch::Receiver<Arc<PrinterStatus>>,
+    conn_rx: watch::Receiver<Connection>,
+    raw_rx: watch::Receiver<Arc<Value>>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(t) = self.task.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            t.abort();
+        }
+    }
+}
+
+/// Status messages can be tens of kilobytes (AMS data, HMS lists).
+const MAX_PACKET: usize = 1024 * 1024;
+const KEEP_ALIVE: Duration = Duration::from_secs(30);
+
+impl PrinterClient {
+    /// Start connecting. Returns immediately; watch [`Self::connection`].
+    pub fn connect(config: PrinterConfig) -> Self {
+        let client_id = format!(
+            "p1s-app-{:x}",
+            SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
+        );
+        let mut opts = MqttOptions::new(client_id, config.host.clone(), config.port);
+        opts.set_credentials(bambu_proto::LAN_USERNAME, config.access_code.clone())
+            .set_keep_alive(KEEP_ALIVE)
+            .set_clean_session(true)
+            .set_max_packet_size(MAX_PACKET, MAX_PACKET)
+            .set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(bambu_tls::client_config(
+                config.pin.clone(),
+            ))));
+        let (client, eventloop) = AsyncClient::new(opts, 64);
+
+        let (status_tx, status_rx) = watch::channel(Arc::new(PrinterStatus::default()));
+        let (conn_tx, conn_rx) = watch::channel(Connection::Connecting);
+        let (raw_tx, raw_rx) = watch::channel(Arc::new(Value::Null));
+        let (events, _) = broadcast::channel(256);
+        let shared = Arc::new(Shared {
+            store: Mutex::new(StatusStore::new()),
+            status_tx,
+            conn_tx,
+            events,
+            pending: Mutex::new(HashMap::new()),
+            raw_tx,
+        });
+
+        let report_topic = bambu_proto::report_topic(&config.serial);
+        let request_topic = bambu_proto::request_topic(&config.serial);
+        let task = tokio::spawn(run(eventloop, client.clone(), shared.clone(), report_topic, request_topic.clone()));
+
+        Self {
+            inner: Arc::new(Inner {
+                client,
+                request_topic,
+                shared,
+                seq: AtomicU64::new(1),
+                task: Mutex::new(Some(task)),
+                status_rx,
+                conn_rx,
+                raw_rx,
+            }),
+        }
+    }
+
+    /// Latest merged status; changes every time the printer reports.
+    pub fn status(&self) -> watch::Receiver<Arc<PrinterStatus>> {
+        self.inner.status_rx.clone()
+    }
+
+    /// Merged raw JSON, for debugging screens.
+    pub fn raw_status(&self) -> watch::Receiver<Arc<Value>> {
+        self.inner.raw_rx.clone()
+    }
+
+    pub fn connection(&self) -> watch::Receiver<Connection> {
+        self.inner.conn_rx.clone()
+    }
+
+    pub fn events(&self) -> broadcast::Receiver<Event> {
+        self.inner.shared.events.subscribe()
+    }
+
+    /// Wait until connected, or until the connection fails for good.
+    pub async fn wait_connected(&self, timeout: Duration) -> Result<(), Connection> {
+        let mut rx = self.connection();
+        let res = tokio::time::timeout(timeout, async {
+            loop {
+                let c = rx.borrow_and_update().clone();
+                match c {
+                    Connection::Connected => return Ok(()),
+                    Connection::Failed(_) | Connection::Closed => return Err(c),
+                    _ => {}
+                }
+                if rx.changed().await.is_err() {
+                    return Err(Connection::Closed);
+                }
+            }
+        })
+        .await;
+        res.unwrap_or_else(|_| Err(rx.borrow().clone()))
+    }
+
+    /// Wait for the first full status after connecting.
+    pub async fn wait_for_status(&self, timeout: Duration) -> Option<Arc<PrinterStatus>> {
+        let mut rx = self.status();
+        tokio::time::timeout(timeout, async {
+            loop {
+                if self.inner.shared.store.lock().unwrap_or_else(|e| e.into_inner()).update_count() > 0 {
+                    return Some(rx.borrow_and_update().clone());
+                }
+                rx.changed().await.ok()?;
+            }
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// Validate and send a command without waiting for the printer's answer.
+    /// Returns the sequence id used.
+    pub async fn send(&self, cmd: &Command) -> Result<u64, Error> {
+        cmd.validate()?;
+        let seq = self.inner.seq.fetch_add(1, Ordering::Relaxed);
+        self.publish(cmd, seq).await?;
+        Ok(seq)
+    }
+
+    async fn publish(&self, cmd: &Command, seq: u64) -> Result<(), Error> {
+        if *self.inner.conn_rx.borrow() != Connection::Connected {
+            return Err(Error::NotConnected);
+        }
+        if matches!(cmd, Command::PushAll) {
+            self.inner.shared.store.lock().unwrap_or_else(|e| e.into_inner()).expect_snapshot();
+        }
+        let payload = serde_json::to_vec(&cmd.to_json(seq)).expect("command JSON serializes");
+        // At-most-once: a command queued while offline must not fire later.
+        self.inner.client.publish(&self.inner.request_topic, QoS::AtMostOnce, false, payload).await?;
+        tracing::debug!(seq, command = cmd.name(), "sent");
+        Ok(())
+    }
+
+    /// Send a command and wait for the printer to acknowledge it.
+    ///
+    /// Not every firmware acknowledges every command; on [`Error::Timeout`]
+    /// check the status instead of assuming failure.
+    pub async fn send_and_confirm(&self, cmd: &Command, timeout: Duration) -> Result<Ack, Error> {
+        cmd.validate()?;
+        let (tx, rx) = oneshot::channel();
+        // Register before publishing so a fast ack can't arrive unclaimed.
+        let seq = self.inner.seq.fetch_add(1, Ordering::Relaxed);
+        self.inner.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(seq, (cmd.name(), tx));
+        if let Err(e) = self.publish(cmd, seq).await {
+            self.inner.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&seq);
+            return Err(e);
+        }
+        let res = tokio::time::timeout(timeout, rx).await;
+        self.inner.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&seq);
+        match res {
+            Ok(Ok(ack)) if ack.success => Ok(ack),
+            Ok(Ok(ack)) => Err(Error::Refused {
+                command: ack.command,
+                reason: ack.reason.unwrap_or_else(|| "no reason given".into()),
+            }),
+            Ok(Err(_)) => Err(Error::Closed),
+            Err(_) => Err(Error::Timeout(timeout)),
+        }
+    }
+
+    /// Ask for a fresh full snapshot.
+    pub async fn refresh(&self) -> Result<(), Error> {
+        self.send(&Command::PushAll).await.map(|_| ())
+    }
+
+    /// Disconnect and stop reconnecting.
+    pub async fn close(&self) {
+        let _ = self.inner.client.disconnect().await;
+        if let Some(t) = self.inner.task.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            t.abort();
+        }
+        self.inner.shared.set_connection(Connection::Closed);
+    }
+}
+
+impl Shared {
+    fn set_connection(&self, c: Connection) {
+        if *self.conn_tx.borrow() != c {
+            self.conn_tx.send_replace(c.clone());
+            let _ = self.events.send(Event::Connection(c));
+        }
+    }
+
+    fn handle_payload(&self, payload: &[u8]) {
+        let reports = match Report::parse(payload) {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!(error = %e, "ignoring non-JSON report");
+                return;
+            }
+        };
+        for report in reports {
+            match report {
+                Report::Status(body) => {
+                    let (status, raw) = {
+                        let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+                        store.apply(&body);
+                        (Arc::new(store.status()), Arc::new(store.raw().clone()))
+                    };
+                    self.status_tx.send_replace(status.clone());
+                    self.raw_tx.send_replace(raw);
+                    let _ = self.events.send(Event::Status(status));
+                }
+                Report::Ack(ack) => {
+                    let waiter = {
+                        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                        let key = ack
+                            .sequence_id
+                            .filter(|s| pending.get(s).is_some_and(|(name, _)| *name == ack.command))
+                            .or_else(|| {
+                                pending.iter().filter(|(_, (name, _))| *name == ack.command).map(|(k, _)| *k).min()
+                            });
+                        key.and_then(|k| pending.remove(&k))
+                    };
+                    if let Some((_, tx)) = waiter {
+                        let _ = tx.send(ack.clone());
+                    }
+                    let _ = self.events.send(Event::Ack(ack));
+                }
+                Report::Version(v) => {
+                    let _ = self.events.send(Event::Version(v));
+                }
+                Report::Other(v) => {
+                    tracing::trace!(?v, "unknown report");
+                    let _ = self.events.send(Event::Unknown(v));
+                }
+            }
+        }
+    }
+}
+
+async fn run(mut eventloop: EventLoop, client: AsyncClient, shared: Arc<Shared>, report_topic: String, request_topic: String) {
+    let mut attempt: u32 = 0;
+    loop {
+        match eventloop.poll().await {
+            Ok(rumqttc::Event::Incoming(Packet::ConnAck(_))) => {
+                attempt = 0;
+                tracing::info!("connected to printer");
+                if let Err(e) = client.subscribe(&report_topic, QoS::AtMostOnce).await {
+                    tracing::warn!(error = %e, "subscribe failed");
+                }
+                shared.store.lock().unwrap_or_else(|e| e.into_inner()).expect_snapshot();
+                let pushall = serde_json::to_vec(&Command::PushAll.to_json(0)).expect("serializes");
+                if let Err(e) = client.publish(&request_topic, QoS::AtMostOnce, false, pushall).await {
+                    tracing::warn!(error = %e, "pushall failed");
+                }
+                shared.set_connection(Connection::Connected);
+            }
+            Ok(rumqttc::Event::Incoming(Packet::Publish(p))) if p.topic == report_topic => {
+                shared.handle_payload(&p.payload);
+            }
+            Ok(_) => {}
+            Err(e) => {
+                if let Some(fatal) = classify_fatal(&e) {
+                    tracing::error!(reason = %fatal, "giving up on printer connection");
+                    shared.set_connection(Connection::Failed(fatal));
+                    return;
+                }
+                if matches!(e, ConnectionError::RequestsDone) {
+                    shared.set_connection(Connection::Closed);
+                    return;
+                }
+                attempt = attempt.saturating_add(1);
+                let reason = describe(&e);
+                tracing::warn!(attempt, %reason, "printer connection lost");
+                shared.set_connection(Connection::Reconnecting { reason, attempt });
+                tokio::time::sleep(backoff(attempt)).await;
+            }
+        }
+    }
+}
+
+/// 1 s, 2 s, 4 s … capped at 30 s.
+fn backoff(attempt: u32) -> Duration {
+    Duration::from_secs(1u64 << attempt.saturating_sub(1).min(5)).min(Duration::from_secs(30))
+}
+
+fn classify_fatal(e: &ConnectionError) -> Option<FatalReason> {
+    if let ConnectionError::ConnectionRefused(code) = e {
+        if matches!(code, ConnectReturnCode::BadUserNamePassword | ConnectReturnCode::NotAuthorized) {
+            return Some(FatalReason::BadAccessCode);
+        }
+    }
+    let text = error_chain(e);
+    text.contains("printer certificate changed").then(|| {
+        let start = text.find("printer certificate changed").unwrap_or(0);
+        FatalReason::CertificateChanged(text[start..].to_string())
+    })
+}
+
+fn error_chain(e: &(dyn std::error::Error + 'static)) -> String {
+    let mut s = e.to_string();
+    let mut src = e.source();
+    while let Some(inner) = src {
+        s.push_str(": ");
+        s.push_str(&inner.to_string());
+        src = inner.source();
+    }
+    s
+}
+
+fn describe(e: &ConnectionError) -> String {
+    match e {
+        ConnectionError::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused => {
+            "the printer refused the connection; is LAN Only Mode on and the IP right?".into()
+        }
+        ConnectionError::NetworkTimeout => "the printer didn't answer in time".into(),
+        _ => error_chain(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_grows_and_caps() {
+        assert_eq!(backoff(1), Duration::from_secs(1));
+        assert_eq!(backoff(2), Duration::from_secs(2));
+        assert_eq!(backoff(4), Duration::from_secs(8));
+        assert_eq!(backoff(20), Duration::from_secs(30));
+    }
+}
