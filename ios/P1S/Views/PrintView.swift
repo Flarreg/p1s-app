@@ -8,6 +8,7 @@ extension UTType {
 /// Pick a sliced 3MF, check plate and filaments, then upload and start it.
 struct PrintView: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(LibraryModel.self) private var library
     @Environment(Router.self) private var router
 
     @State private var showImporter = false
@@ -35,7 +36,20 @@ struct PrintView: View {
         }
         .navigationTitle("Print a file")
         .toolbar {
-            if file != nil {
+            if let file, preview != nil {
+                Menu {
+                    Button("Save to library", systemImage: "star.square.on.square") {
+                        library.add(file.data, name: displayName(file.name))
+                    }
+                    Button("Add to print queue", systemImage: "text.badge.plus") {
+                        if let saved = library.add(file.data, name: displayName(file.name)) {
+                            library.enqueue(saved, request: currentRequest(), copies: 1)
+                        }
+                    }
+                } label: {
+                    Label("Save", systemImage: "square.and.arrow.down")
+                }
+                .disabled(uploadProgress != nil)
                 Button("Choose another") { showImporter = true }
                     .disabled(uploadProgress != nil)
             }
@@ -48,6 +62,7 @@ struct PrintView: View {
         }
         .onAppear(perform: takeIncomingFile)
         .onChange(of: router.incomingFile) { _, _ in takeIncomingFile() }
+        .onChange(of: router.incomingData) { _, _ in takeIncomingFile() }
         .onChange(of: model.status?.ams.count) { _, _ in rematch() }
         .confirmationDialog(confirmTitle, isPresented: $confirm, titleVisibility: .visible) {
             Button("Upload and print") { Task { await startPrint() } }
@@ -83,18 +98,39 @@ struct PrintView: View {
     }
 
     private func takeIncomingFile() {
-        guard let url = router.incomingFile else { return }
-        router.incomingFile = nil
-        load(url)
+        if let pending = router.incomingData {
+            router.incomingData = nil
+            load(pending.data, name: pending.name)
+        } else if let url = router.incomingFile {
+            router.incomingFile = nil
+            load(url)
+        }
     }
 
     private func load(_ url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url)
+            load(try Data(contentsOf: url), name: url.lastPathComponent)
+        } catch {
+            self.error = describe(error)
+            file = nil
+            preview = nil
+        }
+    }
+
+    private func displayName(_ fileName: String) -> String {
+        var name = fileName
+        for suffix in [".3mf", ".gcode"] where name.lowercased().hasSuffix(suffix) {
+            name = String(name.dropLast(suffix.count))
+        }
+        return name
+    }
+
+    private func load(_ data: Data, name: String) {
+        do {
             let p = try model.preview(data, plate: nil)
-            file = LoadedFile(name: url.lastPathComponent, data: data)
+            file = LoadedFile(name: name, data: data)
             preview = p
             plate = p.plate
             options = defaultPrintRequest(plate: p.plate)
@@ -295,16 +331,22 @@ struct PrintView: View {
         return "Print plate \(plate) (\(Format.duration(minutes: minutes)))?"
     }
 
-    private func startPrint() async {
-        guard let file, let preview else { return }
+    /// The settings on screen, with the chosen tray for each filament.
+    private func currentRequest() -> PrintRequest {
         var request = options
         request.plate = plate
-        if request.useAms {
+        if request.useAms, let preview {
             let maxId = preview.filaments.map(\.filament).max() ?? 0
             request.trays = (0..<maxId).map { i in trayChoice[i + 1] ?? -1 }
         } else {
             request.trays = []
         }
+        return request
+    }
+
+    private func startPrint() async {
+        guard let file else { return }
+        let request = currentRequest()
         uploadProgress = 0
         error = nil
         do {

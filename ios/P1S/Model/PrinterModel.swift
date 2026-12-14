@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import SwiftUI
 import UIKit
@@ -26,6 +27,15 @@ final class PrinterModel {
     private var session: PrinterSession?
     private var observer: ObserverBridge?
     private var camera: CameraBridge?
+    private let pathMonitor = NWPathMonitor()
+    @ObservationIgnored private var wasOnline = true
+
+    /// Called on the main actor after every status update (the print queue
+    /// listens here).
+    @ObservationIgnored var onStatusChange: (@MainActor () -> Void)?
+
+    /// The live session, for the print queue.
+    var currentSession: PrinterSession? { session }
 
     struct Banner: Identifiable, Equatable {
         let id = UUID()
@@ -36,6 +46,31 @@ final class PrinterModel {
     init() {
         settings = SettingsStore.load()
         if let settings { connect(settings) }
+        // When Wi-Fi comes back (or changes), check the link at once instead
+        // of waiting for the reconnect timer.
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(online: online) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "p1s.network"))
+    }
+
+    private func networkChanged(online: Bool) {
+        defer { wasOnline = online }
+        if online && !wasOnline { wake() }
+    }
+
+    /// The app came back to the foreground or the network changed: make sure
+    /// the link is alive and the status is fresh. A link that died while the
+    /// iPad slept is replaced within a few seconds.
+    func wake() {
+        guard let session else { return }
+        Task { _ = await session.wake() }
+    }
+
+    /// Seconds since the printer last reported, if it has.
+    func secondsSinceUpdate() -> UInt32? {
+        session?.secondsSinceUpdate()
     }
 
     var isConfigured: Bool { settings != nil }
@@ -116,6 +151,7 @@ final class PrinterModel {
 
     fileprivate func receive(_ snapshot: StatusSnapshot) {
         status = snapshot
+        onStatusChange?()
     }
 
     // MARK: Commands
@@ -166,6 +202,17 @@ final class PrinterModel {
     func listFiles() async throws -> [SdFile] {
         guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
         return try await session.listFiles()
+    }
+
+    func downloadFile(_ name: String) async throws -> Data {
+        guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
+        return try await session.downloadFile(name: name)
+    }
+
+    /// Print a file that is already on the SD card, without uploading it again.
+    func printSdFile(_ data: Data, sdName: String, request: PrintRequest) async throws -> CommandResult {
+        guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
+        return try await session.printSdFile(bytes: data, sdName: sdName, request: request)
     }
 
     func deleteFile(_ name: String) async throws {

@@ -35,7 +35,7 @@ static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
 });
 
 /// Run a future on the library's runtime and wait for it from any executor.
-async fn on_runtime<T: Send + 'static>(fut: impl std::future::Future<Output = T> + Send + 'static) -> T {
+pub(crate) async fn on_runtime<T: Send + 'static>(fut: impl std::future::Future<Output = T> + Send + 'static) -> T {
     match RUNTIME.spawn(fut).await {
         Ok(v) => v,
         Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
@@ -496,6 +496,21 @@ pub struct PrintRequest {
     pub layer_inspect: bool,
 }
 
+impl PrintRequest {
+    fn to_options(&self, file: &str) -> PrintOptions {
+        let mut options = PrintOptions::new(file);
+        options.plate = self.plate.max(1);
+        options.use_ams = self.use_ams;
+        options.ams_mapping = if self.use_ams { self.trays.clone() } else { Vec::new() };
+        options.timelapse = self.timelapse;
+        options.bed_leveling = self.bed_leveling;
+        options.flow_calibration = self.flow_calibration;
+        options.vibration_calibration = self.vibration_calibration;
+        options.layer_inspect = self.layer_inspect;
+        options
+    }
+}
+
 #[uniffi::export]
 pub fn default_print_request(plate: u32) -> PrintRequest {
     let o = PrintOptions::new("");
@@ -596,7 +611,7 @@ pub fn preview_file(bytes: Vec<u8>, plate: Option<u32>) -> Result<PrintPreview, 
 /// One printer connection. Create it once per printer and keep it.
 #[derive(uniffi::Object)]
 pub struct PrinterSession {
-    printer: Printer,
+    pub(crate) printer: Printer,
     observer_task: Mutex<Option<JoinHandle<()>>>,
     camera_task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -819,15 +834,7 @@ impl PrinterSession {
     ) -> Result<CommandResult, P1sError> {
         let printer = self.printer.clone();
         let file_name = sanitize_file_name(&file_name);
-        let mut options = PrintOptions::new(file_name.clone());
-        options.plate = request.plate.max(1);
-        options.use_ams = request.use_ams;
-        options.ams_mapping = if request.use_ams { request.trays } else { Vec::new() };
-        options.timelapse = request.timelapse;
-        options.bed_leveling = request.bed_leveling;
-        options.flow_calibration = request.flow_calibration;
-        options.vibration_calibration = request.vibration_calibration;
-        options.layer_inspect = request.layer_inspect;
+        let options = request.to_options(&file_name);
         let outcome = on_runtime(async move {
             printer
                 .upload_and_print(&bytes, &file_name, options, |sent, total| {
@@ -873,6 +880,44 @@ impl PrinterSession {
         }
     }
 
+    /// Call when the app comes to the foreground or the network changes. Checks
+    /// the link within a few seconds and reconnects at once if it died while
+    /// the iPad slept. Returns true when the link is known to work.
+    pub async fn wake(&self) -> bool {
+        let printer = self.printer.clone();
+        on_runtime(async move { printer.wake().await }).await
+    }
+
+    /// Seconds since the printer last reported anything.
+    pub fn seconds_since_update(&self) -> Option<u32> {
+        self.printer
+            .last_report_age()
+            .map(|d| d.as_secs().min(u32::MAX as u64) as u32)
+    }
+
+    /// Download a file from the SD card, e.g. to look at a 3MF before reprinting it.
+    pub async fn download_file(&self, name: String) -> Result<Vec<u8>, P1sError> {
+        let printer = self.printer.clone();
+        Ok(on_runtime(async move { printer.download_file(&name).await }).await?)
+    }
+
+    /// Start a 3MF that is already on the SD card. `bytes` is its content from
+    /// [`download_file`](Self::download_file), used to check the plate and trays.
+    pub async fn print_sd_file(
+        &self,
+        bytes: Vec<u8>,
+        sd_name: String,
+        request: PrintRequest,
+    ) -> Result<CommandResult, P1sError> {
+        let printer = self.printer.clone();
+        let options = request.to_options(&sd_name);
+        Ok(
+            on_runtime(async move { printer.print_sd_file(&bytes, &sd_name, options).await })
+                .await?
+                .into(),
+        )
+    }
+
     /// Disconnect. The session can't be used afterwards.
     pub async fn close(&self) {
         self.stop_tasks();
@@ -881,8 +926,11 @@ impl PrinterSession {
     }
 }
 
+mod library;
+pub use library::*;
+
 /// SD card names: keep it short, ASCII and free of path separators.
-fn sanitize_file_name(name: &str) -> String {
+pub(crate) fn sanitize_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let mut out: String = base
         .chars()

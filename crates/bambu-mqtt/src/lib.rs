@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bambu_proto::{Ack, Command, ModuleVersion, PrinterStatus, Report, StatusStore, ValidationError};
 use bambu_tls::CertPin;
@@ -17,7 +17,7 @@ use rumqttc::{
     AsyncClient, ConnectReturnCode, ConnectionError, EventLoop, MqttOptions, Packet, QoS, TlsConfiguration, Transport,
 };
 use serde_json::Value;
-use tokio::sync::{broadcast, oneshot, watch};
+use tokio::sync::{broadcast, oneshot, watch, Notify};
 use tokio::task::JoinHandle;
 
 /// Everything needed to reach a printer on the local network.
@@ -110,6 +110,10 @@ struct Shared {
     events: broadcast::Sender<Event>,
     pending: Mutex<HashMap<u64, (&'static str, oneshot::Sender<Ack>)>>,
     raw_tx: watch::Sender<Arc<Value>>,
+    /// When the printer last sent anything on the report topic.
+    last_message: Mutex<Option<Instant>>,
+    /// Wakes the run loop: ends a backoff wait, or forces a fresh connection.
+    kick: Notify,
 }
 
 /// Handle to a running connection. Cloning is cheap; the connection closes
@@ -173,6 +177,8 @@ impl PrinterClient {
             events,
             pending: Mutex::new(HashMap::new()),
             raw_tx,
+            last_message: Mutex::new(None),
+            kick: Notify::new(),
         });
 
         let report_topic = bambu_proto::report_topic(&config.serial);
@@ -339,6 +345,56 @@ impl PrinterClient {
         self.send(&Command::PushAll).await.map(|_| ())
     }
 
+    /// How long ago the printer last reported anything, if it ever did.
+    pub fn last_message_age(&self) -> Option<Duration> {
+        self.inner.shared.last_message().map(|t| t.elapsed())
+    }
+
+    /// Drop the current link and connect again straight away, skipping any
+    /// backoff wait. Does nothing after a fatal failure or [`Self::close`].
+    pub fn reconnect_now(&self) {
+        if matches!(*self.inner.conn_rx.borrow(), Connection::Failed(_) | Connection::Closed) {
+            return;
+        }
+        self.inner.shared.kick.notify_one();
+    }
+
+    /// Call when the app comes back to the foreground or the network changes.
+    ///
+    /// A link can die silently while a device sleeps, and keep-alive takes up
+    /// to a minute to notice. This checks within `probe` instead: if nothing
+    /// arrived for `stale_after`, it asks for a full report, and if that
+    /// doesn't arrive within `probe` it reconnects at once. While already
+    /// reconnecting it skips the backoff wait. Returns `true` when the link
+    /// is known to be working afterwards.
+    pub async fn wake(&self, stale_after: Duration, probe: Duration) -> bool {
+        let conn = self.inner.conn_rx.borrow().clone();
+        match conn {
+            Connection::Failed(_) | Connection::Closed => return false,
+            Connection::Connected => {}
+            Connection::Connecting | Connection::Reconnecting { .. } => {
+                self.inner.shared.kick.notify_one();
+                return false;
+            }
+        }
+        if self.last_message_age().is_some_and(|age| age < stale_after) {
+            return true;
+        }
+        let before = self.inner.shared.last_message();
+        if self.refresh().await.is_ok() {
+            let deadline = Instant::now() + probe;
+            while Instant::now() < deadline {
+                if self.inner.shared.last_message() != before {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+        tracing::info!("no answer from the printer; reconnecting");
+        self.inner.shared.kick.notify_one();
+        false
+    }
+
     /// Disconnect and stop reconnecting.
     pub async fn close(&self) {
         let _ = self.inner.client.disconnect().await;
@@ -350,6 +406,10 @@ impl PrinterClient {
 }
 
 impl Shared {
+    fn last_message(&self) -> Option<Instant> {
+        *self.last_message.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn set_connection(&self, c: Connection) {
         if *self.conn_tx.borrow() != c {
             self.conn_tx.send_replace(c.clone());
@@ -358,6 +418,7 @@ impl Shared {
     }
 
     fn handle_payload(&self, payload: &[u8]) {
+        *self.last_message.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         let reports = match Report::parse(payload) {
             Ok(r) => r,
             Err(e) => {
@@ -418,7 +479,21 @@ async fn run(
 ) {
     let mut attempt: u32 = 0;
     loop {
-        match eventloop.poll().await {
+        let polled = tokio::select! {
+            r = eventloop.poll() => r,
+            _ = shared.kick.notified() => {
+                // Throw the link away; the next poll connects afresh. Nothing
+                // queued may be sent on the new link (commands are at-most-once).
+                eventloop.clean();
+                eventloop.pending.clear();
+                shared.set_connection(Connection::Reconnecting {
+                    reason: "checking the connection".into(),
+                    attempt: 0,
+                });
+                continue;
+            }
+        };
+        match polled {
             Ok(rumqttc::Event::Incoming(Packet::ConnAck(_))) => {
                 attempt = 0;
                 tracing::info!("connected to printer");
@@ -450,7 +525,10 @@ async fn run(
                 let reason = describe(&e);
                 tracing::warn!(attempt, %reason, "printer connection lost");
                 shared.set_connection(Connection::Reconnecting { reason, attempt });
-                tokio::time::sleep(backoff(attempt)).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(backoff(attempt)) => {}
+                    _ = shared.kick.notified() => {}
+                }
             }
         }
     }

@@ -321,3 +321,61 @@ async fn ftps_works_when_server_only_speaks_tls13() {
     }
     assert_eq!(ftp.list("/").await.unwrap().len(), 6);
 }
+
+#[tokio::test]
+async fn wake_recovers_a_link_that_died_silently() {
+    let m = mock().await;
+    let p = connected(&m).await;
+    assert!(
+        p.wake_with(Duration::ZERO, Duration::from_secs(2)).await,
+        "a live link answers"
+    );
+    assert_eq!(m.mqtt_sessions(), 1);
+
+    // The socket stays open but nothing flows, as after an iPad sleeps on Wi-Fi.
+    m.silence_open_connections();
+    let started = std::time::Instant::now();
+    assert!(
+        !p.wake_with(Duration::ZERO, Duration::from_millis(500)).await,
+        "the dead link is noticed"
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    p.wait_connected(WAIT).await.expect("reconnects");
+    assert_eq!(m.mqtt_sessions(), 2);
+    tokio::time::timeout(WAIT, async {
+        while p.last_report_age().is_none_or(|a| a > Duration::from_millis(300)) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("reports flow on the new link");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "much quicker than keep-alive"
+    );
+    p.command(Command::SetLight(Light::Chamber, false))
+        .await
+        .expect("commands work again");
+}
+
+#[tokio::test]
+async fn wake_skips_the_backoff_wait() {
+    let mut cfg = MockConfig::for_tests();
+    cfg.identity = Some(p1s_mock::Identity::generate(&cfg.serial).unwrap());
+    let m = MockPrinter::start(cfg.clone()).await.unwrap();
+    cfg.mqtt_port = m.mqtt_addr.port();
+    let p = connected(&m).await;
+    drop(m);
+    // Let the client fail a few times so its backoff grows to 4 s.
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    let m2 = start_on_port(&cfg).await;
+    let started = std::time::Instant::now();
+    p.wake().await;
+    p.wait_connected(WAIT).await.expect("reconnects");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "took {:?}",
+        started.elapsed()
+    );
+    drop(m2);
+}

@@ -62,6 +62,9 @@ async fn write_packet<S: AsyncWrite + Unpin>(s: &mut S, p: Packet) -> std::io::R
 }
 
 async fn session<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, shared: Arc<Shared>) -> std::io::Result<()> {
+    use std::sync::atomic::Ordering;
+    let id = shared.next_session.fetch_add(1, Ordering::SeqCst);
+    let silent = || id < shared.silent_below.load(Ordering::SeqCst);
     let mut buf = BytesMut::with_capacity(4096);
     let Some(Packet::Connect(connect)) = read_packet(&mut s, &mut buf).await? else {
         return Ok(());
@@ -89,6 +92,9 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, shared: Arc<Shared
         tokio::select! {
             pkt = read_packet(&mut s, &mut buf) => {
                 let Some(pkt) = pkt? else { return Ok(()) };
+                if silent() {
+                    continue;
+                }
                 match pkt {
                     Packet::Subscribe(sub) => {
                         let codes = sub.filters.iter().map(|f| {
@@ -118,6 +124,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, shared: Arc<Shared
             }
             msg = reports.recv() => {
                 match msg {
+                    Ok(_) if silent() => {}
                     Ok(payload) if subscribed => {
                         write_packet(&mut s, Packet::Publish(Publish::new(report_topic.clone(), QoS::AtMostOnce, payload))).await?;
                     }

@@ -221,6 +221,24 @@ impl Printer {
         self.command(Command::Stop).await
     }
 
+    /// Call when the app returns to the foreground or the network changes:
+    /// checks the link within a few seconds and reconnects at once if it died.
+    /// Returns `true` when the link is known to be working.
+    pub async fn wake(&self) -> bool {
+        self.wake_with(Duration::from_secs(10), Duration::from_secs(4)).await
+    }
+
+    /// [`Self::wake`] with explicit timings: check the link when nothing
+    /// arrived for `stale_after`, and give the printer `probe` to answer.
+    pub async fn wake_with(&self, stale_after: Duration, probe: Duration) -> bool {
+        self.mqtt.wake(stale_after, probe).await
+    }
+
+    /// How long ago the printer last reported anything.
+    pub fn last_report_age(&self) -> Option<Duration> {
+        self.mqtt.last_message_age()
+    }
+
     /// Disconnect from the printer. Background reconnects stop.
     pub async fn close(&self) {
         self.mqtt.close().await;
@@ -282,12 +300,39 @@ impl Printer {
         &self,
         bytes: &[u8],
         file_name: &str,
-        mut options: PrintOptions,
+        options: PrintOptions,
         progress: impl FnMut(u64, u64),
     ) -> Result<Outcome, Error> {
+        let options = self.prepare_print(bytes, file_name, options)?;
+        let mut ftp = self.files().await?;
+        ftp.upload_bytes(bytes, &options.file, progress).await?;
+        let _ = ftp.quit().await;
+        self.command(Command::StartPrint(options)).await
+    }
+
+    /// Download a file from the SD card, e.g. to preview a 3MF before reprinting it.
+    pub async fn download_file(&self, name: &str) -> Result<Vec<u8>, Error> {
+        let mut ftp = self.files().await?;
+        let bytes = ftp.download(name).await?;
+        let _ = ftp.quit().await;
+        Ok(bytes)
+    }
+
+    /// Start a 3MF that is already on the SD card. `bytes` is its content
+    /// (from [`Self::download_file`]), used to check the plate and match trays.
+    pub async fn print_sd_file(&self, bytes: &[u8], sd_name: &str, options: PrintOptions) -> Result<Outcome, Error> {
+        let options = self.prepare_print(bytes, sd_name, options)?;
+        self.command(Command::StartPrint(options)).await
+    }
+
+    /// Checks shared by both ways of starting a print.
+    fn prepare_print(&self, bytes: &[u8], file_name: &str, mut options: PrintOptions) -> Result<PrintOptions, Error> {
         let status = self.current_status();
         if let Some(state) = status.state.as_ref().filter(|s| s.is_active()) {
             return Err(Error::Busy(state.label().to_string()));
+        }
+        if status.sd_card == Some(false) {
+            return Err(Error::NotPrintable("there's no microSD card in the printer".into()));
         }
         let plan = plan_print(bytes, Some(options.plate), &status)?;
         if options.use_ams && options.ams_mapping.is_empty() {
@@ -306,12 +351,7 @@ impl Printer {
             options.ams_mapping = plan.mapping.mapping.clone();
         }
         options.file = file_name.trim_start_matches('/').to_string();
-
-        let mut ftp = self.files().await?;
-        ftp.upload_bytes(bytes, &options.file, progress).await?;
-        let _ = ftp.quit().await;
-
-        self.command(Command::StartPrint(options)).await
+        Ok(options)
     }
 }
 

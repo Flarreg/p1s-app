@@ -2,14 +2,22 @@ import SwiftUI
 
 @main
 struct P1SApp: App {
-    @State private var model = PrinterModel()
+    @State private var model: PrinterModel
+    @State private var library: LibraryModel
     @State private var router = Router()
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let printer = PrinterModel()
+        _model = State(initialValue: printer)
+        _library = State(initialValue: LibraryModel(printer: printer))
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(library)
                 .environment(router)
                 .onOpenURL { url in
                     // A .3mf shared from Files or another app.
@@ -21,7 +29,7 @@ struct P1SApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                Task { await model.refresh() }
+                model.wake()
             case .background:
                 model.stopCamera()
             default:
@@ -37,9 +45,16 @@ struct P1SApp: App {
 final class Router {
     var section: Section? = .dashboard
     var incomingFile: URL?
+    /// A file handed over from the library to print with full settings.
+    var incomingData: PendingPrint?
+
+    struct PendingPrint: Equatable {
+        let data: Data
+        let name: String
+    }
 
     enum Section: String, CaseIterable, Identifiable {
-        case dashboard, camera, print, files, controls, settings
+        case dashboard, camera, print, library, queue, files, controls, settings
         var id: String { rawValue }
 
         var title: String {
@@ -47,6 +62,8 @@ final class Router {
             case .dashboard: "Dashboard"
             case .camera: "Camera"
             case .print: "Print a file"
+            case .library: "Library"
+            case .queue: "Print queue"
             case .files: "SD card"
             case .controls: "Controls"
             case .settings: "Printer"
@@ -58,6 +75,8 @@ final class Router {
             case .dashboard: "gauge.with.dots.needle.67percent"
             case .camera: "video"
             case .print: "printer"
+            case .library: "star.square.on.square"
+            case .queue: "list.number"
             case .files: "sdcard"
             case .controls: "slider.horizontal.3"
             case .settings: "gearshape"

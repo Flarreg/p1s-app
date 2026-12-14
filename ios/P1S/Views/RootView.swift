@@ -36,6 +36,8 @@ struct RootView: View {
         case .dashboard: DashboardView()
         case .camera: CameraView()
         case .print: PrintView()
+        case .library: LibraryView()
+        case .queue: QueueView()
         case .files: FilesView()
         case .controls: ControlsView()
         case .settings: SetupView(isFirstRun: false)
@@ -64,6 +66,17 @@ struct ConnectionFooter: View {
                     .font(.caption.weight(.semibold))
             case .reconnecting(let reason, _):
                 Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            case .connected:
+                // A link can look open while the printer has gone quiet.
+                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                    if let age = model.secondsSinceUpdate(), age >= 20 {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("No update for \(age) s. The status may be out of date.")
+                                .font(.caption).foregroundStyle(.orange)
+                            Button("Check now") { model.wake() }.font(.caption.weight(.semibold))
+                        }
+                    }
+                }
             case .closed:
                 Button("Connect") { model.reconnect() }.font(.caption.weight(.semibold))
             default:

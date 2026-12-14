@@ -2,10 +2,14 @@ import SwiftUI
 
 struct FilesView: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(LibraryModel.self) private var library
+    @Environment(Router.self) private var router
     @State private var files: [SdFile] = []
     @State private var loading = false
     @State private var error: String?
     @State private var toDelete: SdFile?
+    @State private var toReprint: SdFile?
+    @State private var working: String?
 
     var body: some View {
         List {
@@ -23,10 +27,24 @@ struct FilesView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    if working == file.name { ProgressView() }
                 }
                 .swipeActions {
                     if !file.isDir {
                         Button("Delete", role: .destructive) { toDelete = file }
+                    }
+                }
+                .swipeActions(edge: .leading) {
+                    if isPrintable(file) {
+                        Button("Print again") { toReprint = file }.tint(.green)
+                        Button("Save to library") { Task { await save(file) } }.tint(.yellow)
+                    }
+                }
+                .contextMenu {
+                    if isPrintable(file) {
+                        Button("Print again", systemImage: "printer") { toReprint = file }
+                        Button("Save to library", systemImage: "star.square.on.square") { Task { await save(file) } }
                     }
                 }
             }
@@ -55,6 +73,58 @@ struct FilesView: View {
             }
         } message: {
             Text("This can't be undone.")
+        }
+        .confirmationDialog(
+            "Print \(toReprint?.name ?? "") again?",
+            isPresented: Binding(get: { toReprint != nil }, set: { if !$0 { toReprint = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Print again") {
+                if let file = toReprint { Task { await reprint(file) } }
+            }
+        } message: {
+            Text("Uses the file already on the SD card, with AMS trays matched automatically. Make sure the build plate is clear.")
+        }
+    }
+
+    private func isPrintable(_ file: SdFile) -> Bool {
+        !file.isDir && file.name.lowercased().hasSuffix(".3mf")
+    }
+
+    private func reprint(_ file: SdFile) async {
+        if let s = model.status, s.jobActive {
+            model.show(text: "The printer is busy with \(s.jobName ?? "a job")", isError: true)
+            return
+        }
+        working = file.name
+        defer { working = nil }
+        do {
+            // The 3MF is read back to pick the plate and match filaments; it
+            // isn't uploaded again.
+            let data = try await model.downloadFile(file.name)
+            let preview = try model.preview(data, plate: nil)
+            let result = try await model.printSdFile(data, sdName: file.name,
+                                                     request: defaultPrintRequest(plate: preview.plate))
+            model.show(text: result == .confirmed ? "Print started" : "Print sent, waiting for the printer",
+                       isError: false)
+            router.section = .dashboard
+        } catch {
+            model.show(error)
+        }
+    }
+
+    private func save(_ file: SdFile) async {
+        working = file.name
+        defer { working = nil }
+        do {
+            let data = try await model.downloadFile(file.name)
+            var name = file.name
+            for suffix in [".3mf", ".gcode"] where name.lowercased().hasSuffix(suffix) {
+                name = String(name.dropLast(suffix.count))
+            }
+            library.add(data, name: name)
+        } catch {
+            model.show(error)
         }
     }
 

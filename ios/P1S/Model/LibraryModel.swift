@@ -1,0 +1,218 @@
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+
+/// Saved models, favorites and the print queue.
+///
+/// Wraps the Rust `PrintLibrary`, which stores everything under
+/// Application Support/Library. The queue never starts a print by itself:
+/// after each print the person confirms the build plate is clear.
+@MainActor
+@Observable
+final class LibraryModel {
+    private(set) var models: [SavedModel] = []
+    private(set) var queue: [QueueEntry] = []
+    private(set) var next: QueueNext = .empty
+    private(set) var uploadProgress: Double?
+    /// Set when the library couldn't be opened; the screens show it.
+    private(set) var loadError: String?
+
+    var search = "" { didSet { reloadModels() } }
+    var favoritesOnly = false { didSet { reloadModels() } }
+
+    private let printer: PrinterModel
+    private var library: PrintLibrary?
+    private var thumbnails: [String: UIImage] = [:]
+
+    init(printer: PrinterModel) {
+        self.printer = printer
+        open()
+        printer.onStatusChange = { [weak self] in self?.statusChanged() }
+    }
+
+    private static var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Library", isDirectory: true)
+    }
+
+    private func open() {
+        do {
+            try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+            library = try PrintLibrary.open(directory: Self.directory.path)
+            loadError = nil
+        } catch {
+            // A damaged index is set aside by Rust; opening again starts fresh.
+            loadError = describe(error)
+            library = try? PrintLibrary.open(directory: Self.directory.path)
+        }
+        reload()
+    }
+
+    func reload() {
+        reloadModels()
+        reloadQueue()
+    }
+
+    private func reloadModels() {
+        models = library?.models(favoritesOnly: favoritesOnly, search: search) ?? []
+    }
+
+    private func reloadQueue() {
+        guard let library else { return }
+        queue = library.queue()
+        if let session = printer.currentSession {
+            next = library.next(session: session)
+        } else {
+            next = queue.contains { $0.state == .waiting } ? .printerUnknown : .empty
+        }
+    }
+
+    // MARK: Models
+
+    @discardableResult
+    func add(_ data: Data, name: String, site: String? = nil, url: String? = nil) -> SavedModel? {
+        guard let library else { return nil }
+        do {
+            let model = try library.addModel(bytes: data, name: name, sourceSite: site, sourceUrl: url)
+            reloadModels()
+            printer.show(text: "Saved \(model.name) to your library", isError: false)
+            return model
+        } catch {
+            printer.show(error)
+            return nil
+        }
+    }
+
+    func add(contentsOf url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            add(data, name: url.deletingPathExtension().deletingPathExtension().lastPathComponent)
+        } catch {
+            printer.show(error)
+        }
+    }
+
+    func toggleFavorite(_ model: SavedModel) {
+        run { try $0.setFavorite(id: model.id, favorite: !model.favorite) }
+    }
+
+    func rename(_ model: SavedModel, to name: String) {
+        run { try $0.renameModel(id: model.id, name: name) }
+    }
+
+    func remove(_ model: SavedModel) {
+        run { try $0.removeModel(id: model.id) }
+        thumbnails[model.id] = nil
+    }
+
+    func data(for model: SavedModel) -> Data? {
+        try? library?.modelBytes(id: model.id)
+    }
+
+    func thumbnail(for model: SavedModel) -> UIImage? {
+        if let cached = thumbnails[model.id] { return cached }
+        guard model.hasThumbnail, let png = library?.thumbnail(id: model.id),
+              let image = UIImage(data: png) else { return nil }
+        thumbnails[model.id] = image
+        return image
+    }
+
+    // MARK: Queue
+
+    func enqueue(_ model: SavedModel, request: PrintRequest, copies: UInt32) {
+        let added = run { lib in
+            _ = try lib.enqueue(modelId: model.id, request: request, copies: copies)
+        }
+        guard added else { return }
+        printer.show(text: copies == 1 ? "Added \(model.name) to the queue"
+                                       : "Added \(copies) × \(model.name) to the queue", isError: false)
+    }
+
+    func remove(_ entry: QueueEntry) { run { try $0.removeItem(id: entry.id) } }
+    func retry(_ entry: QueueEntry) { run { try $0.retryItem(id: entry.id) } }
+    func clearFinished() { run { try $0.clearFinished() } }
+
+    func move(from source: IndexSet, to destination: Int) {
+        guard let from = source.first, queue.indices.contains(from) else { return }
+        let id = queue[from].id
+        // SwiftUI's destination counts the moved row itself when moving down.
+        let target = destination > from ? destination - 1 : destination
+        run { try $0.moveItem(id: id, toIndex: UInt32(target)) }
+    }
+
+    /// The person says the build plate is clear: start the next print.
+    func plateIsClearStartNext() async {
+        run { try $0.confirmPlateClear() }
+        await startNext()
+    }
+
+    func startNext() async {
+        guard let library, let session = printer.currentSession else {
+            printer.show(text: "Not connected to the printer", isError: true)
+            return
+        }
+        uploadProgress = 0
+        defer {
+            uploadProgress = nil
+            reloadQueue()
+        }
+        let bridge = QueueProgressBridge { sent, total in
+            let fraction = total == 0 ? 0 : Double(sent) / Double(total)
+            Task { @MainActor [weak self] in
+                if self?.uploadProgress != nil { self?.uploadProgress = fraction }
+            }
+        }
+        do {
+            let result = try await library.startNext(session: session, progress: bridge)
+            printer.show(text: result == .confirmed ? "Next print started" : "Next print sent, waiting for the printer",
+                         isError: false)
+        } catch {
+            printer.show(error)
+        }
+    }
+
+    private func statusChanged() {
+        guard let library, let session = printer.currentSession else { return }
+        do {
+            let notices = try library.observe(session: session)
+            if !notices.isEmpty { reloadModels() }
+            for notice in notices {
+                switch notice {
+                case let .finished(_, name, copiesLeft):
+                    printer.show(text: copiesLeft > 0
+                                 ? "\(name) finished. Clear the plate to start the next copy."
+                                 : "\(name) finished", isError: false)
+                case let .failed(_, name, reason):
+                    printer.show(text: "\(name) failed: \(reason)", isError: true)
+                case .started:
+                    break
+                }
+            }
+        } catch {
+            printer.show(error)
+        }
+        reloadQueue()
+    }
+
+    @discardableResult
+    private func run(_ op: (PrintLibrary) throws -> Void) -> Bool {
+        guard let library else { return false }
+        defer { reload() }
+        do {
+            try op(library)
+            return true
+        } catch {
+            printer.show(error)
+            return false
+        }
+    }
+}
+
+private final class QueueProgressBridge: ProgressObserver, @unchecked Sendable {
+    private let handler: (UInt64, UInt64) -> Void
+    init(_ handler: @escaping (UInt64, UInt64) -> Void) { self.handler = handler }
+    func onProgress(sentBytes: UInt64, totalBytes: UInt64) { handler(sentBytes, totalBytes) }
+}

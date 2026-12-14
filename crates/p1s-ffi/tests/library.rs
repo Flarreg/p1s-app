@@ -1,0 +1,133 @@
+//! The model library and print queue, driven through the Swift API against
+//! the simulated P1S.
+
+use std::io::Write;
+use std::time::Duration;
+
+use p1s_ffi::*;
+use p1s_mock::{MockConfig, MockPrinter};
+
+fn settings(m: &MockPrinter) -> PrinterSettings {
+    PrinterSettings {
+        name: "Mock".into(),
+        host: "127.0.0.1".into(),
+        serial: m.serial.clone(),
+        access_code: m.access_code.clone(),
+        cert_fingerprint: None,
+        mqtt_port: Some(m.mqtt_addr.port()),
+        ftps_port: Some(m.ftps_addr.port()),
+        camera_port: Some(m.camera_addr.port()),
+    }
+}
+
+fn sliced_3mf() -> Vec<u8> {
+    let info = r##"<config><plate><metadata key="index" value="1"/><metadata key="prediction" value="1800"/>
+        <filament id="1" type="PETG" color="#FF0000" used_g="5"/></plate></config>"##;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("Metadata/slice_info.config", o).unwrap();
+        z.write_all(info.as_bytes()).unwrap();
+        z.start_file("Metadata/plate_1.gcode", o).unwrap();
+        z.write_all(b"G28\n").unwrap();
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+async fn eventually(what: &str, f: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test]
+async fn queue_prints_copies_and_waits_for_a_clear_plate() {
+    let m = MockPrinter::start(MockConfig::for_tests()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let lib = PrintLibrary::open(dir.path().to_string_lossy().into_owned()).unwrap();
+
+    let model = lib
+        .add_model(sliced_3mf(), "Cable clip".into(), Some("Printables".into()), None)
+        .unwrap();
+    assert_eq!(model.plates[0].print_minutes, Some(30));
+    lib.set_favorite(model.id.clone(), true).unwrap();
+    assert_eq!(lib.models(true, "clip".into()).len(), 1);
+    assert!(lib.models(false, "bracket".into()).is_empty());
+
+    let entry = lib.enqueue(model.id.clone(), default_print_request(1), 2).unwrap();
+    assert_eq!(entry.model_name, "Cable clip");
+    assert_eq!(entry.state, QueueState::Waiting);
+    // Unsliced plates are refused up front.
+    assert!(lib.enqueue(model.id.clone(), default_print_request(2), 1).is_err());
+
+    let session = PrinterSession::new(settings(&m)).unwrap();
+    session.wait_connected(10).await.unwrap();
+    eventually("first status", || session.status().has_data).await;
+    assert_eq!(
+        lib.next(session.clone()),
+        QueueNext::Ready {
+            item_id: entry.id.clone()
+        }
+    );
+
+    lib.start_next(session.clone(), None).await.unwrap();
+    eventually("printing", || session.status().job_active).await;
+    let notices = lib.observe(session.clone()).unwrap();
+    assert!(notices.iter().all(|n| !matches!(n, QueueNotice::Failed { .. })));
+    assert_eq!(
+        lib.next(session.clone()),
+        QueueNext::Printing {
+            item_id: entry.id.clone()
+        }
+    );
+    assert_eq!(lib.queue()[0].state, QueueState::Printing);
+    // A second start while printing is refused, not queued twice.
+    assert!(matches!(
+        lib.start_next(session.clone(), None).await,
+        Err(P1sError::Busy { .. })
+    ));
+
+    // The print finishes: one copy left, and the queue waits for a clear plate.
+    m.with_state(|s| {
+        s.gcode_state = "FINISH".into();
+        s.percent = 100;
+    });
+    eventually("finished", || !session.status().job_active).await;
+    let notices = lib.observe(session.clone()).unwrap();
+    assert!(notices
+        .iter()
+        .any(|n| matches!(n, QueueNotice::Finished { copies_left: 1, model_name, .. } if model_name == "Cable clip")));
+    assert_eq!(
+        lib.next(session.clone()),
+        QueueNext::ClearPlate {
+            next_item_id: entry.id.clone()
+        }
+    );
+    match lib.start_next(session.clone(), None).await {
+        Err(P1sError::Busy { message }) => assert!(message.contains("clear")),
+        other => panic!("expected a clear-plate refusal, got {other:?}"),
+    }
+
+    lib.confirm_plate_clear().unwrap();
+    assert_eq!(
+        lib.next(session.clone()),
+        QueueNext::Ready {
+            item_id: entry.id.clone()
+        }
+    );
+    lib.start_next(session.clone(), None).await.unwrap();
+    eventually("printing again", || session.status().job_active).await;
+
+    // The library survives a reopen, with the print counted.
+    drop(lib);
+    let lib = PrintLibrary::open(dir.path().to_string_lossy().into_owned()).unwrap();
+    assert!(lib.models(false, String::new())[0].print_count >= 1);
+    assert_eq!(lib.queue()[0].copies, 1);
+    session.close().await;
+}

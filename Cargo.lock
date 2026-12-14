@@ -859,11 +859,26 @@ version = "0.1.0"
 dependencies = [
  "bambu-proto",
  "p1s-core",
+ "p1s-library",
  "p1s-mock",
+ "tempfile",
  "thiserror",
  "threemf",
  "tokio",
  "uniffi",
+ "zip",
+]
+
+[[package]]
+name = "p1s-library"
+version = "0.1.0"
+dependencies = [
+ "bambu-proto",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "threemf",
  "zip",
 ]
 

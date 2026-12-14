@@ -113,6 +113,10 @@ pub(crate) struct Shared {
     pub reports: broadcast::Sender<Vec<u8>>,
     /// Set when the printer "powers off", ending every open connection.
     pub shutdown: tokio::sync::watch::Sender<bool>,
+    /// MQTT sessions numbered below this go silent: they stay open but
+    /// nothing is read or written, like a link that died while an iPad slept.
+    pub silent_below: std::sync::atomic::AtomicU64,
+    pub next_session: std::sync::atomic::AtomicU64,
 }
 
 impl Shared {
@@ -173,6 +177,8 @@ impl MockPrinter {
             sim: Mutex::new(SimState::new()),
             reports,
             shutdown,
+            silent_below: std::sync::atomic::AtomicU64::new(0),
+            next_session: std::sync::atomic::AtomicU64::new(0),
         });
 
         let tasks = vec![
@@ -191,6 +197,19 @@ impl MockPrinter {
             shared,
             tasks,
         })
+    }
+
+    /// Make every open MQTT connection go silent without closing it, as when
+    /// a Wi-Fi link dies under a sleeping device. New connections work.
+    pub fn silence_open_connections(&self) {
+        use std::sync::atomic::Ordering;
+        let next = self.shared.next_session.load(Ordering::SeqCst);
+        self.shared.silent_below.store(next, Ordering::SeqCst);
+    }
+
+    /// Number of MQTT connections accepted so far.
+    pub fn mqtt_sessions(&self) -> u64 {
+        self.shared.next_session.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// A copy of the simulated printer state.

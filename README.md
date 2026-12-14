@@ -21,7 +21,8 @@ real P1S**. The iPad app is in progress.
 | `p1s-core` | One `Printer` handle that ties the above together, used by the CLI and the iPad app. |
 | `p1s-cli` | The `p1s` command. |
 | `p1s-mock` | A simulated P1S (MQTT, FTPS and camera over TLS) for testing without a printer. |
-| `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, used by the iPad app. |
+| `p1s-library` | Saved models, favorites and a print queue that waits for you to clear the plate between prints. |
+| `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core` and `p1s-library`, used by the iPad app. |
 | `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, SD card, controls. |
 
 ## Before you start: put the printer in LAN Only + Developer Mode
@@ -96,8 +97,18 @@ The app is SwiftUI on top of the Rust core through `p1s-ffi`. Screens:
 dashboard (job, temperatures, fans, AMS, alerts, camera), camera, print a
 sliced 3MF (plate picker, filament-to-tray matching, calibration options,
 upload progress), SD card files, and controls (temperatures with presets,
-fans, speed, light, axis moves, G-code console). The access code is kept in
-the iPad's Keychain.
+fans, speed, light, axis moves, G-code console), a library of saved models
+with favorites and search, and a print queue. The access code is kept in the
+iPad's Keychain.
+
+The queue never starts a print on its own. When a print ends it waits until
+you tap "The plate is clear, start next", so a finished part is never printed
+over. Each queued item keeps its plate, copies and print settings.
+
+When the iPad wakes or Wi-Fi comes back, the app checks the link at once and
+replaces a connection that died while asleep within a few seconds, instead of
+waiting for the next reconnect attempt. Files on the SD card can be printed
+again without uploading them, or saved to the library.
 
 Building it needs a Mac with Xcode, so it's built on GitHub Actions
 (`.github/workflows/ios.yml`) and the result is an unsigned `P1S.ipa` for
