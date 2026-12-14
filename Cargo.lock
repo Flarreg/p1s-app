@@ -3,6 +3,18 @@
 version = 3
 
 [[package]]
+name = "bambu-ftps"
+version = "0.1.0"
+dependencies = [
+ "bambu-proto",
+ "bambu-tls",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
 name = "bambu-mqtt"
 version = "0.1.0"
 dependencies = [
