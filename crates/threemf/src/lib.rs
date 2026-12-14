@@ -1,0 +1,403 @@
+//! Reading Bambu Studio / OrcaSlicer 3MF files.
+//!
+//! A *sliced* 3MF ("plate sliced file") carries `Metadata/plate_N.gcode` for
+//! each sliced plate and `Metadata/slice_info.config` describing print time,
+//! weight and the filaments each plate uses. That is what the printer can
+//! start directly. An unsliced project has neither and must be sliced first.
+
+use std::io::{Read, Seek};
+
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("not a 3MF (zip) file: {0}")]
+    Zip(#[from] zip::result::ZipError),
+    #[error("couldn't read the file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("slice_info.config is malformed: {0}")]
+    Xml(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Filament {
+    /// 1-based filament slot in the project.
+    pub id: u32,
+    pub material: String,
+    /// `#RRGGBB` as written by the slicer.
+    pub color: String,
+    pub used_grams: Option<f32>,
+    pub used_meters: Option<f32>,
+    /// Bambu filament preset id, e.g. `GFA00` for PLA Basic.
+    pub preset_id: Option<String>,
+}
+
+impl Filament {
+    /// Colour as RGB bytes, if it parses.
+    pub fn rgb(&self) -> Option<[u8; 3]> {
+        parse_rgb(&self.color)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Plate {
+    /// 1-based plate number, as used in `Metadata/plate_N.gcode`.
+    pub index: u32,
+    /// Whether the 3MF contains G-code for this plate.
+    pub sliced: bool,
+    pub print_seconds: Option<u32>,
+    pub weight_grams: Option<f32>,
+    pub filaments: Vec<Filament>,
+    pub objects: Vec<String>,
+    pub printer_model_id: Option<String>,
+    pub nozzle_diameter: Option<String>,
+    /// PNG preview (`Metadata/plate_N.png`), when present.
+    pub thumbnail_png: Option<Vec<u8>>,
+}
+
+impl Plate {
+    /// `Metadata/plate_N.gcode`, the `param` of the print command.
+    pub fn gcode_path(&self) -> String {
+        format!("Metadata/plate_{}.gcode", self.index)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Project {
+    pub plates: Vec<Plate>,
+    /// Slicer that wrote the file, from the slice_info header.
+    pub slicer: Option<String>,
+}
+
+impl Project {
+    /// Plates the printer can start right away.
+    pub fn sliced_plates(&self) -> impl Iterator<Item = &Plate> {
+        self.plates.iter().filter(|p| p.sliced)
+    }
+
+    pub fn is_sliced(&self) -> bool {
+        self.plates.iter().any(|p| p.sliced)
+    }
+
+    pub fn plate(&self, index: u32) -> Option<&Plate> {
+        self.plates.iter().find(|p| p.index == index)
+    }
+
+    /// Read a 3MF from any seekable reader.
+    pub fn read<R: Read + Seek>(reader: R) -> Result<Self, Error> {
+        let mut zip = zip::ZipArchive::new(reader)?;
+        let names: Vec<String> = zip.file_names().filter_map(Result::ok).map(|n| n.into_owned()).collect();
+
+        let mut project = match read_entry(&mut zip, "Metadata/slice_info.config")? {
+            Some(xml) => parse_slice_info(&String::from_utf8_lossy(&xml))?,
+            None => Project::default(),
+        };
+
+        // Plates with G-code but no slice_info entry, and unsliced plates the
+        // project still defines through thumbnails.
+        for name in &names {
+            if let Some(n) = plate_number(name, ".gcode") {
+                if project.plate(n).is_none() {
+                    project.plates.push(Plate { index: n, ..Default::default() });
+                }
+            }
+        }
+        for plate in &mut project.plates {
+            plate.sliced = names.iter().any(|n| *n == plate.gcode_path());
+            plate.thumbnail_png = read_entry(&mut zip, &format!("Metadata/plate_{}.png", plate.index))?;
+        }
+        if project.plates.is_empty() {
+            // An unsliced project: list its plates from the preview images.
+            let mut nums: Vec<u32> = names.iter().filter_map(|n| plate_number(n, ".png")).collect();
+            nums.sort_unstable();
+            nums.dedup();
+            for n in nums {
+                let thumbnail_png = read_entry(&mut zip, &format!("Metadata/plate_{n}.png"))?;
+                project.plates.push(Plate { index: n, thumbnail_png, ..Default::default() });
+            }
+        }
+        project.plates.sort_by_key(|p| p.index);
+        Ok(project)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        Self::read(std::io::Cursor::new(bytes))
+    }
+}
+
+/// `Metadata/plate_12.gcode` → 12 (for the given suffix).
+fn plate_number(name: &str, suffix: &str) -> Option<u32> {
+    name.strip_prefix("Metadata/plate_")?.strip_suffix(suffix)?.parse().ok()
+}
+
+fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<Option<Vec<u8>>, Error> {
+    match zip.by_name(name) {
+        Ok(mut f) => {
+            let mut buf = Vec::with_capacity(f.size().min(16 * 1024 * 1024) as usize);
+            f.read_to_end(&mut buf)?;
+            Ok(Some(buf))
+        }
+        Err(zip::result::ZipError::FileNotFound) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn attr(e: &BytesStart, key: &str) -> Option<String> {
+    e.attributes()
+        .flatten()
+        .find(|a| a.key.as_ref() == key)
+        .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
+}
+
+fn parse_slice_info(xml: &str) -> Result<Project, Error> {
+    let mut reader = Reader::from_str(xml);
+    let mut project = Project::default();
+    let mut current: Option<Plate> = None;
+    loop {
+        match reader.read_event().map_err(|e| Error::Xml(e.to_string()))? {
+            Event::Start(e) if e.name().as_ref() == "plate" => current = Some(Plate::default()),
+            Event::End(e) if e.name().as_ref() == "plate" => {
+                if let Some(p) = current.take() {
+                    if p.index > 0 {
+                        project.plates.push(p);
+                    }
+                }
+            }
+            Event::Start(e) | Event::Empty(e) => {
+                let name = e.name();
+                match (name.as_ref(), current.as_mut()) {
+                    ("metadata", Some(p)) => {
+                        let (Some(k), Some(v)) = (attr(&e, "key"), attr(&e, "value")) else { continue };
+                        match k.as_str() {
+                            "index" => p.index = v.parse().unwrap_or(0),
+                            "prediction" => p.print_seconds = v.parse().ok(),
+                            "weight" => p.weight_grams = v.parse().ok(),
+                            "printer_model_id" => p.printer_model_id = Some(v),
+                            "nozzle_diameters" => p.nozzle_diameter = Some(v),
+                            _ => {}
+                        }
+                    }
+                    ("object", Some(p)) => {
+                        if let Some(n) = attr(&e, "name") {
+                            p.objects.push(n);
+                        }
+                    }
+                    ("filament", Some(p)) => p.filaments.push(Filament {
+                        id: attr(&e, "id").and_then(|v| v.parse().ok()).unwrap_or(0),
+                        material: attr(&e, "type").unwrap_or_default(),
+                        color: attr(&e, "color").unwrap_or_default(),
+                        used_grams: attr(&e, "used_g").and_then(|v| v.parse().ok()),
+                        used_meters: attr(&e, "used_m").and_then(|v| v.parse().ok()),
+                        preset_id: attr(&e, "tray_info_idx").filter(|s| !s.is_empty()),
+                    }),
+                    ("header_item", None) => {
+                        if attr(&e, "key").as_deref() == Some("X-BBL-Client-Type") {
+                            project.slicer = attr(&e, "value");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(project)
+}
+
+/// A filament the printer has loaded, for matching against a plate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadedTray {
+    /// Global tray index: AMS unit × 4 + slot, or 254 for the external spool.
+    pub index: i32,
+    pub material: String,
+    /// `RRGGBB` or `RRGGBBAA` hex, with or without `#`.
+    pub color: String,
+}
+
+/// The result of matching a plate's filaments to loaded trays.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AmsMapping {
+    /// Value for the print command's `ams_mapping`: one entry per project
+    /// filament slot (1-based slot n at position n−1), −1 where unused.
+    pub mapping: Vec<i32>,
+    /// Filaments with no loaded tray of the same material.
+    pub unmatched: Vec<Filament>,
+}
+
+impl AmsMapping {
+    pub fn is_complete(&self) -> bool {
+        self.unmatched.is_empty()
+    }
+}
+
+/// Match each filament to a loaded tray of the same material, preferring the
+/// closest colour and avoiding reusing a tray when another fits.
+pub fn auto_ams_mapping(filaments: &[Filament], trays: &[LoadedTray]) -> AmsMapping {
+    let slots = filaments.iter().map(|f| f.id).max().unwrap_or(0) as usize;
+    let mut mapping = vec![-1; slots];
+    let mut unmatched = Vec::new();
+    let mut used: Vec<i32> = Vec::new();
+    for f in filaments {
+        let candidates = trays.iter().filter(|t| t.material.eq_ignore_ascii_case(&f.material));
+        let best = candidates
+            .map(|t| {
+                let dist = match (f.rgb(), parse_rgb(&t.color)) {
+                    (Some(a), Some(b)) => color_distance(a, b),
+                    _ => u32::MAX / 2,
+                };
+                let reuse_penalty = if used.contains(&t.index) { u32::MAX / 4 } else { 0 };
+                (dist.saturating_add(reuse_penalty), t.index)
+            })
+            .min();
+        match best {
+            Some((_, idx)) if f.id >= 1 => {
+                mapping[(f.id - 1) as usize] = idx;
+                used.push(idx);
+            }
+            _ => unmatched.push(f.clone()),
+        }
+    }
+    AmsMapping { mapping, unmatched }
+}
+
+fn parse_rgb(s: &str) -> Option<[u8; 3]> {
+    let h = s.trim().trim_start_matches('#');
+    if h.len() < 6 || !h.is_char_boundary(6) {
+        return None;
+    }
+    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([b(0)?, b(2)?, b(4)?])
+}
+
+/// Weighted RGB distance ("redmean"), cheap and close enough to perception.
+fn color_distance(a: [u8; 3], b: [u8; 3]) -> u32 {
+    let rmean = (u32::from(a[0]) + u32::from(b[0])) / 2;
+    let dr = i32::from(a[0]) - i32::from(b[0]);
+    let dg = i32::from(a[1]) - i32::from(b[1]);
+    let db = i32::from(a[2]) - i32::from(b[2]);
+    (((512 + rmean) * (dr * dr) as u32) >> 8) + 4 * (dg * dg) as u32 + (((767 - rmean) * (db * db) as u32) >> 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    const SLICE_INFO: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <header>
+    <header_item key="X-BBL-Client-Type" value="slicer"/>
+    <header_item key="X-BBL-Client-Version" value="02.00.00.00"/>
+  </header>
+  <plate>
+    <metadata key="index" value="1"/>
+    <metadata key="printer_model_id" value="C12"/>
+    <metadata key="nozzle_diameters" value="0.4"/>
+    <metadata key="prediction" value="2380"/>
+    <metadata key="weight" value="12.34"/>
+    <object identify_id="101" name="Cube" skipped="false"/>
+    <object identify_id="102" name="Benchy &amp; friend" skipped="false"/>
+    <filament id="1" tray_info_idx="GFA00" type="PLA" color="#FFFFFF" used_m="3.21" used_g="9.58"/>
+    <filament id="3" tray_info_idx="GFG99" type="PETG" color="#F95D73" used_m="1.0" used_g="2.76"/>
+  </plate>
+  <plate>
+    <metadata key="index" value="2"/>
+    <metadata key="prediction" value="600"/>
+  </plate>
+</config>"##;
+
+    fn make_3mf(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let opts = zip::write::SimpleFileOptions::default();
+            for (name, data) in entries {
+                z.start_file(*name, opts).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn reads_sliced_project() {
+        let bytes = make_3mf(&[
+            ("3D/3dmodel.model", b"<model/>"),
+            ("Metadata/slice_info.config", SLICE_INFO.as_bytes()),
+            ("Metadata/plate_1.gcode", b"G28\n"),
+            ("Metadata/plate_1.png", b"\x89PNG fake"),
+        ]);
+        let p = Project::from_bytes(&bytes).unwrap();
+        assert_eq!(p.slicer.as_deref(), Some("slicer"));
+        assert_eq!(p.plates.len(), 2);
+        let p1 = &p.plates[0];
+        assert!(p1.sliced);
+        assert_eq!(p1.print_seconds, Some(2380));
+        assert_eq!(p1.weight_grams, Some(12.34));
+        assert_eq!(p1.objects, vec!["Cube".to_string(), "Benchy & friend".to_string()]);
+        assert_eq!(p1.filaments.len(), 2);
+        assert_eq!(p1.filaments[1].material, "PETG");
+        assert_eq!(p1.thumbnail_png.as_deref(), Some(&b"\x89PNG fake"[..]));
+        assert_eq!(p1.gcode_path(), "Metadata/plate_1.gcode");
+        assert!(!p.plates[1].sliced);
+        assert_eq!(p.sliced_plates().count(), 1);
+    }
+
+    #[test]
+    fn unsliced_project_lists_plates_from_previews() {
+        let bytes = make_3mf(&[("3D/3dmodel.model", b"<model/>"), ("Metadata/plate_1.png", b"x"), ("Metadata/plate_2.png", b"y")]);
+        let p = Project::from_bytes(&bytes).unwrap();
+        assert!(!p.is_sliced());
+        assert_eq!(p.plates.iter().map(|p| p.index).collect::<Vec<_>>(), vec![1, 2]);
+    }
+
+    #[test]
+    fn gcode_without_slice_info() {
+        let bytes = make_3mf(&[("Metadata/plate_3.gcode", b"G28")]);
+        let p = Project::from_bytes(&bytes).unwrap();
+        assert_eq!(p.plates.len(), 1);
+        assert_eq!(p.plates[0].index, 3);
+        assert!(p.plates[0].sliced);
+    }
+
+    #[test]
+    fn not_a_zip() {
+        assert!(Project::from_bytes(b"solid cube").is_err());
+    }
+
+    #[test]
+    fn mapping_prefers_material_then_colour() {
+        let filaments = vec![
+            Filament { id: 1, material: "PLA".into(), color: "#FFFFFF".into(), ..Default::default() },
+            Filament { id: 3, material: "PETG".into(), color: "#F95D73".into(), ..Default::default() },
+        ];
+        let trays = vec![
+            LoadedTray { index: 0, material: "PLA".into(), color: "000000FF".into() },
+            LoadedTray { index: 1, material: "PLA".into(), color: "FAFAFAFF".into() },
+            LoadedTray { index: 2, material: "PETG".into(), color: "F95D73FF".into() },
+        ];
+        let m = auto_ams_mapping(&filaments, &trays);
+        assert_eq!(m.mapping, vec![1, -1, 2]);
+        assert!(m.is_complete());
+
+        let m = auto_ams_mapping(&filaments, &trays[..2]);
+        assert_eq!(m.mapping, vec![1, -1, -1]);
+        assert_eq!(m.unmatched.len(), 1);
+    }
+
+    #[test]
+    fn mapping_avoids_reusing_a_tray() {
+        let filaments = vec![
+            Filament { id: 1, material: "PLA".into(), color: "#FFFFFF".into(), ..Default::default() },
+            Filament { id: 2, material: "PLA".into(), color: "#FEFEFE".into(), ..Default::default() },
+        ];
+        let trays = vec![
+            LoadedTray { index: 0, material: "PLA".into(), color: "FFFFFF".into() },
+            LoadedTray { index: 1, material: "PLA".into(), color: "FF0000".into() },
+        ];
+        assert_eq!(auto_ams_mapping(&filaments, &trays).mapping, vec![0, 1]);
+    }
+}
