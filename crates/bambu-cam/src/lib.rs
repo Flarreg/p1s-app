@@ -79,8 +79,7 @@ impl CameraStream {
         config: Arc<ClientConfig>,
     ) -> Result<Self> {
         let packet = auth_packet(bambu_proto::LAN_USERNAME, access_code)?;
-        let server_name =
-            bambu_tls::server_name(host).map_err(|_| Error::BadHost(host.to_string()))?;
+        let server_name = bambu_tls::server_name(host).map_err(|_| Error::BadHost(host.to_string()))?;
         let tcp = with_timeout(TcpStream::connect((host, port))).await?;
         tcp.set_nodelay(true)?;
         let mut stream = with_timeout(TlsConnector::from(config).connect(server_name, tcp)).await?;

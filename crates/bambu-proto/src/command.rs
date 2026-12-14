@@ -162,17 +162,10 @@ impl Command {
     /// Check values against the P1S's limits.
     pub fn validate(&self) -> Result<(), ValidationError> {
         match self {
-            Self::SetNozzleTemp(t) if *t > limits::NOZZLE_MAX_C => {
-                Err(ValidationError::NozzleTooHot(*t))
-            }
+            Self::SetNozzleTemp(t) if *t > limits::NOZZLE_MAX_C => Err(ValidationError::NozzleTooHot(*t)),
             Self::SetBedTemp(t) if *t > limits::BED_MAX_C => Err(ValidationError::BedTooHot(*t)),
             Self::SetFan(_, p) if *p > 100 => Err(ValidationError::FanOutOfRange(*p)),
-            Self::Move {
-                x,
-                y,
-                z,
-                feed_mm_min,
-            } => {
+            Self::Move { x, y, z, feed_mm_min } => {
                 for d in [*x, *y, *z] {
                     if !d.is_finite() || d.abs() > limits::MAX_MOVE_MM {
                         return Err(ValidationError::MoveTooFar(d));
@@ -221,7 +214,8 @@ impl Command {
     /// to requests.
     pub fn to_json(&self, sequence_id: u64) -> Value {
         let seq = sequence_id.to_string();
-        let print = |command: &str, param: String| json!({"print": {"sequence_id": seq, "command": command, "param": param}});
+        let print =
+            |command: &str, param: String| json!({"print": {"sequence_id": seq, "command": command, "param": param}});
         let gcode = |g: String| print("gcode_line", ensure_newline(g));
         match self {
             Self::PushAll => json!({"pushing": {
@@ -249,12 +243,7 @@ impl Command {
                 "interval_time": 0
             }}),
             Self::Home => gcode("G28".into()),
-            Self::Move {
-                x,
-                y,
-                z,
-                feed_mm_min,
-            } => {
+            Self::Move { x, y, z, feed_mm_min } => {
                 let mut axes = String::new();
                 for (name, d) in [("X", x), ("Y", y), ("Z", z)] {
                     if *d != 0.0 {
@@ -266,9 +255,10 @@ impl Command {
             Self::Gcode(g) => gcode(g.clone()),
             Self::StartPrint(o) => {
                 let job = o.job_name.clone().unwrap_or_else(|| file_stem(&o.file));
-                let url = o.url.clone().unwrap_or_else(|| {
-                    format!("file:///sdcard/{}", o.file.trim_start_matches('/'))
-                });
+                let url = o
+                    .url
+                    .clone()
+                    .unwrap_or_else(|| format!("file:///sdcard/{}", o.file.trim_start_matches('/')));
                 let mapping: Vec<Value> = o.ams_mapping.iter().map(|&t| json!(t)).collect();
                 json!({"print": {
                     "sequence_id": seq,
@@ -321,9 +311,7 @@ fn file_stem(path: &str) -> String {
 pub(crate) fn is_safe_sd_path(path: &str) -> bool {
     !path.trim().is_empty()
         && !path.split('/').any(|seg| seg == "..")
-        && !path
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '"' | '\\'))
+        && !path.chars().any(|c| c.is_control() || matches!(c, '"' | '\\'))
 }
 
 #[cfg(test)]
@@ -353,14 +341,8 @@ mod tests {
 
     #[test]
     fn temps_and_fans_become_gcode() {
-        assert_eq!(
-            Command::SetBedTemp(60).to_json(1)["print"]["param"],
-            "M140 S60\n"
-        );
-        assert_eq!(
-            Command::SetNozzleTemp(220).to_json(1)["print"]["param"],
-            "M104 S220\n"
-        );
+        assert_eq!(Command::SetBedTemp(60).to_json(1)["print"]["param"], "M140 S60\n");
+        assert_eq!(Command::SetNozzleTemp(220).to_json(1)["print"]["param"], "M104 S220\n");
         assert_eq!(
             Command::SetFan(Fan::Part, 100).to_json(1)["print"]["param"],
             "M106 P1 S255\n"

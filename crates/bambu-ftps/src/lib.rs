@@ -106,8 +106,7 @@ impl FtpsClient {
         primary: Arc<ClientConfig>,
         fallback: Option<Arc<ClientConfig>>,
     ) -> Result<Self> {
-        let server_name =
-            bambu_tls::server_name(host).map_err(|_| Error::BadHost(host.to_string()))?;
+        let server_name = bambu_tls::server_name(host).map_err(|_| Error::BadHost(host.to_string()))?;
         let mut connector = TlsConnector::from(primary);
         let tls = match open_ctrl(host, port, &connector, &server_name).await {
             Err(Error::Io(e)) if bambu_tls::is_version_mismatch(&e) && fallback.is_some() => {
@@ -131,9 +130,7 @@ impl FtpsClient {
 
     async fn login(&mut self) -> Result<()> {
         self.expect(&[220]).await?;
-        let r = self
-            .cmd(&format!("USER {}", bambu_proto::LAN_USERNAME))
-            .await?;
+        let r = self.cmd(&format!("USER {}", bambu_proto::LAN_USERNAME)).await?;
         match r.code {
             230 => {}
             331 => {
@@ -215,20 +212,11 @@ impl FtpsClient {
 
     /// Upload an in-memory file. Retries once on a fresh session if the
     /// server refuses TLS session reuse.
-    pub async fn upload_bytes(
-        &mut self,
-        bytes: &[u8],
-        remote: &str,
-        mut progress: impl FnMut(u64, u64),
-    ) -> Result<()> {
-        match self
-            .upload(bytes, bytes.len() as u64, remote, &mut progress)
-            .await
-        {
+    pub async fn upload_bytes(&mut self, bytes: &[u8], remote: &str, mut progress: impl FnMut(u64, u64)) -> Result<()> {
+        match self.upload(bytes, bytes.len() as u64, remote, &mut progress).await {
             Err(e) if e.is_reuse_refused() => {
                 self.reconnect().await?;
-                self.upload(bytes, bytes.len() as u64, remote, progress)
-                    .await
+                self.upload(bytes, bytes.len() as u64, remote, progress).await
             }
             r => r,
         }
@@ -309,11 +297,7 @@ impl FtpsClient {
     }
 
     async fn cmd(&mut self, line: &str) -> Result<Reply> {
-        let shown = if line.starts_with("PASS ") {
-            "PASS ****"
-        } else {
-            line
-        };
+        let shown = if line.starts_with("PASS ") { "PASS ****" } else { line };
         tracing::trace!(cmd = shown, "ftp >");
         let stream = self.ctrl.get_mut();
         timeout(stream.write_all(format!("{line}\r\n").as_bytes())).await?;
@@ -335,8 +319,7 @@ impl FtpsClient {
         if timeout(self.ctrl.read_line(&mut line)).await? == 0 {
             return Err(Error::Protocol("connection closed".into()));
         }
-        let (code, sep) =
-            split_code(&line).ok_or_else(|| Error::Protocol(line.trim_end().to_string()))?;
+        let (code, sep) = split_code(&line).ok_or_else(|| Error::Protocol(line.trim_end().to_string()))?;
         let mut text = line[4.min(line.len())..].trim_end().to_string();
         if sep == '-' {
             // Multi-line reply ends with "<code> ".
@@ -347,11 +330,7 @@ impl FtpsClient {
                 }
                 let done = matches!(split_code(&next), Some((c, ' ')) if c == code);
                 text.push('\n');
-                text.push_str(
-                    next.get(if done { 4 } else { 0 }..)
-                        .unwrap_or("")
-                        .trim_end(),
-                );
+                text.push_str(next.get(if done { 4 } else { 0 }..).unwrap_or("").trim_end());
                 if done {
                     break;
                 }
@@ -378,9 +357,7 @@ async fn close_data(mut data: TlsStream<TcpStream>) {
     let _ = tokio::time::timeout(Duration::from_secs(5), data.shutdown()).await;
 }
 
-async fn timeout<T, E: Into<Error>>(
-    fut: impl std::future::Future<Output = std::result::Result<T, E>>,
-) -> Result<T> {
+async fn timeout<T, E: Into<Error>>(fut: impl std::future::Future<Output = std::result::Result<T, E>>) -> Result<T> {
     match tokio::time::timeout(IO_TIMEOUT, fut).await {
         Ok(r) => r.map_err(Into::into),
         Err(_) => Err(Error::Timeout(IO_TIMEOUT)),
@@ -469,10 +446,7 @@ mod tests {
             parse_pasv_port("Entering Passive Mode (192,168,1,20,195,80)."),
             Some(50000)
         );
-        assert_eq!(
-            parse_pasv_port("Entering Passive Mode (0,0,0,0,4,1)"),
-            Some(1025)
-        );
+        assert_eq!(parse_pasv_port("Entering Passive Mode (0,0,0,0,4,1)"), Some(1025));
         assert_eq!(parse_pasv_port("garbage"), None);
         assert_eq!(parse_pasv_port("(1,2,3,4,999,1)"), None);
     }

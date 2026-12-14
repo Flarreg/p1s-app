@@ -12,8 +12,8 @@ pub use bambu_cam::{CameraStream, Frame};
 pub use bambu_ftps::RemoteFile;
 pub use bambu_mqtt::{Connection, Event, FatalReason};
 pub use bambu_proto::{
-    AmsTray, AmsUnit, Command, Fan, GcodeState, HmsCode, Light, PrintError, PrintOptions,
-    PrintStage, PrinterStatus, SpeedLevel,
+    AmsTray, AmsUnit, Command, Fan, GcodeState, HmsCode, Light, PrintError, PrintOptions, PrintStage, PrinterStatus,
+    SpeedLevel,
 };
 pub use bambu_tls::{CertPin, Fingerprint};
 pub use threemf::{AmsMapping, Plate, Project};
@@ -84,8 +84,7 @@ impl PrinterInfo {
         }
         if self.access_code.trim().len() != 8 {
             return Err(Error::Setup(
-                "the access code is the 8 characters shown under Settings → WLAN on the printer"
-                    .into(),
+                "the access code is the 8 characters shown under Settings → WLAN on the printer".into(),
             ));
         }
         Ok(())
@@ -150,11 +149,7 @@ impl Printer {
         };
         let tls = bambu_tls::client_config(pin.clone());
         let ftps_tls = bambu_tls::ftps_client_config(pin.clone());
-        let mut cfg = PrinterConfig::new(
-            info.host.trim(),
-            info.serial.trim(),
-            info.access_code.trim(),
-        );
+        let mut cfg = PrinterConfig::new(info.host.trim(), info.serial.trim(), info.access_code.trim());
         cfg.port = info.mqtt_port;
         cfg.pin = pin.clone();
         let mqtt = PrinterClient::connect(cfg);
@@ -316,16 +311,11 @@ impl Printer {
 }
 
 /// [`Printer::plan_print`] without a connection, for previews.
-pub fn plan_print(
-    bytes: &[u8],
-    plate: Option<u32>,
-    status: &PrinterStatus,
-) -> Result<PrintPlan, Error> {
+pub fn plan_print(bytes: &[u8], plate: Option<u32>, status: &PrinterStatus) -> Result<PrintPlan, Error> {
     let project = Project::from_bytes(bytes)?;
     if !project.is_sliced() {
         return Err(Error::NotPrintable(
-            "this 3MF isn't sliced; in Bambu Studio or OrcaSlicer use \"Export plate sliced file\""
-                .into(),
+            "this 3MF isn't sliced; in Bambu Studio or OrcaSlicer use \"Export plate sliced file\"".into(),
         ));
     }
     let plate_no = match plate {
@@ -335,9 +325,7 @@ pub fn plan_print(
     let p = project
         .plate(plate_no)
         .filter(|p| p.sliced)
-        .ok_or_else(|| {
-            Error::NotPrintable(format!("plate {plate_no} isn't sliced in this file"))
-        })?;
+        .ok_or_else(|| Error::NotPrintable(format!("plate {plate_no} isn't sliced in this file")))?;
     let trays: Vec<threemf::LoadedTray> = status
         .loaded_trays()
         .into_iter()

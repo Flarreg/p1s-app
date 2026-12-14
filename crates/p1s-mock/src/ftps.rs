@@ -86,13 +86,7 @@ async fn session(
             "PROT" => reply(&mut ctrl, "200 PROT now Private.").await?,
             "TYPE" => reply(&mut ctrl, "200 Switching to Binary mode.").await?,
             "SYST" => reply(&mut ctrl, "215 UNIX Type: L8").await?,
-            "FEAT" => {
-                reply(
-                    &mut ctrl,
-                    "211-Features:\r\n PASV\r\n SIZE\r\n UTF8\r\n211 End",
-                )
-                .await?
-            }
+            "FEAT" => reply(&mut ctrl, "211-Features:\r\n PASV\r\n SIZE\r\n UTF8\r\n211 End").await?,
             "PWD" => reply(&mut ctrl, "257 \"/\" is the current directory").await?,
             "CWD" => reply(&mut ctrl, "250 Directory successfully changed.").await?,
             "NOOP" => reply(&mut ctrl, "200 NOOP ok.").await?,
@@ -137,8 +131,7 @@ async fn session(
                     continue;
                 }
                 reply(&mut ctrl, "150 Here comes the data.").await?;
-                let accepted =
-                    tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
+                let accepted = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
                 let Ok(Ok((tcp, _))) = accepted else {
                     reply(&mut ctrl, "425 Failed to establish connection.").await?;
                     continue;
@@ -153,11 +146,7 @@ async fn session(
                 let resumed = data.get_ref().1.handshake_kind() == Some(HandshakeKind::Resumed);
                 if shared.cfg.require_tls_reuse && !resumed {
                     let _ = data.shutdown().await;
-                    reply(
-                        &mut ctrl,
-                        "522 SSL connection failed: session reuse required",
-                    )
-                    .await?;
+                    reply(&mut ctrl, "522 SSL connection failed: session reuse required").await?;
                     continue;
                 }
                 match cmd.as_str() {
@@ -191,7 +180,10 @@ async fn session(
                                     if cmd == "NLST" {
                                         format!("{name}\r\n")
                                     } else {
-                                        format!("-rw-rw-rw-   1 root     root     {:>10} Dec 14 10:02 {name}\r\n", bytes.len())
+                                        format!(
+                                            "-rw-rw-rw-   1 root     root     {:>10} Dec 14 10:02 {name}\r\n",
+                                            bytes.len()
+                                        )
                                     }
                                 })
                                 .collect()

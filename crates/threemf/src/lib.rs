@@ -112,15 +112,11 @@ impl Project {
         }
         for plate in &mut project.plates {
             plate.sliced = names.iter().any(|n| *n == plate.gcode_path());
-            plate.thumbnail_png =
-                read_entry(&mut zip, &format!("Metadata/plate_{}.png", plate.index))?;
+            plate.thumbnail_png = read_entry(&mut zip, &format!("Metadata/plate_{}.png", plate.index))?;
         }
         if project.plates.is_empty() {
             // An unsliced project: list its plates from the preview images.
-            let mut nums: Vec<u32> = names
-                .iter()
-                .filter_map(|n| plate_number(n, ".png"))
-                .collect();
+            let mut nums: Vec<u32> = names.iter().filter_map(|n| plate_number(n, ".png")).collect();
             nums.sort_unstable();
             nums.dedup();
             for n in nums {
@@ -143,16 +139,10 @@ impl Project {
 
 /// `Metadata/plate_12.gcode` → 12 (for the given suffix).
 fn plate_number(name: &str, suffix: &str) -> Option<u32> {
-    name.strip_prefix("Metadata/plate_")?
-        .strip_suffix(suffix)?
-        .parse()
-        .ok()
+    name.strip_prefix("Metadata/plate_")?.strip_suffix(suffix)?.parse().ok()
 }
 
-fn read_entry<R: Read + Seek>(
-    zip: &mut zip::ZipArchive<R>,
-    name: &str,
-) -> Result<Option<Vec<u8>>, Error> {
+fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<Option<Vec<u8>>, Error> {
     match zip.by_name(name) {
         Ok(mut f) => {
             let mut buf = Vec::with_capacity(f.size().min(16 * 1024 * 1024) as usize);
@@ -168,11 +158,7 @@ fn attr(e: &BytesStart, key: &str) -> Option<String> {
     e.attributes()
         .flatten()
         .find(|a| a.key.as_ref() == key)
-        .and_then(|a| {
-            a.normalized_value(XmlVersion::Implicit1_0)
-                .ok()
-                .map(|v| v.into_owned())
-        })
+        .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
 }
 
 fn parse_slice_info(xml: &str) -> Result<Project, Error> {
@@ -218,9 +204,7 @@ fn parse_slice_info(xml: &str) -> Result<Project, Error> {
                         used_meters: attr(&e, "used_m").and_then(|v| v.parse().ok()),
                         preset_id: attr(&e, "tray_info_idx").filter(|s| !s.is_empty()),
                     }),
-                    ("header_item", None)
-                        if attr(&e, "key").as_deref() == Some("X-BBL-Client-Type") =>
-                    {
+                    ("header_item", None) if attr(&e, "key").as_deref() == Some("X-BBL-Client-Type") => {
                         project.slicer = attr(&e, "value");
                     }
                     _ => {}
@@ -267,20 +251,14 @@ pub fn auto_ams_mapping(filaments: &[Filament], trays: &[LoadedTray]) -> AmsMapp
     let mut unmatched = Vec::new();
     let mut used: Vec<i32> = Vec::new();
     for f in filaments {
-        let candidates = trays
-            .iter()
-            .filter(|t| t.material.eq_ignore_ascii_case(&f.material));
+        let candidates = trays.iter().filter(|t| t.material.eq_ignore_ascii_case(&f.material));
         let best = candidates
             .map(|t| {
                 let dist = match (f.rgb(), parse_rgb(&t.color)) {
                     (Some(a), Some(b)) => color_distance(a, b),
                     _ => u32::MAX / 2,
                 };
-                let reuse_penalty = if used.contains(&t.index) {
-                    u32::MAX / 4
-                } else {
-                    0
-                };
+                let reuse_penalty = if used.contains(&t.index) { u32::MAX / 4 } else { 0 };
                 (dist.saturating_add(reuse_penalty), t.index)
             })
             .min();
@@ -310,9 +288,7 @@ fn color_distance(a: [u8; 3], b: [u8; 3]) -> u32 {
     let dr = i32::from(a[0]) - i32::from(b[0]);
     let dg = i32::from(a[1]) - i32::from(b[1]);
     let db = i32::from(a[2]) - i32::from(b[2]);
-    (((512 + rmean) * (dr * dr) as u32) >> 8)
-        + 4 * (dg * dg) as u32
-        + (((767 - rmean) * (db * db) as u32) >> 8)
+    (((512 + rmean) * (dr * dr) as u32) >> 8) + 4 * (dg * dg) as u32 + (((767 - rmean) * (db * db) as u32) >> 8)
 }
 
 #[cfg(test)]
@@ -372,10 +348,7 @@ mod tests {
         assert!(p1.sliced);
         assert_eq!(p1.print_seconds, Some(2380));
         assert_eq!(p1.weight_grams, Some(12.34));
-        assert_eq!(
-            p1.objects,
-            vec!["Cube".to_string(), "Benchy & friend".to_string()]
-        );
+        assert_eq!(p1.objects, vec!["Cube".to_string(), "Benchy & friend".to_string()]);
         assert_eq!(p1.filaments.len(), 2);
         assert_eq!(p1.filaments[1].material, "PETG");
         assert_eq!(p1.thumbnail_png.as_deref(), Some(&b"\x89PNG fake"[..]));
@@ -393,10 +366,7 @@ mod tests {
         ]);
         let p = Project::from_bytes(&bytes).unwrap();
         assert!(!p.is_sliced());
-        assert_eq!(
-            p.plates.iter().map(|p| p.index).collect::<Vec<_>>(),
-            vec![1, 2]
-        );
+        assert_eq!(p.plates.iter().map(|p| p.index).collect::<Vec<_>>(), vec![1, 2]);
     }
 
     #[test]

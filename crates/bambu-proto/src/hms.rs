@@ -39,10 +39,7 @@ impl HmsCode {
 
     /// Bambu wiki page explaining the code.
     pub fn wiki_url(&self) -> String {
-        format!(
-            "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}",
-            self.id()
-        )
+        format!("https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}", self.id())
     }
 }
 
@@ -72,10 +69,7 @@ impl PrintError {
     }
 
     pub fn wiki_url(&self) -> String {
-        format!(
-            "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}",
-            self.id()
-        )
+        format!("https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}", self.id())
     }
 }
 

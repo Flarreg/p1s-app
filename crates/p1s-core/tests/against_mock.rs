@@ -4,17 +4,14 @@ use std::io::Write;
 use std::time::Duration;
 
 use p1s_core::{
-    Command, Connection, FatalReason, GcodeState, Light, Outcome, PrintOptions, Printer,
-    PrinterInfo, SpeedLevel,
+    Command, Connection, FatalReason, GcodeState, Light, Outcome, PrintOptions, Printer, PrinterInfo, SpeedLevel,
 };
 use p1s_mock::{MockConfig, MockPrinter};
 
 const WAIT: Duration = Duration::from_secs(10);
 
 async fn mock() -> MockPrinter {
-    MockPrinter::start(MockConfig::for_tests())
-        .await
-        .expect("mock starts")
+    MockPrinter::start(MockConfig::for_tests()).await.expect("mock starts")
 }
 
 fn info(m: &MockPrinter) -> PrinterInfo {
@@ -66,8 +63,7 @@ fn sliced_3mf(plates: &[u32]) -> Vec<u8> {
         z.start_file("Metadata/slice_info.config", o).unwrap();
         z.write_all(info.as_bytes()).unwrap();
         for n in plates {
-            z.start_file(format!("Metadata/plate_{n}.gcode"), o)
-                .unwrap();
+            z.start_file(format!("Metadata/plate_{n}.gcode"), o).unwrap();
             z.write_all(b"G28\n").unwrap();
         }
         // Some bulk so the upload spans several chunks.
@@ -88,50 +84,29 @@ async fn connects_and_reads_full_status() {
     assert_eq!(s.ams[0].trays[0].material.as_deref(), Some("PLA"));
     assert_eq!(s.chamber_light, Some(true));
     // The certificate is pinned on first use and matches the printer's.
-    assert_eq!(
-        p.info().cert_fingerprint.as_deref(),
-        Some(m.fingerprint.as_str())
-    );
+    assert_eq!(p.info().cert_fingerprint.as_deref(), Some(m.fingerprint.as_str()));
 }
 
 #[tokio::test]
 async fn temperatures_fans_light_speed() {
     let m = mock().await;
     let p = connected(&m).await;
-    assert_eq!(
-        p.command(Command::SetBedTemp(60)).await.unwrap(),
-        Outcome::Confirmed
-    );
+    assert_eq!(p.command(Command::SetBedTemp(60)).await.unwrap(), Outcome::Confirmed);
     assert_eq!(
         p.command(Command::SetNozzleTemp(200)).await.unwrap(),
         Outcome::Confirmed
     );
     wait_until(&p, "bed target 60", |s| s.bed_target == Some(60.0)).await;
-    wait_until(&p, "bed reaching 60", |s| {
-        s.bed_temp.is_some_and(|t| t > 59.0)
-    })
-    .await;
+    wait_until(&p, "bed reaching 60", |s| s.bed_temp.is_some_and(|t| t > 59.0)).await;
 
-    p.command(Command::SetFan(p1s_core::Fan::Chamber, 100))
-        .await
-        .unwrap();
-    wait_until(&p, "chamber fan 100%", |s| {
-        s.chamber_fan_percent == Some(100)
-    })
-    .await;
+    p.command(Command::SetFan(p1s_core::Fan::Chamber, 100)).await.unwrap();
+    wait_until(&p, "chamber fan 100%", |s| s.chamber_fan_percent == Some(100)).await;
 
-    p.command(Command::SetLight(Light::Chamber, false))
-        .await
-        .unwrap();
+    p.command(Command::SetLight(Light::Chamber, false)).await.unwrap();
     wait_until(&p, "light off", |s| s.chamber_light == Some(false)).await;
 
-    p.command(Command::SetSpeed(SpeedLevel::Sport))
-        .await
-        .unwrap();
-    wait_until(&p, "sport speed", |s| {
-        s.speed_level == Some(SpeedLevel::Sport)
-    })
-    .await;
+    p.command(Command::SetSpeed(SpeedLevel::Sport)).await.unwrap();
+    wait_until(&p, "sport speed", |s| s.speed_level == Some(SpeedLevel::Sport)).await;
 
     // Out-of-range values never reach the printer.
     assert!(p.command(Command::SetBedTemp(150)).await.is_err());
@@ -148,17 +123,12 @@ async fn upload_print_pause_resume_finish() {
     opts.plate = 2;
     opts.use_ams = true;
     let outcome = p
-        .upload_and_print(&bytes, "cube.gcode.3mf", opts, |sent, total| {
-            last = (sent, total)
-        })
+        .upload_and_print(&bytes, "cube.gcode.3mf", opts, |sent, total| last = (sent, total))
         .await
         .unwrap();
     assert_eq!(outcome, Outcome::Confirmed);
     assert_eq!(last.0, bytes.len() as u64);
-    assert_eq!(
-        m.state().files.get("cube.gcode.3mf").map(Vec::len),
-        Some(bytes.len())
-    );
+    assert_eq!(m.state().files.get("cube.gcode.3mf").map(Vec::len), Some(bytes.len()));
 
     // The start command carried the plate and the matched tray.
     let start = m
@@ -182,11 +152,7 @@ async fn upload_print_pause_resume_finish() {
     wait_until(&p, "paused", |s| s.state == Some(GcodeState::Pause)).await;
     let paused_at = p.current_status().percent;
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(
-        p.current_status().percent,
-        paused_at,
-        "progress holds while paused"
-    );
+    assert_eq!(p.current_status().percent, paused_at, "progress holds while paused");
 
     p.resume().await.unwrap();
     wait_until(&p, "finished", |s| {
@@ -203,10 +169,7 @@ async fn stop_cancels_job() {
     p.command(Command::StartPrint(PrintOptions::new("a.3mf")))
         .await
         .unwrap();
-    wait_until(&p, "job active", |s| {
-        s.state.as_ref().is_some_and(|st| st.is_active())
-    })
-    .await;
+    wait_until(&p, "job active", |s| s.state.as_ref().is_some_and(|st| st.is_active())).await;
     p.stop().await.unwrap();
     wait_until(&p, "cancelled", |s| {
         s.state == Some(GcodeState::Failed) && s.print_error.is_some_and(|e| e.is_cancellation())
@@ -232,10 +195,7 @@ async fn unsliced_or_wrong_plate_is_refused_before_upload() {
     let bytes = sliced_3mf(&[1]);
     let mut o = PrintOptions::new("x");
     o.plate = 3;
-    let err = p
-        .upload_and_print(&bytes, "x.3mf", o, |_, _| {})
-        .await
-        .unwrap_err();
+    let err = p.upload_and_print(&bytes, "x.3mf", o, |_, _| {}).await.unwrap_err();
     assert!(err.to_string().contains("plate 3"), "{err}");
     assert!(m.state().files.is_empty(), "nothing uploaded");
 }
@@ -247,25 +207,12 @@ async fn file_management_with_tls_session_reuse() {
     let mut ftp = p.files().await.unwrap();
     // Several transfers on one session: each data connection must resume TLS.
     for i in 0..5 {
-        ftp.upload_bytes(
-            format!("file {i}").as_bytes(),
-            &format!("/f{i}.3mf"),
-            |_, _| {},
-        )
-        .await
-        .unwrap();
+        ftp.upload_bytes(format!("file {i}").as_bytes(), &format!("/f{i}.3mf"), |_, _| {})
+            .await
+            .unwrap();
     }
-    let names: Vec<String> = ftp
-        .list("/")
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|f| f.name)
-        .collect();
-    assert_eq!(
-        names,
-        vec!["f0.3mf", "f1.3mf", "f2.3mf", "f3.3mf", "f4.3mf"]
-    );
+    let names: Vec<String> = ftp.list("/").await.unwrap().into_iter().map(|f| f.name).collect();
+    assert_eq!(names, vec!["f0.3mf", "f1.3mf", "f2.3mf", "f3.3mf", "f4.3mf"]);
     assert_eq!(ftp.download("/f3.3mf").await.unwrap(), b"file 3");
     assert_eq!(ftp.size("/f3.3mf").await.unwrap(), 6);
     ftp.delete("/f3.3mf").await.unwrap();
@@ -316,10 +263,7 @@ async fn changed_certificate_is_rejected() {
         }
         other => panic!("expected certificate failure, got {other:?}"),
     }
-    assert!(
-        p.files().await.is_err(),
-        "FTPS refuses the unpinned certificate too"
-    );
+    assert!(p.files().await.is_err(), "FTPS refuses the unpinned certificate too");
 }
 
 async fn start_on_port(cfg: &MockConfig) -> MockPrinter {

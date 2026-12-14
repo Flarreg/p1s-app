@@ -11,13 +11,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bambu_proto::{
-    Ack, Command, ModuleVersion, PrinterStatus, Report, StatusStore, ValidationError,
-};
+use bambu_proto::{Ack, Command, ModuleVersion, PrinterStatus, Report, StatusStore, ValidationError};
 use bambu_tls::CertPin;
 use rumqttc::{
-    AsyncClient, ConnectReturnCode, ConnectionError, EventLoop, MqttOptions, Packet, QoS,
-    TlsConfiguration, Transport,
+    AsyncClient, ConnectReturnCode, ConnectionError, EventLoop, MqttOptions, Packet, QoS, TlsConfiguration, Transport,
 };
 use serde_json::Value;
 use tokio::sync::{broadcast, oneshot, watch};
@@ -34,11 +31,7 @@ pub struct PrinterConfig {
 }
 
 impl PrinterConfig {
-    pub fn new(
-        host: impl Into<String>,
-        serial: impl Into<String>,
-        access_code: impl Into<String>,
-    ) -> Self {
+    pub fn new(host: impl Into<String>, serial: impl Into<String>, access_code: impl Into<String>) -> Self {
         Self {
             host: host.into(),
             serial: serial.into(),
@@ -349,13 +342,7 @@ impl PrinterClient {
     /// Disconnect and stop reconnecting.
     pub async fn close(&self) {
         let _ = self.inner.client.disconnect().await;
-        if let Some(t) = self
-            .inner
-            .task
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+        if let Some(t) = self.inner.task.lock().unwrap_or_else(|e| e.into_inner()).take() {
             t.abort();
         }
         self.inner.shared.set_connection(Connection::Closed);
@@ -395,9 +382,7 @@ impl Shared {
                         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                         let key = ack
                             .sequence_id
-                            .filter(|s| {
-                                pending.get(s).is_some_and(|(name, _)| *name == ack.command)
-                            })
+                            .filter(|s| pending.get(s).is_some_and(|(name, _)| *name == ack.command))
                             .or_else(|| {
                                 pending
                                     .iter()
@@ -440,16 +425,9 @@ async fn run(
                 if let Err(e) = client.subscribe(&report_topic, QoS::AtMostOnce).await {
                     tracing::warn!(error = %e, "subscribe failed");
                 }
-                shared
-                    .store
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .expect_snapshot();
+                shared.store.lock().unwrap_or_else(|e| e.into_inner()).expect_snapshot();
                 let pushall = serde_json::to_vec(&Command::PushAll.to_json(0)).expect("serializes");
-                if let Err(e) = client
-                    .publish(&request_topic, QoS::AtMostOnce, false, pushall)
-                    .await
-                {
+                if let Err(e) = client.publish(&request_topic, QoS::AtMostOnce, false, pushall).await {
                     tracing::warn!(error = %e, "pushall failed");
                 }
                 shared.set_connection(Connection::Connected);

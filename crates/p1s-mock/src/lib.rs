@@ -53,8 +53,7 @@ impl Identity {
     /// A fresh self-signed certificate naming the serial, like the printer's.
     pub fn generate(serial: &str) -> Result<Self, Error> {
         let names = vec![serial.to_string(), "localhost".to_string()];
-        let ck =
-            rcgen::generate_simple_self_signed(names).map_err(|e| Error::Cert(e.to_string()))?;
+        let ck = rcgen::generate_simple_self_signed(names).map_err(|e| Error::Cert(e.to_string()))?;
         Ok(Self {
             cert_der: ck.cert.der().to_vec(),
             key_der: ck.key_pair.serialize_der(),
@@ -166,8 +165,7 @@ impl MockPrinter {
         let mqtt = TcpListener::bind((cfg.bind.as_str(), cfg.mqtt_port)).await?;
         let ftps = TcpListener::bind((cfg.bind.as_str(), cfg.ftps_port)).await?;
         let cam = TcpListener::bind((cfg.bind.as_str(), cfg.camera_port)).await?;
-        let (mqtt_addr, ftps_addr, camera_addr) =
-            (mqtt.local_addr()?, ftps.local_addr()?, cam.local_addr()?);
+        let (mqtt_addr, ftps_addr, camera_addr) = (mqtt.local_addr()?, ftps.local_addr()?, cam.local_addr()?);
         let (reports, _) = broadcast::channel(512);
         let (shutdown, _) = tokio::sync::watch::channel(false);
         let shared = Arc::new(Shared {
@@ -178,12 +176,7 @@ impl MockPrinter {
         });
 
         let tasks = vec![
-            tokio::spawn(mqtt::serve(
-                mqtt_addr,
-                mqtt,
-                acceptor.clone(),
-                shared.clone(),
-            )),
+            tokio::spawn(mqtt::serve(mqtt_addr, mqtt, acceptor.clone(), shared.clone())),
             tokio::spawn(ftps::serve(ftps, acceptor.clone(), shared.clone())),
             tokio::spawn(camera::serve(camera_addr, cam, acceptor, shared.clone())),
             tokio::spawn(sim::run(shared.clone())),
@@ -202,11 +195,7 @@ impl MockPrinter {
 
     /// A copy of the simulated printer state.
     pub fn state(&self) -> SimState {
-        self.shared
-            .sim
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.shared.sim.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Put a file on the simulated SD card.
@@ -226,8 +215,7 @@ impl MockPrinter {
 }
 
 const TLS13_ONLY: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
-const BOTH: &[&rustls::SupportedProtocolVersion] =
-    &[&rustls::version::TLS13, &rustls::version::TLS12];
+const BOTH: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13, &rustls::version::TLS12];
 
 fn acceptor(id: &Identity, tls13_only: bool) -> Result<TlsAcceptor, Error> {
     #[allow(deprecated)]

@@ -36,10 +36,7 @@ impl Fingerprint {
 
     /// Parse 64 hex digits, with or without `:` separators.
     pub fn from_hex(s: &str) -> Result<Self, PinError> {
-        let clean: String = s
-            .chars()
-            .filter(|c| *c != ':' && !c.is_whitespace())
-            .collect();
+        let clean: String = s.chars().filter(|c| *c != ':' && !c.is_whitespace()).collect();
         let bytes = hex::decode(&clean).map_err(|_| PinError::BadFingerprint)?;
         let arr: [u8; 32] = bytes.try_into().map_err(|_| PinError::BadFingerprint)?;
         Ok(Self(arr))
@@ -119,8 +116,7 @@ impl ServerCertVerifier for PinnedVerifier {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        self.pin
-            .check_or_record(Fingerprint::of(end_entity.as_ref()))?;
+        self.pin.check_or_record(Fingerprint::of(end_entity.as_ref()))?;
         Ok(ServerCertVerified::assertion())
     }
 
@@ -175,19 +171,15 @@ pub fn ftps_client_config(pin: CertPin) -> Arc<ClientConfig> {
 /// opposed to a certificate or network problem.
 pub fn is_version_mismatch(e: &std::io::Error) -> bool {
     use rustls::AlertDescription as A;
-    match e.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>()) {
+    matches!(
+        e.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::AlertReceived(
-            A::ProtocolVersion | A::HandshakeFailure | A::InsufficientSecurity,
-        )) => true,
-        Some(rustls::Error::PeerIncompatible(_)) => true,
-        _ => false,
-    }
+            A::ProtocolVersion | A::HandshakeFailure | A::InsufficientSecurity
+        )) | Some(rustls::Error::PeerIncompatible(_))
+    )
 }
 
-fn build(
-    pin: CertPin,
-    versions: &[&'static rustls::SupportedProtocolVersion],
-) -> Arc<ClientConfig> {
+fn build(pin: CertPin, versions: &[&'static rustls::SupportedProtocolVersion]) -> Arc<ClientConfig> {
     let provider = provider();
     let verifier = Arc::new(PinnedVerifier {
         pin,
@@ -204,9 +196,7 @@ fn build(
 
 /// The TLS server name to use for a printer host. Pinning ignores the name,
 /// but rustls needs one; IP addresses are used as-is (no SNI is sent).
-pub fn server_name(
-    host: &str,
-) -> Result<ServerName<'static>, rustls::pki_types::InvalidDnsNameError> {
+pub fn server_name(host: &str) -> Result<ServerName<'static>, rustls::pki_types::InvalidDnsNameError> {
     ServerName::try_from(host.to_string())
 }
 

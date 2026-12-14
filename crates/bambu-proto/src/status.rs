@@ -48,10 +48,7 @@ impl GcodeState {
 
     /// A job is loaded and can be paused or stopped.
     pub fn is_active(&self) -> bool {
-        matches!(
-            self,
-            Self::Prepare | Self::Slicing | Self::Running | Self::Pause
-        )
+        matches!(self, Self::Prepare | Self::Slicing | Self::Running | Self::Pause)
     }
 }
 
@@ -232,10 +229,7 @@ impl PrinterStatus {
                 .and_then(Value::as_array)
                 .map(|units| units.iter().filter_map(parse_unit).collect())
                 .unwrap_or_default(),
-            active_tray: v
-                .get("ams")
-                .and_then(|a| uint(a, "tray_now"))
-                .filter(|&t| t != 255),
+            active_tray: v.get("ams").and_then(|a| uint(a, "tray_now")).filter(|&t| t != 255),
             external_spool: v.get("vt_tray").and_then(parse_tray),
         }
     }
@@ -427,9 +421,7 @@ mod tests {
     fn deltas_merge_and_snapshot_replaces() {
         let mut store = StatusStore::new();
         store.apply(&snapshot());
-        store.apply(
-            &json!({"command": "push_status", "msg": 1, "mc_percent": 43, "gcode_state": "PAUSE"}),
-        );
+        store.apply(&json!({"command": "push_status", "msg": 1, "mc_percent": 43, "gcode_state": "PAUSE"}));
         let s = store.status();
         assert_eq!(s.percent, Some(43));
         assert_eq!(s.state, Some(GcodeState::Pause));

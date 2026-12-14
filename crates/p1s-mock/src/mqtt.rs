@@ -17,12 +17,7 @@ use crate::Shared;
 
 const MAX: usize = 4 * 1024 * 1024;
 
-pub(crate) async fn serve(
-    addr: SocketAddr,
-    listener: TcpListener,
-    acceptor: TlsAcceptor,
-    shared: Arc<Shared>,
-) {
+pub(crate) async fn serve(addr: SocketAddr, listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared>) {
     tracing::info!(%addr, "mock MQTT listening");
     loop {
         let Ok((tcp, peer)) = listener.accept().await else {
@@ -44,10 +39,7 @@ pub(crate) async fn serve(
     }
 }
 
-async fn read_packet<S: AsyncRead + Unpin>(
-    s: &mut S,
-    buf: &mut BytesMut,
-) -> std::io::Result<Option<Packet>> {
+async fn read_packet<S: AsyncRead + Unpin>(s: &mut S, buf: &mut BytesMut) -> std::io::Result<Option<Packet>> {
     loop {
         match Packet::read(buf, MAX) {
             Ok(p) => return Ok(Some(p)),
@@ -56,12 +48,7 @@ async fn read_packet<S: AsyncRead + Unpin>(
                     return Ok(None);
                 }
             }
-            Err(e) => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("{e:?}"),
-                ))
-            }
+            Err(e) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{e:?}"))),
         }
     }
 }
@@ -74,10 +61,7 @@ async fn write_packet<S: AsyncWrite + Unpin>(s: &mut S, p: Packet) -> std::io::R
     s.flush().await
 }
 
-async fn session<S: AsyncRead + AsyncWrite + Unpin>(
-    mut s: S,
-    shared: Arc<Shared>,
-) -> std::io::Result<()> {
+async fn session<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, shared: Arc<Shared>) -> std::io::Result<()> {
     let mut buf = BytesMut::with_capacity(4096);
     let Some(Packet::Connect(connect)) = read_packet(&mut s, &mut buf).await? else {
         return Ok(());
@@ -94,11 +78,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
         .await?;
         return Ok(());
     }
-    write_packet(
-        &mut s,
-        Packet::ConnAck(ConnAck::new(ConnectReturnCode::Success, false)),
-    )
-    .await?;
+    write_packet(&mut s, Packet::ConnAck(ConnAck::new(ConnectReturnCode::Success, false))).await?;
 
     let report_topic = format!("device/{}/report", shared.cfg.serial);
     let request_topic = format!("device/{}/request", shared.cfg.serial);

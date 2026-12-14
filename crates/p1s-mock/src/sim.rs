@@ -152,10 +152,7 @@ impl SimState {
                 AMBIENT
             },
         );
-        approach(
-            &mut self.chamber,
-            if self.bed > 40.0 { 35.0 } else { AMBIENT },
-        );
+        approach(&mut self.chamber, if self.bed > 40.0 { 35.0 } else { AMBIENT });
         match self.gcode_state.as_str() {
             "PREPARE" => {
                 if self.nozzle >= self.nozzle_target - 5.0 && self.bed >= self.bed_target - 3.0 {
@@ -214,8 +211,7 @@ impl SimState {
             let command = print.get("command").and_then(Value::as_str).unwrap_or("");
             let seq = print.get("sequence_id").cloned().unwrap_or(json!("0"));
             let result = self.print_command(command, print);
-            let mut ack =
-                json!({"command": command, "sequence_id": seq, "result": "success", "reason": ""});
+            let mut ack = json!({"command": command, "sequence_id": seq, "result": "success", "reason": ""});
             if command == "gcode_line" {
                 ack["param"] = print.get("param").cloned().unwrap_or(json!(""));
             }
@@ -371,7 +367,9 @@ mod tests {
             s.step(5);
         }
         assert_eq!(s.gcode_state, "FINISH");
-        let out = s.handle(&json!({"print": {"command": "project_file", "sequence_id": "2", "url": "file:///sdcard/missing.3mf"}}));
+        let out = s.handle(
+            &json!({"print": {"command": "project_file", "sequence_id": "2", "url": "file:///sdcard/missing.3mf"}}),
+        );
         assert_eq!(out[0]["print"]["result"], "fail");
     }
 

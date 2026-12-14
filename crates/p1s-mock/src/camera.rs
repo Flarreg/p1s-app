@@ -11,12 +11,7 @@ use crate::Shared;
 
 const FRAME: &[u8] = include_bytes!("../assets/frame.jpg");
 
-pub(crate) async fn serve(
-    addr: SocketAddr,
-    listener: TcpListener,
-    acceptor: TlsAcceptor,
-    shared: Arc<Shared>,
-) {
+pub(crate) async fn serve(addr: SocketAddr, listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared>) {
     tracing::info!(%addr, "mock camera listening");
     loop {
         let Ok((tcp, _)) = listener.accept().await else {
@@ -34,9 +29,7 @@ pub(crate) async fn serve(
                 return;
             }
             let field = |r: std::ops::Range<usize>| -> String {
-                String::from_utf8_lossy(&auth[r])
-                    .trim_end_matches('\0')
-                    .to_string()
+                String::from_utf8_lossy(&auth[r]).trim_end_matches('\0').to_string()
             };
             let ok = auth[0..4] == 0x40u32.to_le_bytes()
                 && auth[4..8] == 0x3000u32.to_le_bytes()
