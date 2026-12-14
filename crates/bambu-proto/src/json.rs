@@ -118,12 +118,15 @@ mod tests {
             "lights_report": [{"node": "chamber_light", "mode": "off"}],
             "hms": [{"attr": 1, "code": 2}]
         });
-        merge(&mut base, &json!({
-            "bed_temper": 55.5,
-            "ams": {"ams": [{"id": "0", "tray": [{"id": "1", "remain": 40}]}]},
-            "lights_report": [{"node": "chamber_light", "mode": "on"}],
-            "hms": []
-        }));
+        merge(
+            &mut base,
+            &json!({
+                "bed_temper": 55.5,
+                "ams": {"ams": [{"id": "0", "tray": [{"id": "1", "remain": 40}]}]},
+                "lights_report": [{"node": "chamber_light", "mode": "on"}],
+                "hms": []
+            }),
+        );
         assert_eq!(base["bed_temper"], json!(55.5));
         assert_eq!(base["ams"]["ams"][0]["tray"][0]["tray_type"], "PLA");
         assert_eq!(base["ams"]["ams"][0]["tray"][1]["tray_type"], "PETG");

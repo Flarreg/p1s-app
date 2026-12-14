@@ -48,6 +48,11 @@ impl Error {
     pub fn is_not_found(&self) -> bool {
         matches!(self, Error::Server { code: 550, .. })
     }
+
+    /// `522`: the server wanted the data connection to resume the TLS session.
+    pub fn is_reuse_refused(&self) -> bool {
+        matches!(self, Error::Server { code: 522, .. })
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -74,30 +79,65 @@ pub struct FtpsClient {
     connector: TlsConnector,
     server_name: ServerName<'static>,
     host: String,
+    port: u16,
+    access_code: String,
 }
 
 impl FtpsClient {
-    /// Connect and log in.
+    /// Connect and log in, preferring TLS 1.2 (see [`bambu_tls::ftps_client_config`]).
     pub async fn connect(host: &str, port: u16, access_code: &str, pin: CertPin) -> Result<Self> {
-        Self::connect_with_config(host, port, access_code, bambu_tls::client_config(pin)).await
+        Self::connect_with_configs(
+            host,
+            port,
+            access_code,
+            bambu_tls::ftps_client_config(pin.clone()),
+            Some(bambu_tls::client_config(pin)),
+        )
+        .await
     }
 
-    /// Connect with an existing config, so the MQTT, FTPS and camera links to
-    /// one printer share a pin.
-    pub async fn connect_with_config(host: &str, port: u16, access_code: &str, config: Arc<ClientConfig>) -> Result<Self> {
-        let server_name = bambu_tls::server_name(host).map_err(|_| Error::BadHost(host.to_string()))?;
-        let connector = TlsConnector::from(config);
-        let tcp = timeout(TcpStream::connect((host, port))).await?;
-        tcp.set_nodelay(true)?;
-        let tls = timeout(connector.connect(server_name.clone(), tcp)).await?;
-        let mut client = Self { ctrl: BufReader::new(tls), connector, server_name, host: host.to_string() };
+    /// Connect with a primary config and an optional fallback used when the
+    /// server refuses the primary's TLS version. Sharing configs (and their
+    /// pin) with the MQTT and camera links keeps one printer identity.
+    pub async fn connect_with_configs(
+        host: &str,
+        port: u16,
+        access_code: &str,
+        primary: Arc<ClientConfig>,
+        fallback: Option<Arc<ClientConfig>>,
+    ) -> Result<Self> {
+        let server_name =
+            bambu_tls::server_name(host).map_err(|_| Error::BadHost(host.to_string()))?;
+        let mut connector = TlsConnector::from(primary);
+        let tls = match open_ctrl(host, port, &connector, &server_name).await {
+            Err(Error::Io(e)) if bambu_tls::is_version_mismatch(&e) && fallback.is_some() => {
+                tracing::info!("FTPS server refused TLS 1.2; falling back to TLS 1.3");
+                connector = TlsConnector::from(fallback.expect("checked"));
+                open_ctrl(host, port, &connector, &server_name).await?
+            }
+            other => other?,
+        };
+        let mut client = Self {
+            ctrl: BufReader::new(tls),
+            connector,
+            server_name,
+            host: host.to_string(),
+            port,
+            access_code: access_code.to_string(),
+        };
+        client.login().await?;
+        Ok(client)
+    }
 
-        client.expect(&[220]).await?;
-        let r = client.cmd(&format!("USER {}", bambu_proto::LAN_USERNAME)).await?;
+    async fn login(&mut self) -> Result<()> {
+        self.expect(&[220]).await?;
+        let r = self
+            .cmd(&format!("USER {}", bambu_proto::LAN_USERNAME))
+            .await?;
         match r.code {
             230 => {}
             331 => {
-                let r = client.cmd(&format!("PASS {access_code}")).await?;
+                let r = self.cmd(&format!("PASS {}", self.access_code)).await?;
                 match r.code {
                     230 => {}
                     530 => return Err(Error::BadAccessCode),
@@ -107,14 +147,34 @@ impl FtpsClient {
             530 => return Err(Error::BadAccessCode),
             _ => return Err(server(r)),
         }
-        client.ok(&["PBSZ 0"], &[200]).await?;
-        client.ok(&["PROT P"], &[200]).await?;
-        client.ok(&["TYPE I"], &[200]).await?;
-        Ok(client)
+        self.ok(&["PBSZ 0"], &[200]).await?;
+        self.ok(&["PROT P"], &[200]).await?;
+        self.ok(&["TYPE I"], &[200]).await?;
+        Ok(())
+    }
+
+    /// Open a fresh control connection (a full TLS handshake), for when the
+    /// server refuses to resume the old session on a data connection.
+    async fn reconnect(&mut self) -> Result<()> {
+        tracing::info!("FTPS server refused TLS session reuse; reconnecting");
+        let tls = open_ctrl(&self.host, self.port, &self.connector, &self.server_name).await?;
+        let old = std::mem::replace(&mut self.ctrl, BufReader::new(tls));
+        drop(old);
+        self.login().await
     }
 
     /// List a directory (`/` for the SD card root).
     pub async fn list(&mut self, path: &str) -> Result<Vec<RemoteFile>> {
+        match self.list_once(path).await {
+            Err(e) if e.is_reuse_refused() => {
+                self.reconnect().await?;
+                self.list_once(path).await
+            }
+            r => r,
+        }
+    }
+
+    async fn list_once(&mut self, path: &str) -> Result<Vec<RemoteFile>> {
         check_path(path)?;
         let mut data = self.open_data(&format!("LIST {path}")).await?;
         let mut buf = Vec::new();
@@ -153,13 +213,39 @@ impl FtpsClient {
         Ok(())
     }
 
-    /// Upload an in-memory file.
-    pub async fn upload_bytes(&mut self, bytes: &[u8], remote: &str, progress: impl FnMut(u64, u64)) -> Result<()> {
-        self.upload(bytes, bytes.len() as u64, remote, progress).await
+    /// Upload an in-memory file. Retries once on a fresh session if the
+    /// server refuses TLS session reuse.
+    pub async fn upload_bytes(
+        &mut self,
+        bytes: &[u8],
+        remote: &str,
+        mut progress: impl FnMut(u64, u64),
+    ) -> Result<()> {
+        match self
+            .upload(bytes, bytes.len() as u64, remote, &mut progress)
+            .await
+        {
+            Err(e) if e.is_reuse_refused() => {
+                self.reconnect().await?;
+                self.upload(bytes, bytes.len() as u64, remote, progress)
+                    .await
+            }
+            r => r,
+        }
     }
 
     /// Download a whole file.
     pub async fn download(&mut self, remote: &str) -> Result<Vec<u8>> {
+        match self.download_once(remote).await {
+            Err(e) if e.is_reuse_refused() => {
+                self.reconnect().await?;
+                self.download_once(remote).await
+            }
+            r => r,
+        }
+    }
+
+    async fn download_once(&mut self, remote: &str) -> Result<Vec<u8>> {
         check_path(remote)?;
         let mut data = self.open_data(&format!("RETR {remote}")).await?;
         let mut buf = Vec::new();
@@ -223,7 +309,11 @@ impl FtpsClient {
     }
 
     async fn cmd(&mut self, line: &str) -> Result<Reply> {
-        let shown = if line.starts_with("PASS ") { "PASS ****" } else { line };
+        let shown = if line.starts_with("PASS ") {
+            "PASS ****"
+        } else {
+            line
+        };
         tracing::trace!(cmd = shown, "ftp >");
         let stream = self.ctrl.get_mut();
         timeout(stream.write_all(format!("{line}\r\n").as_bytes())).await?;
@@ -245,7 +335,8 @@ impl FtpsClient {
         if timeout(self.ctrl.read_line(&mut line)).await? == 0 {
             return Err(Error::Protocol("connection closed".into()));
         }
-        let (code, sep) = split_code(&line).ok_or_else(|| Error::Protocol(line.trim_end().to_string()))?;
+        let (code, sep) =
+            split_code(&line).ok_or_else(|| Error::Protocol(line.trim_end().to_string()))?;
         let mut text = line[4.min(line.len())..].trim_end().to_string();
         if sep == '-' {
             // Multi-line reply ends with "<code> ".
@@ -256,7 +347,11 @@ impl FtpsClient {
                 }
                 let done = matches!(split_code(&next), Some((c, ' ')) if c == code);
                 text.push('\n');
-                text.push_str(next.get(if done { 4 } else { 0 }..).unwrap_or("").trim_end());
+                text.push_str(
+                    next.get(if done { 4 } else { 0 }..)
+                        .unwrap_or("")
+                        .trim_end(),
+                );
                 if done {
                     break;
                 }
@@ -267,12 +362,25 @@ impl FtpsClient {
     }
 }
 
+async fn open_ctrl(
+    host: &str,
+    port: u16,
+    connector: &TlsConnector,
+    name: &ServerName<'static>,
+) -> Result<TlsStream<TcpStream>> {
+    let tcp = timeout(TcpStream::connect((host, port))).await?;
+    tcp.set_nodelay(true)?;
+    timeout(connector.connect(name.clone(), tcp)).await
+}
+
 async fn close_data(mut data: TlsStream<TcpStream>) {
     // Send close_notify; some servers only report 226 once they see it.
     let _ = tokio::time::timeout(Duration::from_secs(5), data.shutdown()).await;
 }
 
-async fn timeout<T, E: Into<Error>>(fut: impl std::future::Future<Output = std::result::Result<T, E>>) -> Result<T> {
+async fn timeout<T, E: Into<Error>>(
+    fut: impl std::future::Future<Output = std::result::Result<T, E>>,
+) -> Result<T> {
     match tokio::time::timeout(IO_TIMEOUT, fut).await {
         Ok(r) => r.map_err(Into::into),
         Err(_) => Err(Error::Timeout(IO_TIMEOUT)),
@@ -280,7 +388,10 @@ async fn timeout<T, E: Into<Error>>(fut: impl std::future::Future<Output = std::
 }
 
 fn server(r: Reply) -> Error {
-    Error::Server { code: r.code, message: r.text }
+    Error::Server {
+        code: r.code,
+        message: r.text,
+    }
 }
 
 fn check_path(p: &str) -> Result<()> {
@@ -301,7 +412,10 @@ fn split_code(line: &str) -> Option<(u16, char)> {
 fn parse_pasv_port(text: &str) -> Option<u16> {
     let start = text.find('(')?;
     let end = text[start..].find(')')? + start;
-    let nums: Vec<u16> = text[start + 1..end].split(',').map(|n| n.trim().parse().ok()).collect::<Option<_>>()?;
+    let nums: Vec<u16> = text[start + 1..end]
+        .split(',')
+        .map(|n| n.trim().parse().ok())
+        .collect::<Option<_>>()?;
     if nums.len() != 6 || nums[4] > 255 || nums[5] > 255 {
         return None;
     }
@@ -335,7 +449,12 @@ fn parse_list(text: &str) -> Vec<RemoteFile> {
             if name.is_empty() || name == "." || name == ".." {
                 return None;
             }
-            Some(RemoteFile { name, size, is_dir: perms.starts_with('d'), modified: format!("{month} {day} {time}") })
+            Some(RemoteFile {
+                name,
+                size,
+                is_dir: perms.starts_with('d'),
+                modified: format!("{month} {day} {time}"),
+            })
         })
         .collect()
 }
@@ -346,8 +465,14 @@ mod tests {
 
     #[test]
     fn pasv() {
-        assert_eq!(parse_pasv_port("Entering Passive Mode (192,168,1,20,195,80)."), Some(50000));
-        assert_eq!(parse_pasv_port("Entering Passive Mode (0,0,0,0,4,1)"), Some(1025));
+        assert_eq!(
+            parse_pasv_port("Entering Passive Mode (192,168,1,20,195,80)."),
+            Some(50000)
+        );
+        assert_eq!(
+            parse_pasv_port("Entering Passive Mode (0,0,0,0,4,1)"),
+            Some(1025)
+        );
         assert_eq!(parse_pasv_port("garbage"), None);
         assert_eq!(parse_pasv_port("(1,2,3,4,999,1)"), None);
     }
@@ -360,7 +485,15 @@ mod tests {
             -rw-r--r--   1 root  root        12 Dec 14 10:03 my part v2.3mf\r\n";
         let files = parse_list(text);
         assert_eq!(files.len(), 3);
-        assert_eq!(files[0], RemoteFile { name: "benchy.gcode.3mf".into(), size: 1_048_576, is_dir: false, modified: "Dec 14 10:02".into() });
+        assert_eq!(
+            files[0],
+            RemoteFile {
+                name: "benchy.gcode.3mf".into(),
+                size: 1_048_576,
+                is_dir: false,
+                modified: "Dec 14 10:02".into()
+            }
+        );
         assert!(files[1].is_dir);
         assert_eq!(files[2].name, "my part v2.3mf");
     }

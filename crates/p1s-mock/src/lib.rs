@@ -53,8 +53,12 @@ impl Identity {
     /// A fresh self-signed certificate naming the serial, like the printer's.
     pub fn generate(serial: &str) -> Result<Self, Error> {
         let names = vec![serial.to_string(), "localhost".to_string()];
-        let ck = rcgen::generate_simple_self_signed(names).map_err(|e| Error::Cert(e.to_string()))?;
-        Ok(Self { cert_der: ck.cert.der().to_vec(), key_der: ck.key_pair.serialize_der() })
+        let ck =
+            rcgen::generate_simple_self_signed(names).map_err(|e| Error::Cert(e.to_string()))?;
+        Ok(Self {
+            cert_der: ck.cert.der().to_vec(),
+            key_der: ck.key_pair.serialize_der(),
+        })
     }
 
     pub fn fingerprint_hex(&self) -> String {
@@ -77,6 +81,8 @@ pub struct MockConfig {
     pub camera_interval: Duration,
     /// Refuse FTPS data connections that don't resume the TLS session.
     pub require_tls_reuse: bool,
+    /// Accept only TLS 1.3, to test clients' fallback paths.
+    pub tls13_only: bool,
     pub identity: Option<Identity>,
 }
 
@@ -94,6 +100,7 @@ impl MockConfig {
             progress_per_tick: 5,
             camera_interval: Duration::from_millis(50),
             require_tls_reuse: true,
+            tls13_only: false,
             identity: None,
         }
     }
@@ -105,6 +112,24 @@ pub(crate) struct Shared {
     pub sim: Mutex<SimState>,
     /// Payloads published on the report topic.
     pub reports: broadcast::Sender<Vec<u8>>,
+    /// Set when the printer "powers off", ending every open connection.
+    pub shutdown: tokio::sync::watch::Sender<bool>,
+}
+
+impl Shared {
+    /// Run a connection handler until it ends or the printer shuts down.
+    pub(crate) fn spawn_conn<F>(self: &Arc<Self>, fut: F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let mut off = self.shutdown.subscribe();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = fut => {}
+                _ = off.wait_for(|v| *v) => {}
+            }
+        });
+    }
 }
 
 /// A running simulated printer. Stops when dropped.
@@ -122,6 +147,7 @@ pub struct MockPrinter {
 
 impl Drop for MockPrinter {
     fn drop(&mut self) {
+        self.shared.shutdown.send_replace(true);
         for t in &self.tasks {
             t.abort();
         }
@@ -135,17 +161,29 @@ impl MockPrinter {
             None => Identity::generate(&cfg.serial)?,
         };
         let fingerprint = identity.fingerprint_hex();
-        let acceptor = acceptor(&identity)?;
+        let acceptor = acceptor(&identity, cfg.tls13_only)?;
 
         let mqtt = TcpListener::bind((cfg.bind.as_str(), cfg.mqtt_port)).await?;
         let ftps = TcpListener::bind((cfg.bind.as_str(), cfg.ftps_port)).await?;
         let cam = TcpListener::bind((cfg.bind.as_str(), cfg.camera_port)).await?;
-        let (mqtt_addr, ftps_addr, camera_addr) = (mqtt.local_addr()?, ftps.local_addr()?, cam.local_addr()?);
+        let (mqtt_addr, ftps_addr, camera_addr) =
+            (mqtt.local_addr()?, ftps.local_addr()?, cam.local_addr()?);
         let (reports, _) = broadcast::channel(512);
-        let shared = Arc::new(Shared { cfg: cfg.clone(), sim: Mutex::new(SimState::new()), reports });
+        let (shutdown, _) = tokio::sync::watch::channel(false);
+        let shared = Arc::new(Shared {
+            cfg: cfg.clone(),
+            sim: Mutex::new(SimState::new()),
+            reports,
+            shutdown,
+        });
 
         let tasks = vec![
-            tokio::spawn(mqtt::serve(mqtt_addr, mqtt, acceptor.clone(), shared.clone())),
+            tokio::spawn(mqtt::serve(
+                mqtt_addr,
+                mqtt,
+                acceptor.clone(),
+                shared.clone(),
+            )),
             tokio::spawn(ftps::serve(ftps, acceptor.clone(), shared.clone())),
             tokio::spawn(camera::serve(camera_addr, cam, acceptor, shared.clone())),
             tokio::spawn(sim::run(shared.clone())),
@@ -164,12 +202,21 @@ impl MockPrinter {
 
     /// A copy of the simulated printer state.
     pub fn state(&self) -> SimState {
-        self.shared.sim.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.shared
+            .sim
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Put a file on the simulated SD card.
     pub fn put_file(&self, name: &str, bytes: Vec<u8>) {
-        self.shared.sim.lock().unwrap_or_else(|e| e.into_inner()).files.insert(name.trim_start_matches('/').to_string(), bytes);
+        self.shared
+            .sim
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .files
+            .insert(name.trim_start_matches('/').to_string(), bytes);
     }
 
     /// Change the simulated state directly, e.g. to inject an error.
@@ -178,13 +225,17 @@ impl MockPrinter {
     }
 }
 
-fn acceptor(id: &Identity) -> Result<TlsAcceptor, Error> {
+const TLS13_ONLY: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
+const BOTH: &[&rustls::SupportedProtocolVersion] =
+    &[&rustls::version::TLS13, &rustls::version::TLS12];
+
+fn acceptor(id: &Identity, tls13_only: bool) -> Result<TlsAcceptor, Error> {
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cert = CertificateDer::from(id.cert_der.clone());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.key_der.clone()));
     let config = rustls::ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(if tls13_only { TLS13_ONLY } else { BOTH })
         .map_err(|e| Error::Cert(e.to_string()))?
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)

@@ -11,9 +11,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bambu_proto::{Ack, Command, ModuleVersion, PrinterStatus, Report, StatusStore, ValidationError};
+use bambu_proto::{
+    Ack, Command, ModuleVersion, PrinterStatus, Report, StatusStore, ValidationError,
+};
 use bambu_tls::CertPin;
-use rumqttc::{AsyncClient, ConnectReturnCode, ConnectionError, EventLoop, MqttOptions, Packet, QoS, TlsConfiguration, Transport};
+use rumqttc::{
+    AsyncClient, ConnectReturnCode, ConnectionError, EventLoop, MqttOptions, Packet, QoS,
+    TlsConfiguration, Transport,
+};
 use serde_json::Value;
 use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -29,7 +34,11 @@ pub struct PrinterConfig {
 }
 
 impl PrinterConfig {
-    pub fn new(host: impl Into<String>, serial: impl Into<String>, access_code: impl Into<String>) -> Self {
+    pub fn new(
+        host: impl Into<String>,
+        serial: impl Into<String>,
+        access_code: impl Into<String>,
+    ) -> Self {
         Self {
             host: host.into(),
             serial: serial.into(),
@@ -46,7 +55,10 @@ pub enum Connection {
     Connecting,
     Connected,
     /// Lost the link; the client keeps retrying.
-    Reconnecting { reason: String, attempt: u32 },
+    Reconnecting {
+        reason: String,
+        attempt: u32,
+    },
     /// Stopped for good: wrong access code, changed certificate, or closed.
     Failed(FatalReason),
     Closed,
@@ -142,16 +154,19 @@ impl PrinterClient {
     pub fn connect(config: PrinterConfig) -> Self {
         let client_id = format!(
             "p1s-app-{:x}",
-            SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0)
         );
         let mut opts = MqttOptions::new(client_id, config.host.clone(), config.port);
         opts.set_credentials(bambu_proto::LAN_USERNAME, config.access_code.clone())
             .set_keep_alive(KEEP_ALIVE)
             .set_clean_session(true)
             .set_max_packet_size(MAX_PACKET, MAX_PACKET)
-            .set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(bambu_tls::client_config(
-                config.pin.clone(),
-            ))));
+            .set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(
+                bambu_tls::client_config(config.pin.clone()),
+            )));
         let (client, eventloop) = AsyncClient::new(opts, 64);
 
         let (status_tx, status_rx) = watch::channel(Arc::new(PrinterStatus::default()));
@@ -169,7 +184,13 @@ impl PrinterClient {
 
         let report_topic = bambu_proto::report_topic(&config.serial);
         let request_topic = bambu_proto::request_topic(&config.serial);
-        let task = tokio::spawn(run(eventloop, client.clone(), shared.clone(), report_topic, request_topic.clone()));
+        let task = tokio::spawn(run(
+            eventloop,
+            client.clone(),
+            shared.clone(),
+            report_topic,
+            request_topic.clone(),
+        ));
 
         Self {
             inner: Arc::new(Inner {
@@ -228,7 +249,15 @@ impl PrinterClient {
         let mut rx = self.status();
         tokio::time::timeout(timeout, async {
             loop {
-                if self.inner.shared.store.lock().unwrap_or_else(|e| e.into_inner()).update_count() > 0 {
+                if self
+                    .inner
+                    .shared
+                    .store
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .update_count()
+                    > 0
+                {
                     return Some(rx.borrow_and_update().clone());
                 }
                 rx.changed().await.ok()?;
@@ -253,11 +282,19 @@ impl PrinterClient {
             return Err(Error::NotConnected);
         }
         if matches!(cmd, Command::PushAll) {
-            self.inner.shared.store.lock().unwrap_or_else(|e| e.into_inner()).expect_snapshot();
+            self.inner
+                .shared
+                .store
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .expect_snapshot();
         }
         let payload = serde_json::to_vec(&cmd.to_json(seq)).expect("command JSON serializes");
         // At-most-once: a command queued while offline must not fire later.
-        self.inner.client.publish(&self.inner.request_topic, QoS::AtMostOnce, false, payload).await?;
+        self.inner
+            .client
+            .publish(&self.inner.request_topic, QoS::AtMostOnce, false, payload)
+            .await?;
         tracing::debug!(seq, command = cmd.name(), "sent");
         Ok(())
     }
@@ -271,13 +308,28 @@ impl PrinterClient {
         let (tx, rx) = oneshot::channel();
         // Register before publishing so a fast ack can't arrive unclaimed.
         let seq = self.inner.seq.fetch_add(1, Ordering::Relaxed);
-        self.inner.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(seq, (cmd.name(), tx));
+        self.inner
+            .shared
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(seq, (cmd.name(), tx));
         if let Err(e) = self.publish(cmd, seq).await {
-            self.inner.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&seq);
+            self.inner
+                .shared
+                .pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&seq);
             return Err(e);
         }
         let res = tokio::time::timeout(timeout, rx).await;
-        self.inner.shared.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&seq);
+        self.inner
+            .shared
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&seq);
         match res {
             Ok(Ok(ack)) if ack.success => Ok(ack),
             Ok(Ok(ack)) => Err(Error::Refused {
@@ -297,7 +349,13 @@ impl PrinterClient {
     /// Disconnect and stop reconnecting.
     pub async fn close(&self) {
         let _ = self.inner.client.disconnect().await;
-        if let Some(t) = self.inner.task.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(t) = self
+            .inner
+            .task
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             t.abort();
         }
         self.inner.shared.set_connection(Connection::Closed);
@@ -337,9 +395,15 @@ impl Shared {
                         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                         let key = ack
                             .sequence_id
-                            .filter(|s| pending.get(s).is_some_and(|(name, _)| *name == ack.command))
+                            .filter(|s| {
+                                pending.get(s).is_some_and(|(name, _)| *name == ack.command)
+                            })
                             .or_else(|| {
-                                pending.iter().filter(|(_, (name, _))| *name == ack.command).map(|(k, _)| *k).min()
+                                pending
+                                    .iter()
+                                    .filter(|(_, (name, _))| *name == ack.command)
+                                    .map(|(k, _)| *k)
+                                    .min()
                             });
                         key.and_then(|k| pending.remove(&k))
                     };
@@ -360,7 +424,13 @@ impl Shared {
     }
 }
 
-async fn run(mut eventloop: EventLoop, client: AsyncClient, shared: Arc<Shared>, report_topic: String, request_topic: String) {
+async fn run(
+    mut eventloop: EventLoop,
+    client: AsyncClient,
+    shared: Arc<Shared>,
+    report_topic: String,
+    request_topic: String,
+) {
     let mut attempt: u32 = 0;
     loop {
         match eventloop.poll().await {
@@ -370,9 +440,16 @@ async fn run(mut eventloop: EventLoop, client: AsyncClient, shared: Arc<Shared>,
                 if let Err(e) = client.subscribe(&report_topic, QoS::AtMostOnce).await {
                     tracing::warn!(error = %e, "subscribe failed");
                 }
-                shared.store.lock().unwrap_or_else(|e| e.into_inner()).expect_snapshot();
+                shared
+                    .store
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .expect_snapshot();
                 let pushall = serde_json::to_vec(&Command::PushAll.to_json(0)).expect("serializes");
-                if let Err(e) = client.publish(&request_topic, QoS::AtMostOnce, false, pushall).await {
+                if let Err(e) = client
+                    .publish(&request_topic, QoS::AtMostOnce, false, pushall)
+                    .await
+                {
                     tracing::warn!(error = %e, "pushall failed");
                 }
                 shared.set_connection(Connection::Connected);
@@ -408,7 +485,10 @@ fn backoff(attempt: u32) -> Duration {
 
 fn classify_fatal(e: &ConnectionError) -> Option<FatalReason> {
     if let ConnectionError::ConnectionRefused(code) = e {
-        if matches!(code, ConnectReturnCode::BadUserNamePassword | ConnectReturnCode::NotAuthorized) {
+        if matches!(
+            code,
+            ConnectReturnCode::BadUserNamePassword | ConnectReturnCode::NotAuthorized
+        ) {
             return Some(FatalReason::BadAccessCode);
         }
     }

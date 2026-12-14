@@ -37,7 +37,9 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .init();
     let args = Args::parse();
     let identity = match &args.cert_dir {
@@ -55,6 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         progress_per_tick: args.progress,
         camera_interval: Duration::from_secs(1),
         require_tls_reuse: true,
+        tls13_only: false,
         identity,
     };
     let printer = MockPrinter::start(cfg).await?;
@@ -74,7 +77,10 @@ fn load_or_create(dir: &PathBuf, serial: &str) -> Result<Identity, Box<dyn std::
     let cert = dir.join("mock-cert.der");
     let key = dir.join("mock-key.der");
     if cert.exists() && key.exists() {
-        return Ok(Identity { cert_der: std::fs::read(cert)?, key_der: std::fs::read(key)? });
+        return Ok(Identity {
+            cert_der: std::fs::read(cert)?,
+            key_der: std::fs::read(key)?,
+        });
     }
     std::fs::create_dir_all(dir)?;
     let id = Identity::generate(serial)?;

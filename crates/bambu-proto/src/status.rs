@@ -48,7 +48,10 @@ impl GcodeState {
 
     /// A job is loaded and can be paused or stopped.
     pub fn is_active(&self) -> bool {
-        matches!(self, Self::Prepare | Self::Slicing | Self::Running | Self::Pause)
+        matches!(
+            self,
+            Self::Prepare | Self::Slicing | Self::Running | Self::Pause
+        )
     }
 }
 
@@ -178,7 +181,9 @@ pub struct PrinterStatus {
 impl PrinterStatus {
     pub fn from_value(v: &Value) -> Self {
         Self {
-            state: string(v, "gcode_state").filter(|s| !s.is_empty()).map(|s| GcodeState::parse(&s)),
+            state: string(v, "gcode_state")
+                .filter(|s| !s.is_empty())
+                .map(|s| GcodeState::parse(&s)),
             stage: int(v, "stg_cur").map(PrintStage),
             percent: uint(v, "mc_percent").map(|p| p.min(100) as u8),
             remaining_minutes: uint(v, "mc_remaining_time"),
@@ -203,7 +208,10 @@ impl PrinterStatus {
             chamber_light: v
                 .get("lights_report")
                 .and_then(Value::as_array)
-                .and_then(|ls| ls.iter().find(|l| l.get("node").and_then(Value::as_str) == Some("chamber_light")))
+                .and_then(|ls| {
+                    ls.iter()
+                        .find(|l| l.get("node").and_then(Value::as_str) == Some("chamber_light"))
+                })
                 .and_then(|l| boolean(l, "mode")),
             timelapse: v.get("ipcam").and_then(|c| boolean(c, "timelapse")),
             sd_card: boolean(v, "sdcard"),
@@ -224,7 +232,10 @@ impl PrinterStatus {
                 .and_then(Value::as_array)
                 .map(|units| units.iter().filter_map(parse_unit).collect())
                 .unwrap_or_default(),
-            active_tray: v.get("ams").and_then(|a| uint(a, "tray_now")).filter(|&t| t != 255),
+            active_tray: v
+                .get("ams")
+                .and_then(|a| uint(a, "tray_now"))
+                .filter(|&t| t != 255),
             external_spool: v.get("vt_tray").and_then(parse_tray),
         }
     }
@@ -280,7 +291,9 @@ fn parse_tray(v: &Value) -> Option<AmsTray> {
         material: string(v, "tray_type").filter(|s| !s.is_empty()),
         name: string(v, "tray_sub_brands").filter(|s| !s.is_empty()),
         color: string(v, "tray_color").filter(|s| !s.is_empty()),
-        remaining_percent: int(v, "remain").and_then(|r| u8::try_from(r).ok()).filter(|r| *r <= 100),
+        remaining_percent: int(v, "remain")
+            .and_then(|r| u8::try_from(r).ok())
+            .filter(|r| *r <= 100),
         nozzle_temp_min: uint(v, "nozzle_temp_min").and_then(|t| u16::try_from(t).ok()),
         nozzle_temp_max: uint(v, "nozzle_temp_max").and_then(|t| u16::try_from(t).ok()),
     })
@@ -296,7 +309,11 @@ pub struct StatusStore {
 
 impl StatusStore {
     pub fn new() -> Self {
-        Self { raw: Value::Object(Default::default()), replace_next: false, updates: 0 }
+        Self {
+            raw: Value::Object(Default::default()),
+            replace_next: false,
+            updates: 0,
+        }
     }
 
     /// Call after sending `pushall`: the next `push_status` is a full
@@ -410,11 +427,17 @@ mod tests {
     fn deltas_merge_and_snapshot_replaces() {
         let mut store = StatusStore::new();
         store.apply(&snapshot());
-        store.apply(&json!({"command": "push_status", "msg": 1, "mc_percent": 43, "gcode_state": "PAUSE"}));
+        store.apply(
+            &json!({"command": "push_status", "msg": 1, "mc_percent": 43, "gcode_state": "PAUSE"}),
+        );
         let s = store.status();
         assert_eq!(s.percent, Some(43));
         assert_eq!(s.state, Some(GcodeState::Pause));
-        assert_eq!(s.job_name.as_deref(), Some("benchy"), "unchanged fields survive a delta");
+        assert_eq!(
+            s.job_name.as_deref(),
+            Some("benchy"),
+            "unchanged fields survive a delta"
+        );
 
         store.expect_snapshot();
         store.apply(&json!({"command": "push_status", "gcode_state": "IDLE"}));
@@ -438,7 +461,11 @@ mod tests {
 
     #[test]
     fn progress_falls_back_to_layers() {
-        let s = PrinterStatus { layer: Some(30), total_layers: Some(120), ..Default::default() };
+        let s = PrinterStatus {
+            layer: Some(30),
+            total_layers: Some(120),
+            ..Default::default()
+        };
         assert_eq!(s.progress(), Some(0.25));
     }
 }

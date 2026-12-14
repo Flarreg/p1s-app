@@ -36,7 +36,10 @@ impl Fingerprint {
 
     /// Parse 64 hex digits, with or without `:` separators.
     pub fn from_hex(s: &str) -> Result<Self, PinError> {
-        let clean: String = s.chars().filter(|c| *c != ':' && !c.is_whitespace()).collect();
+        let clean: String = s
+            .chars()
+            .filter(|c| *c != ':' && !c.is_whitespace())
+            .collect();
         let bytes = hex::decode(&clean).map_err(|_| PinError::BadFingerprint)?;
         let arr: [u8; 32] = bytes.try_into().map_err(|_| PinError::BadFingerprint)?;
         Ok(Self(arr))
@@ -116,7 +119,8 @@ impl ServerCertVerifier for PinnedVerifier {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        self.pin.check_or_record(Fingerprint::of(end_entity.as_ref()))?;
+        self.pin
+            .check_or_record(Fingerprint::of(end_entity.as_ref()))?;
         Ok(ServerCertVerified::assertion())
     }
 
@@ -150,15 +154,48 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-/// A client config that pins the printer certificate. Reuse the same config
-/// (and server name) for every connection to one printer: FTPS data
-/// connections rely on resuming the control connection's TLS session.
+/// A client config that pins the printer certificate, offering TLS 1.3 and 1.2.
 pub fn client_config(pin: CertPin) -> Arc<ClientConfig> {
+    build(pin, &[&rustls::version::TLS13, &rustls::version::TLS12])
+}
+
+/// A pinned config for FTPS that offers only TLS 1.2.
+///
+/// FTPS servers like the printer's require each data connection to resume
+/// the control connection's TLS session. A TLS 1.2 session can be resumed
+/// any number of times, while rustls uses each TLS 1.3 ticket once, so with
+/// TLS 1.3 a session runs out of tickets after a couple of uploads. Use
+/// [`client_config`] as a fallback for servers that refuse TLS 1.2.
+pub fn ftps_client_config(pin: CertPin) -> Arc<ClientConfig> {
+    build(pin, &[&rustls::version::TLS12])
+}
+
+/// True when a TLS handshake error means the server wants another protocol
+/// version or cipher suite (worth retrying with a different config), as
+/// opposed to a certificate or network problem.
+pub fn is_version_mismatch(e: &std::io::Error) -> bool {
+    use rustls::AlertDescription as A;
+    match e.get_ref().and_then(|i| i.downcast_ref::<rustls::Error>()) {
+        Some(rustls::Error::AlertReceived(
+            A::ProtocolVersion | A::HandshakeFailure | A::InsufficientSecurity,
+        )) => true,
+        Some(rustls::Error::PeerIncompatible(_)) => true,
+        _ => false,
+    }
+}
+
+fn build(
+    pin: CertPin,
+    versions: &[&'static rustls::SupportedProtocolVersion],
+) -> Arc<ClientConfig> {
     let provider = provider();
-    let verifier = Arc::new(PinnedVerifier { pin, algorithms: provider.signature_verification_algorithms });
+    let verifier = Arc::new(PinnedVerifier {
+        pin,
+        algorithms: provider.signature_verification_algorithms,
+    });
     let config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .expect("ring provider supports the default protocol versions")
+        .with_protocol_versions(versions)
+        .expect("ring provider supports TLS 1.2 and 1.3")
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
@@ -167,7 +204,9 @@ pub fn client_config(pin: CertPin) -> Arc<ClientConfig> {
 
 /// The TLS server name to use for a printer host. Pinning ignores the name,
 /// but rustls needs one; IP addresses are used as-is (no SNI is sent).
-pub fn server_name(host: &str) -> Result<ServerName<'static>, rustls::pki_types::InvalidDnsNameError> {
+pub fn server_name(
+    host: &str,
+) -> Result<ServerName<'static>, rustls::pki_types::InvalidDnsNameError> {
     ServerName::try_from(host.to_string())
 }
 
@@ -181,7 +220,12 @@ mod tests {
         let hex = fp.to_hex();
         assert_eq!(hex.len(), 64);
         assert_eq!(Fingerprint::from_hex(&hex).unwrap(), fp);
-        let colons: String = hex.as_bytes().chunks(2).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(":");
+        let colons: String = hex
+            .as_bytes()
+            .chunks(2)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect::<Vec<_>>()
+            .join(":");
         assert_eq!(Fingerprint::from_hex(&colons).unwrap(), fp);
         assert!(Fingerprint::from_hex("abc").is_err());
     }

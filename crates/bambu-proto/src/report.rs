@@ -53,13 +53,19 @@ impl Report {
             match (section.as_str(), command.as_str()) {
                 ("print", "push_status") => out.push(Report::Status(body)),
                 ("info", "get_version") => out.push(Report::Version(parse_modules(&body))),
-                (_, c) if !c.is_empty() && body.get("result").is_some() || matches!(c, "ledctrl") => {
+                (_, c)
+                    if !c.is_empty() && body.get("result").is_some() || matches!(c, "ledctrl") =>
+                {
                     let result = json::string(&body, "result");
                     out.push(Report::Ack(Ack {
                         command: c.to_string(),
-                        sequence_id: json::string(&body, "sequence_id").and_then(|s| s.parse().ok()),
-                        success: result.as_deref().map_or(true, |r| r.eq_ignore_ascii_case("success")),
-                        reason: json::string(&body, "reason").filter(|r| !r.is_empty() && r != "success"),
+                        sequence_id: json::string(&body, "sequence_id")
+                            .and_then(|s| s.parse().ok()),
+                        success: result
+                            .as_deref()
+                            .map_or(true, |r| r.eq_ignore_ascii_case("success")),
+                        reason: json::string(&body, "reason")
+                            .filter(|r| !r.is_empty() && r != "success"),
                     }));
                 }
                 _ => {
@@ -101,14 +107,32 @@ mod tests {
         let r = Report::from_value(json!({"print": {"command": "push_status", "bed_temper": 30}}));
         assert!(matches!(&r[0], Report::Status(v) if v["bed_temper"] == 30));
 
-        let r = Report::from_value(json!({"print": {"command": "pause", "sequence_id": "12", "result": "success", "reason": ""}}));
-        assert_eq!(r[0], Report::Ack(Ack { command: "pause".into(), sequence_id: Some(12), success: true, reason: None }));
+        let r = Report::from_value(
+            json!({"print": {"command": "pause", "sequence_id": "12", "result": "success", "reason": ""}}),
+        );
+        assert_eq!(
+            r[0],
+            Report::Ack(Ack {
+                command: "pause".into(),
+                sequence_id: Some(12),
+                success: true,
+                reason: None
+            })
+        );
 
-        let r = Report::from_value(json!({"print": {"command": "project_file", "sequence_id": "3", "result": "fail", "reason": "file not found"}}));
-        assert!(matches!(&r[0], Report::Ack(a) if !a.success && a.reason.as_deref() == Some("file not found")));
+        let r = Report::from_value(
+            json!({"print": {"command": "project_file", "sequence_id": "3", "result": "fail", "reason": "file not found"}}),
+        );
+        assert!(
+            matches!(&r[0], Report::Ack(a) if !a.success && a.reason.as_deref() == Some("file not found"))
+        );
 
-        let r = Report::from_value(json!({"info": {"command": "get_version", "module": [{"name": "ota", "sw_ver": "01.08.02.00", "sn": "01P00A000000000"}]}}));
-        assert!(matches!(&r[0], Report::Version(m) if m[0].sw_ver.as_deref() == Some("01.08.02.00")));
+        let r = Report::from_value(
+            json!({"info": {"command": "get_version", "module": [{"name": "ota", "sw_ver": "01.08.02.00", "sn": "01P00A000000000"}]}}),
+        );
+        assert!(
+            matches!(&r[0], Report::Version(m) if m[0].sw_ver.as_deref() == Some("01.08.02.00"))
+        );
 
         let r = Report::from_value(json!({"mc_print": {"param": "x"}}));
         assert!(matches!(&r[0], Report::Other(_)));

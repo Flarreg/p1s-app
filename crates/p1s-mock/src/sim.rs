@@ -136,9 +136,26 @@ impl SimState {
     }
 
     fn step(&mut self, progress: u32) {
-        approach(&mut self.nozzle, if self.nozzle_target > 0.0 { self.nozzle_target } else { AMBIENT });
-        approach(&mut self.bed, if self.bed_target > 0.0 { self.bed_target } else { AMBIENT });
-        approach(&mut self.chamber, if self.bed > 40.0 { 35.0 } else { AMBIENT });
+        approach(
+            &mut self.nozzle,
+            if self.nozzle_target > 0.0 {
+                self.nozzle_target
+            } else {
+                AMBIENT
+            },
+        );
+        approach(
+            &mut self.bed,
+            if self.bed_target > 0.0 {
+                self.bed_target
+            } else {
+                AMBIENT
+            },
+        );
+        approach(
+            &mut self.chamber,
+            if self.bed > 40.0 { 35.0 } else { AMBIENT },
+        );
         match self.gcode_state.as_str() {
             "PREPARE" => {
                 if self.nozzle >= self.nozzle_target - 5.0 && self.bed >= self.bed_target - 3.0 {
@@ -197,7 +214,8 @@ impl SimState {
             let command = print.get("command").and_then(Value::as_str).unwrap_or("");
             let seq = print.get("sequence_id").cloned().unwrap_or(json!("0"));
             let result = self.print_command(command, print);
-            let mut ack = json!({"command": command, "sequence_id": seq, "result": "success", "reason": ""});
+            let mut ack =
+                json!({"command": command, "sequence_id": seq, "result": "success", "reason": ""});
             if command == "gcode_line" {
                 ack["param"] = print.get("param").cloned().unwrap_or(json!(""));
             }
@@ -267,7 +285,11 @@ impl SimState {
                     return Err(format!("file not found: {name}"));
                 }
                 self.file = name;
-                self.job = p.get("subtask_name").and_then(Value::as_str).unwrap_or("job").to_string();
+                self.job = p
+                    .get("subtask_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("job")
+                    .to_string();
                 self.gcode_state = "PREPARE".into();
                 self.stage = 2;
                 self.percent = 0;
@@ -286,7 +308,9 @@ impl SimState {
         let mut words = line.split_whitespace();
         let Some(cmd) = words.next() else { return };
         let arg = |prefix: char, line: &str| -> Option<f32> {
-            line.split_whitespace().skip(1).find_map(|w| w.strip_prefix(prefix)?.parse().ok())
+            line.split_whitespace()
+                .skip(1)
+                .find_map(|w| w.strip_prefix(prefix)?.parse().ok())
         };
         match cmd {
             "M104" => self.nozzle_target = arg('S', line).unwrap_or(0.0),

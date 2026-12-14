@@ -17,12 +17,17 @@ pub(crate) async fn serve(listener: TcpListener, acceptor: TlsAcceptor, shared: 
         tracing::info!(%addr, "mock FTPS listening");
     }
     loop {
-        let Ok((tcp, peer)) = listener.accept().await else { continue };
+        let Ok((tcp, peer)) = listener.accept().await else {
+            continue;
+        };
         let acceptor = acceptor.clone();
         let shared = shared.clone();
-        tokio::spawn(async move {
+        let conn_shared = shared.clone();
+        conn_shared.spawn_conn(async move {
             let local_ip = tcp.local_addr().map(|a| a.ip()).ok();
-            let Ok(tls) = acceptor.accept(tcp).await else { return };
+            let Ok(tls) = acceptor.accept(tcp).await else {
+                return;
+            };
             if let Err(e) = session(tls, acceptor, shared, local_ip).await {
                 tracing::debug!(%peer, error = %e, "ftp session ended");
             }
@@ -81,7 +86,13 @@ async fn session(
             "PROT" => reply(&mut ctrl, "200 PROT now Private.").await?,
             "TYPE" => reply(&mut ctrl, "200 Switching to Binary mode.").await?,
             "SYST" => reply(&mut ctrl, "215 UNIX Type: L8").await?,
-            "FEAT" => reply(&mut ctrl, "211-Features:\r\n PASV\r\n SIZE\r\n UTF8\r\n211 End").await?,
+            "FEAT" => {
+                reply(
+                    &mut ctrl,
+                    "211-Features:\r\n PASV\r\n SIZE\r\n UTF8\r\n211 End",
+                )
+                .await?
+            }
             "PWD" => reply(&mut ctrl, "257 \"/\" is the current directory").await?,
             "CWD" => reply(&mut ctrl, "250 Directory successfully changed.").await?,
             "NOOP" => reply(&mut ctrl, "200 NOOP ok.").await?,
@@ -98,7 +109,12 @@ async fn session(
                     &mut ctrl,
                     &format!(
                         "227 Entering Passive Mode ({},{},{},{},{},{}).",
-                        octets[0], octets[1], octets[2], octets[3], port >> 8, port & 0xFF
+                        octets[0],
+                        octets[1],
+                        octets[2],
+                        octets[3],
+                        port >> 8,
+                        port & 0xFF
                     ),
                 )
                 .await?;
@@ -109,12 +125,20 @@ async fn session(
                     continue;
                 };
                 let path = clean(arg);
-                if cmd == "RETR" && !shared.sim.lock().unwrap_or_else(|e| e.into_inner()).files.contains_key(&path) {
+                if cmd == "RETR"
+                    && !shared
+                        .sim
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .files
+                        .contains_key(&path)
+                {
                     reply(&mut ctrl, "550 Failed to open file.").await?;
                     continue;
                 }
                 reply(&mut ctrl, "150 Here comes the data.").await?;
-                let accepted = tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
+                let accepted =
+                    tokio::time::timeout(Duration::from_secs(10), listener.accept()).await;
                 let Ok(Ok((tcp, _))) = accepted else {
                     reply(&mut ctrl, "425 Failed to establish connection.").await?;
                     continue;
@@ -129,17 +153,33 @@ async fn session(
                 let resumed = data.get_ref().1.handshake_kind() == Some(HandshakeKind::Resumed);
                 if shared.cfg.require_tls_reuse && !resumed {
                     let _ = data.shutdown().await;
-                    reply(&mut ctrl, "522 SSL connection failed: session reuse required").await?;
+                    reply(
+                        &mut ctrl,
+                        "522 SSL connection failed: session reuse required",
+                    )
+                    .await?;
                     continue;
                 }
                 match cmd.as_str() {
                     "STOR" => {
                         let mut buf = Vec::new();
                         data.read_to_end(&mut buf).await?;
-                        shared.sim.lock().unwrap_or_else(|e| e.into_inner()).files.insert(path, buf);
+                        shared
+                            .sim
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .files
+                            .insert(path, buf);
                     }
                     "RETR" => {
-                        let bytes = shared.sim.lock().unwrap_or_else(|e| e.into_inner()).files.get(&path).cloned().unwrap_or_default();
+                        let bytes = shared
+                            .sim
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .files
+                            .get(&path)
+                            .cloned()
+                            .unwrap_or_default();
                         data.write_all(&bytes).await?;
                     }
                     _ => {
@@ -163,14 +203,25 @@ async fn session(
                 reply(&mut ctrl, "226 Transfer complete.").await?;
             }
             "SIZE" => {
-                let size = shared.sim.lock().unwrap_or_else(|e| e.into_inner()).files.get(&clean(arg)).map(Vec::len);
+                let size = shared
+                    .sim
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .files
+                    .get(&clean(arg))
+                    .map(Vec::len);
                 match size {
                     Some(n) => reply(&mut ctrl, &format!("213 {n}")).await?,
                     None => reply(&mut ctrl, "550 Could not get file size.").await?,
                 }
             }
             "DELE" => {
-                let removed = shared.sim.lock().unwrap_or_else(|e| e.into_inner()).files.remove(&clean(arg));
+                let removed = shared
+                    .sim
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .files
+                    .remove(&clean(arg));
                 match removed {
                     Some(_) => reply(&mut ctrl, "250 Delete operation successful.").await?,
                     None => reply(&mut ctrl, "550 Delete operation failed.").await?,

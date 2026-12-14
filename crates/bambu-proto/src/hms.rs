@@ -39,7 +39,10 @@ impl HmsCode {
 
     /// Bambu wiki page explaining the code.
     pub fn wiki_url(&self) -> String {
-        format!("https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}", self.id())
+        format!(
+            "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}",
+            self.id()
+        )
     }
 }
 
@@ -69,7 +72,10 @@ impl PrintError {
     }
 
     pub fn wiki_url(&self) -> String {
-        format!("https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}", self.id())
+        format!(
+            "https://wiki.bambulab.com/en/x1/troubleshooting/hmscode/{}",
+            self.id()
+        )
     }
 }
 
@@ -79,7 +85,10 @@ mod tests {
 
     #[test]
     fn hms_formatting() {
-        let h = HmsCode { attr: 0x0300_0100, code: 0x0001_0007 };
+        let h = HmsCode {
+            attr: 0x0300_0100,
+            code: 0x0001_0007,
+        };
         assert_eq!(h.id(), "0300_0100_0001_0007");
         assert_eq!(h.severity(), Severity::Fatal);
         assert!(h.wiki_url().ends_with("/0300_0100_0001_0007"));
