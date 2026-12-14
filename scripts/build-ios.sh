@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Build the unsigned P1S.ipa for sideloading (ESign, AltStore, Sideloadly…).
+# Needs macOS with Xcode, Rust (rustup) and XcodeGen (`brew install xcodegen`).
+#
+#   scripts/build-ios.sh            # → ios/build/P1S.ipa
+#   SIMULATOR=1 scripts/build-ios.sh  # also adds an Apple-silicon simulator slice
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+BUILD="$ROOT/ios/build"
+rm -rf "$BUILD" "$ROOT/ios/Frameworks/P1sFfi.xcframework"
+mkdir -p "$BUILD/include" "$ROOT/ios/Frameworks" "$ROOT/ios/P1S/Bridge"
+
+echo "==> Rust library for iOS"
+rustup target add aarch64-apple-ios >/dev/null
+cargo build -p p1s-ffi --release --target aarch64-apple-ios
+LIBS=(-library "$TARGET_DIR/aarch64-apple-ios/release/libp1s_ffi.a" -headers "$BUILD/include")
+if [[ "${SIMULATOR:-0}" == 1 ]]; then
+  rustup target add aarch64-apple-ios-sim >/dev/null
+  cargo build -p p1s-ffi --release --target aarch64-apple-ios-sim
+  LIBS+=(-library "$TARGET_DIR/aarch64-apple-ios-sim/release/libp1s_ffi.a" -headers "$BUILD/include")
+fi
+
+echo "==> Swift bindings"
+cargo build -p p1s-ffi --release
+cargo run -q -p p1s-ffi --release --bin uniffi-bindgen -- generate \
+  --library "$TARGET_DIR/release/libp1s_ffi.dylib" --language swift --out-dir "$BUILD/bindings"
+cp "$BUILD/bindings/p1s_ffi.swift" "$ROOT/ios/P1S/Bridge/p1s_ffi.swift"
+cp "$BUILD/bindings/p1s_ffiFFI.h" "$BUILD/include/"
+cp "$BUILD/bindings/p1s_ffiFFI.modulemap" "$BUILD/include/module.modulemap"
+
+echo "==> XCFramework"
+xcodebuild -create-xcframework "${LIBS[@]}" -output "$ROOT/ios/Frameworks/P1sFfi.xcframework"
+
+echo "==> Xcode project"
+(cd "$ROOT/ios" && xcodegen generate --quiet)
+
+echo "==> Archive (unsigned)"
+xcodebuild -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' \
+  -archivePath "$BUILD/P1S.xcarchive" archive \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 20
+
+echo "==> IPA"
+mkdir -p "$BUILD/Payload"
+cp -R "$BUILD/P1S.xcarchive/Products/Applications/P1S.app" "$BUILD/Payload/"
+(cd "$BUILD" && rm -f P1S.ipa && zip -qry P1S.ipa Payload)
+echo "Done: $BUILD/P1S.ipa ($(du -h "$BUILD/P1S.ipa" | cut -f1))"

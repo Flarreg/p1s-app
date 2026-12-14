@@ -1,0 +1,171 @@
+import SwiftUI
+
+/// First-run setup and the printer settings screen.
+struct SetupView: View {
+    var isFirstRun: Bool
+    @Environment(PrinterModel.self) private var model
+
+    @State private var name = ""
+    @State private var host = ""
+    @State private var serial = ""
+    @State private var accessCode = ""
+    @State private var showCode = false
+    @State private var useCustomPorts = false
+    @State private var mqttPort = ""
+    @State private var ftpsPort = ""
+    @State private var cameraPort = ""
+    @State private var error: String?
+    @State private var confirmRemove = false
+
+    var body: some View {
+        Form {
+            if isFirstRun {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Connect your P1S").font(.title2.bold())
+                        Text("This app talks to the printer directly on your home network. No Bambu account or cloud is involved.")
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+                DeveloperModeHelp()
+            }
+
+            Section("Printer") {
+                TextField("Name (optional)", text: $name)
+                TextField("IP address, e.g. 192.168.1.50", text: $host)
+                    .keyboardType(.numbersAndPunctuation)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Serial number", text: $serial)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                HStack {
+                    Group {
+                        if showCode {
+                            TextField("Access code", text: $accessCode)
+                        } else {
+                            SecureField("Access code", text: $accessCode)
+                        }
+                    }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.body.monospaced())
+                    Button { showCode.toggle() } label: {
+                        Image(systemName: showCode ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(showCode ? "Hide access code" : "Show access code")
+                }
+            }
+
+            Section {
+                Toggle("Custom ports", isOn: $useCustomPorts)
+                if useCustomPorts {
+                    LabeledContent("MQTT") { TextField("8883", text: $mqttPort).keyboardType(.numberPad) }
+                    LabeledContent("File transfer") { TextField("990", text: $ftpsPort).keyboardType(.numberPad) }
+                    LabeledContent("Camera") { TextField("6000", text: $cameraPort).keyboardType(.numberPad) }
+                }
+            } header: {
+                Text("Advanced")
+            } footer: {
+                Text("Only needed for the p1s-mock printer simulator. A real P1S always uses the standard ports.")
+            }
+
+            if let error {
+                Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            }
+
+            Section {
+                Button(isFirstRun ? "Connect" : "Save and reconnect", action: save)
+                    .frame(maxWidth: .infinity)
+                    .fontWeight(.semibold)
+                    .disabled(host.isEmpty || serial.isEmpty || accessCode.isEmpty)
+            }
+
+            if !isFirstRun {
+                Section("Security") {
+                    LabeledContent("Certificate") {
+                        Text(model.settings?.certFingerprint.map { String($0.prefix(16)) + "…" } ?? "Not yet trusted")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Trust the printer's certificate again") { model.forgetCertificate() }
+                }
+                DeveloperModeHelp()
+                Section {
+                    Button("Remove this printer", role: .destructive) { confirmRemove = true }
+                }
+            }
+        }
+        .navigationTitle(isFirstRun ? "Welcome" : "Printer")
+        .onAppear(perform: load)
+        .confirmationDialog("Remove this printer from the app?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { model.removePrinter() }
+        } message: {
+            Text("The access code is deleted from this iPad. The printer itself isn't changed.")
+        }
+    }
+
+    private func load() {
+        guard let s = model.settings else { return }
+        name = s.name
+        host = s.host
+        serial = s.serial
+        accessCode = s.accessCode
+        useCustomPorts = s.mqttPort != nil || s.ftpsPort != nil || s.cameraPort != nil
+        mqttPort = s.mqttPort.map(String.init) ?? ""
+        ftpsPort = s.ftpsPort.map(String.init) ?? ""
+        cameraPort = s.cameraPort.map(String.init) ?? ""
+    }
+
+    private func save() {
+        let keepFingerprint = model.settings?.serial == serial.trimmingCharacters(in: .whitespaces)
+            && model.settings?.host == host.trimmingCharacters(in: .whitespaces)
+        let settings = PrinterSettings(
+            name: name.trimmingCharacters(in: .whitespaces),
+            host: host.trimmingCharacters(in: .whitespaces),
+            serial: serial.trimmingCharacters(in: .whitespaces).uppercased(),
+            accessCode: accessCode.trimmingCharacters(in: .whitespaces),
+            certFingerprint: keepFingerprint ? model.settings?.certFingerprint : nil,
+            mqttPort: useCustomPorts ? UInt16(mqttPort) : nil,
+            ftpsPort: useCustomPorts ? UInt16(ftpsPort) : nil,
+            cameraPort: useCustomPorts ? UInt16(cameraPort) : nil
+        )
+        do {
+            try model.save(settings)
+            error = nil
+            model.show(text: "Connecting to \(settings.host)…", isError: false)
+        } catch {
+            self.error = describe(error)
+        }
+    }
+}
+
+struct DeveloperModeHelp: View {
+    var body: some View {
+        Section {
+            DisclosureGroup("How to get these details") {
+                VStack(alignment: .leading, spacing: 10) {
+                    step(1, "On the printer screen, open Settings, then the WLAN page.")
+                    step(2, "Turn on LAN Only Mode, and restart the printer if it asks.")
+                    step(3, "Turn on Developer Mode. Recent firmware only accepts commands from other apps in this mode.")
+                    step(4, "Copy the IP address and the access code from that page, and the serial number from Settings › Device.")
+                    Label("While Developer Mode is on, Bambu Handy, cloud printing and remote access are off. Firmware updates then go by microSD card.",
+                          systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(n)").font(.caption.bold()).frame(width: 20, height: 20)
+                .background(Circle().fill(Color.accentColor.opacity(0.2)))
+            Text(text).font(.subheadline)
+        }
+    }
+}

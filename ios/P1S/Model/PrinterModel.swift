@@ -1,0 +1,264 @@
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+
+/// The app's single source of truth for one printer.
+///
+/// Owns the Rust `PrinterSession`, turns its callbacks into observable
+/// properties on the main actor, and stores settings (the access code goes in
+/// the Keychain, everything else in UserDefaults).
+@MainActor
+@Observable
+final class PrinterModel {
+    private(set) var settings: PrinterSettings?
+    private(set) var status: StatusSnapshot?
+    private(set) var connection: ConnectionState = .closed
+    private(set) var cameraImage: UIImage?
+    private(set) var cameraMessage: String?
+    private(set) var cameraRunning = false
+
+    /// Short message shown in a banner, e.g. "Paused" or an error.
+    var banner: Banner?
+    /// Name of the command in flight, to disable buttons and show a spinner.
+    private(set) var pending: String?
+
+    private var session: PrinterSession?
+    private var observer: ObserverBridge?
+    private var camera: CameraBridge?
+
+    struct Banner: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let isError: Bool
+    }
+
+    init() {
+        settings = SettingsStore.load()
+        if let settings { connect(settings) }
+    }
+
+    var isConfigured: Bool { settings != nil }
+
+    var isConnected: Bool {
+        if case .connected = connection { return true }
+        return false
+    }
+
+    // MARK: Connection
+
+    func connect(_ newSettings: PrinterSettings) {
+        disconnect()
+        settings = newSettings
+        do {
+            let session = try PrinterSession(settings: newSettings)
+            let bridge = ObserverBridge(model: self)
+            session.setObserver(observer: bridge)
+            self.session = session
+            self.observer = bridge
+        } catch {
+            connection = .closed
+            show(error)
+        }
+    }
+
+    /// Save settings and connect with them.
+    func save(_ newSettings: PrinterSettings) throws {
+        try validateSettings(settings: newSettings)
+        var s = newSettings
+        // A different printer or address: trust its certificate afresh.
+        if let old = settings, old.serial != s.serial { s.certFingerprint = nil }
+        try SettingsStore.save(s)
+        connect(s)
+    }
+
+    func disconnect() {
+        stopCamera()
+        if let session {
+            Task { await session.close() }
+        }
+        session = nil
+        observer = nil
+        status = nil
+        connection = .closed
+    }
+
+    func reconnect() {
+        if let settings { connect(settings) }
+    }
+
+    /// After the printer was replaced or reset: trust its new certificate.
+    func forgetCertificate() {
+        guard var s = settings else { return }
+        s.certFingerprint = nil
+        try? SettingsStore.save(s)
+        connect(s)
+    }
+
+    func removePrinter() {
+        disconnect()
+        SettingsStore.clear()
+        settings = nil
+    }
+
+    fileprivate func receive(_ state: ConnectionState) {
+        connection = state
+        if case .connected = state, let session, var s = settings {
+            // Persist the fingerprint learnt on the first connection.
+            let learnt = session.settings().certFingerprint
+            if s.certFingerprint == nil, let learnt {
+                s.certFingerprint = learnt
+                settings = s
+                try? SettingsStore.save(s)
+            }
+        }
+    }
+
+    fileprivate func receive(_ snapshot: StatusSnapshot) {
+        status = snapshot
+    }
+
+    // MARK: Commands
+
+    /// Run a printer command with a spinner and a banner on failure.
+    func perform(_ label: String, success: String? = nil,
+                 _ op: @escaping (PrinterSession) async throws -> CommandResult) {
+        guard let session else {
+            show(text: "Not connected to the printer", isError: true)
+            return
+        }
+        pending = label
+        Task {
+            defer { pending = nil }
+            do {
+                let result = try await op(session)
+                switch result {
+                case .confirmed:
+                    if let success { show(text: success, isError: false) }
+                case .sent:
+                    show(text: "\(label): sent, waiting for the printer to report it", isError: false)
+                }
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    func refresh() async {
+        try? await session?.refresh()
+    }
+
+    func preview(_ data: Data, plate: UInt32?) throws -> PrintPreview {
+        if let session { return try session.previewPrint(bytes: data, plate: plate) }
+        return try previewFile(bytes: data, plate: plate)
+    }
+
+    func startPrint(_ data: Data, fileName: String, request: PrintRequest,
+                    progress: @escaping @MainActor (Double) -> Void) async throws -> CommandResult {
+        guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
+        let bridge = ProgressBridge { sent, total in
+            let fraction = total == 0 ? 0 : Double(sent) / Double(total)
+            Task { @MainActor in progress(fraction) }
+        }
+        return try await session.printFile(bytes: data, fileName: fileName, request: request, progress: bridge)
+    }
+
+    func listFiles() async throws -> [SdFile] {
+        guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
+        return try await session.listFiles()
+    }
+
+    func deleteFile(_ name: String) async throws {
+        guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
+        try await session.deleteFile(name: name)
+    }
+
+    // MARK: Camera
+
+    func startCamera() {
+        guard let session, !cameraRunning else { return }
+        let bridge = CameraBridge(model: self)
+        camera = bridge
+        cameraRunning = true
+        cameraMessage = nil
+        session.startCamera(observer: bridge)
+    }
+
+    func stopCamera() {
+        session?.stopCamera()
+        camera = nil
+        cameraRunning = false
+    }
+
+    fileprivate func receiveFrame(_ data: Data) {
+        guard cameraRunning, let image = UIImage(data: data) else { return }
+        cameraImage = image
+    }
+
+    fileprivate func cameraStopped(_ message: String) {
+        cameraRunning = false
+        cameraMessage = message
+    }
+
+    // MARK: Banners
+
+    func show(_ error: Error) {
+        show(text: describe(error), isError: true)
+    }
+
+    func show(text: String, isError: Bool) {
+        let banner = Banner(text: text, isError: isError)
+        self.banner = banner
+        Task {
+            try? await Task.sleep(for: .seconds(isError ? 6 : 3))
+            if self.banner == banner { self.banner = nil }
+        }
+    }
+}
+
+/// Plain-language text for errors from Rust.
+func describe(_ error: Error) -> String {
+    guard let e = error as? P1sError else { return error.localizedDescription }
+    let message: String
+    switch e {
+    case .Invalid(let m), .NotConnected(let m), .WrongAccessCode(let m), .CertificateChanged(let m),
+         .Refused(let m), .Busy(let m), .NotPrintable(let m), .Network(let m):
+        message = m
+    }
+    guard let first = message.first else { return message }
+    return first.uppercased() + message.dropFirst()
+}
+
+// MARK: - Bridges from Rust callbacks (background threads) to the main actor
+
+private final class ObserverBridge: PrinterObserver, @unchecked Sendable {
+    private weak var model: PrinterModel?
+    init(model: PrinterModel) { self.model = model }
+
+    func onStatus(status: StatusSnapshot) {
+        Task { @MainActor [weak model] in model?.receive(status) }
+    }
+
+    func onConnection(state: ConnectionState) {
+        Task { @MainActor [weak model] in model?.receive(state) }
+    }
+}
+
+private final class CameraBridge: CameraObserver, @unchecked Sendable {
+    private weak var model: PrinterModel?
+    init(model: PrinterModel) { self.model = model }
+
+    func onFrame(jpeg: Data) {
+        Task { @MainActor [weak model] in model?.receiveFrame(jpeg) }
+    }
+
+    func onCameraStopped(message: String) {
+        Task { @MainActor [weak model] in model?.cameraStopped(message) }
+    }
+}
+
+private final class ProgressBridge: ProgressObserver, @unchecked Sendable {
+    private let handler: (UInt64, UInt64) -> Void
+    init(_ handler: @escaping (UInt64, UInt64) -> Void) { self.handler = handler }
+    func onProgress(sentBytes: UInt64, totalBytes: UInt64) { handler(sentBytes, totalBytes) }
+}

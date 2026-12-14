@@ -21,6 +21,8 @@ real P1S**. The iPad app is in progress.
 | `p1s-core` | One `Printer` handle that ties the above together, used by the CLI and the iPad app. |
 | `p1s-cli` | The `p1s` command. |
 | `p1s-mock` | A simulated P1S (MQTT, FTPS and camera over TLS) for testing without a printer. |
+| `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, used by the iPad app. |
+| `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, SD card, controls. |
 
 ## Before you start: put the printer in LAN Only + Developer Mode
 
@@ -87,6 +89,27 @@ p1s setup --host 127.0.0.1 --serial 01P00A000000001 --code 12345678 \
 ```
 
 Use `--bind 0.0.0.0` to reach the simulator from an iPad on the same Wi-Fi.
+
+## iPad app
+
+The app is SwiftUI on top of the Rust core through `p1s-ffi`. Screens:
+dashboard (job, temperatures, fans, AMS, alerts, camera), camera, print a
+sliced 3MF (plate picker, filament-to-tray matching, calibration options,
+upload progress), SD card files, and controls (temperatures with presets,
+fans, speed, light, axis moves, G-code console). The access code is kept in
+the iPad's Keychain.
+
+Building it needs a Mac with Xcode, so it's built on GitHub Actions
+(`.github/workflows/ios.yml`) and the result is an unsigned `P1S.ipa` for
+ESign or another sideloader to sign. On a Mac you can run the same thing:
+
+```sh
+brew install xcodegen
+scripts/build-ios.sh          # → ios/build/P1S.ipa
+```
+
+To try the app without the printer, run `p1s-mock --bind 0.0.0.0 …` on a PC
+on the same Wi-Fi and enter its address and custom ports under Advanced.
 
 ## How it talks to the printer
 
