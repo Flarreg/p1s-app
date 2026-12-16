@@ -854,13 +854,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "p1s-explore"
+version = "0.1.0"
+dependencies = [
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "threemf",
+ "zip",
+]
+
+[[package]]
 name = "p1s-ffi"
 version = "0.1.0"
 dependencies = [
  "bambu-proto",
  "p1s-core",
+ "p1s-explore",
  "p1s-library",
  "p1s-mock",
+ "p1s-slicer",
  "tempfile",
  "thiserror",
  "threemf",
@@ -899,6 +913,20 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "p1s-slicer"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "p1s-explore",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "threemf",
+ "tokio",
+ "zip",
 ]
 
 [[package]]

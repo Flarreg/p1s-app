@@ -375,6 +375,35 @@ impl Library {
         Ok(item)
     }
 
+    /// Add a print ahead of everything still waiting (behind a print that is
+    /// running). For "print this now" from Explore.
+    pub fn enqueue_next(
+        &mut self,
+        model_id: &str,
+        plate: u32,
+        copies: u32,
+        options: QueueOptions,
+    ) -> Result<QueueItem> {
+        let item = self.enqueue(model_id, plate, copies, options)?;
+        let first_waiting = self
+            .state
+            .queue
+            .iter()
+            .position(|q| q.state == ItemState::Waiting)
+            .unwrap_or(self.state.queue.len() - 1);
+        self.move_item(&item.id, first_waiting)?;
+        Ok(item)
+    }
+
+    /// Position of an item among those still waiting, from 0.
+    pub fn waiting_position(&self, id: &str) -> Option<usize> {
+        self.state
+            .queue
+            .iter()
+            .filter(|q| q.state == ItemState::Waiting)
+            .position(|q| q.id == id)
+    }
+
     /// Every item, in queue order.
     pub fn queue(&self) -> Vec<QueueItem> {
         self.state.queue.clone()

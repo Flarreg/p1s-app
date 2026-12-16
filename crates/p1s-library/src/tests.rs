@@ -230,3 +230,26 @@ fn damaged_library_file_is_kept_aside() {
     assert!(kept);
     assert!(Library::open(dir.path()).unwrap().models(false, "").is_empty());
 }
+
+#[test]
+fn print_now_goes_ahead_of_waiting_items_but_not_the_running_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "a", None, None).unwrap();
+    let running = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    let waiting = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    lib.mark_started(&running.id, "a.3mf").unwrap();
+    let now = lib.enqueue_next(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    let order: Vec<_> = lib.queue().into_iter().map(|q| q.id).collect();
+    assert_eq!(order, [running.id.clone(), now.id.clone(), waiting.id.clone()]);
+    assert_eq!(lib.waiting_position(&now.id), Some(0));
+    assert_eq!(lib.waiting_position(&waiting.id), Some(1));
+    assert_eq!(lib.waiting_position(&running.id), None);
+
+    // With nothing waiting it just goes last.
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "a", None, None).unwrap();
+    let only = lib.enqueue_next(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    assert_eq!(lib.queue()[0].id, only.id);
+}

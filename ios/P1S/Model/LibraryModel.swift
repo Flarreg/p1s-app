@@ -143,6 +143,37 @@ final class LibraryModel {
         run { try $0.moveItem(id: id, toIndex: UInt32(target)) }
     }
 
+    /// The Rust library, for the Explore tab to save downloads into.
+    var printLibrary: PrintLibrary? { library }
+
+    /// Print a saved model now: it goes to the front of the waiting prints
+    /// and starts at once if the printer is idle and the plate was confirmed
+    /// clear after the last print. Returns nil when it couldn't be queued.
+    func printNow(_ model: SavedModel, request: PrintRequest) async -> PrintNowResult? {
+        guard let library else { return nil }
+        guard let session = printer.currentSession else {
+            printer.show(text: "Not connected to the printer. \(model.name) is saved in your library.", isError: true)
+            return nil
+        }
+        uploadProgress = 0
+        defer {
+            uploadProgress = nil
+            reload()
+        }
+        let bridge = QueueProgressBridge { sent, total in
+            let fraction = total == 0 ? 0 : Double(sent) / Double(total)
+            Task { @MainActor [weak self] in
+                if self?.uploadProgress != nil { self?.uploadProgress = fraction }
+            }
+        }
+        do {
+            return try await library.printNow(modelId: model.id, request: request, session: session, progress: bridge)
+        } catch {
+            printer.show(error)
+            return nil
+        }
+    }
+
     /// The person says the build plate is clear: start the next print.
     func plateIsClearStartNext() async {
         run { try $0.confirmPlateClear() }

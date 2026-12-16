@@ -1,0 +1,241 @@
+import Foundation
+import Observation
+
+/// The Explore tab: find models on other sites and print them with one tap.
+///
+/// Thingiverse is searched through its official API with the person's own
+/// app token. The other sites open in an in-app browser, where the person
+/// taps the site's own Download button and the app catches the file. Files
+/// that aren't sliced yet go to the P1S slicer on the person's computer.
+@MainActor
+@Observable
+final class ExploreModel {
+    let sources: [ExploreSource] = exploreSources()
+    var apiSources: [ExploreSource] { sources.filter { $0.kind == .api } }
+    var browserSources: [ExploreSource] { sources.filter { $0.kind == .browser } }
+
+    private(set) var settings: ExploreSettings
+    var query = ""
+    private(set) var results: [RemoteModel] = []
+    private(set) var searching = false
+    private(set) var canLoadMore = false
+    private(set) var searchError: String?
+    /// True when the Thingiverse token is missing or was refused.
+    private(set) var needsKey = false
+    /// What each model being prepared is doing, by model id.
+    private(set) var stages: [String: PrepareStage] = [:]
+    /// A download caught in the site browser, being prepared.
+    private(set) var importStage: PrepareStage?
+
+    /// A file sliced for another printer, waiting for "Print anyway".
+    var pendingWarning: PendingWarning?
+    /// A print waiting for the person to say the plate is clear.
+    var pendingClearPlate: SavedModel?
+
+    struct PendingWarning: Identifiable {
+        let id = UUID()
+        let model: SavedModel
+        let text: String
+    }
+
+    private let printer: PrinterModel
+    private let library: LibraryModel
+    private let explore: Explore
+    private var page: UInt32 = 1
+    private var lastQuery = ""
+
+    init(printer: PrinterModel, library: LibraryModel) {
+        self.printer = printer
+        self.library = library
+        let settings = ExploreSettingsStore.load()
+        self.settings = settings
+        explore = Explore(transport: URLSessionTransport(), settings: settings)
+        needsKey = (settings.thingiverseToken ?? "").isEmpty
+    }
+
+    // MARK: Settings
+
+    func save(_ new: ExploreSettings) {
+        do {
+            try ExploreSettingsStore.save(new)
+        } catch {
+            printer.show(error)
+        }
+        settings = new
+        explore.setSettings(settings: new)
+        needsKey = (new.thingiverseToken ?? "").isEmpty
+        if !needsKey && results.isEmpty { Task { await search() } }
+    }
+
+    func slicerStatus() async throws -> SlicerStatus {
+        try await explore.slicerStatus()
+    }
+
+    // MARK: Search
+
+    /// Searches Thingiverse; an empty search shows what's popular.
+    func search() async {
+        page = 1
+        lastQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        results = []
+        await load()
+    }
+
+    func loadMore() async {
+        guard canLoadMore, !searching else { return }
+        page += 1
+        await load()
+    }
+
+    private func load() async {
+        guard !needsKey else { return }
+        searching = true
+        searchError = nil
+        defer { searching = false }
+        do {
+            let found = try await explore.search(sourceId: "thingiverse", query: lastQuery, page: page)
+            let known = Set(results.map(\.id))
+            results += found.filter { !known.contains($0.id) }
+            canLoadMore = !found.isEmpty
+        } catch P1sError.NeedsKey {
+            needsKey = true
+        } catch {
+            searchError = describe(error)
+            canLoadMore = false
+        }
+    }
+
+    func browseURL(for source: ExploreSource) -> URL? {
+        let text = exploreBrowseUrl(sourceId: source.id, query: query) ?? source.homeUrl
+        return URL(string: text)
+    }
+
+    // MARK: One-tap print
+
+    /// Download the best file for this model, slice it if needed, save it to
+    /// the library and print it.
+    func print(_ model: RemoteModel) async {
+        guard stages[model.id] == nil, let lib = library.printLibrary else { return }
+        stages[model.id] = .downloading
+        defer { stages[model.id] = nil }
+        do {
+            let files = try await explore.files(model: model)
+            guard let file = files.first(where: \.recommended) else {
+                printer.show(text: "\(model.name) has no file this app can print", isError: true)
+                return
+            }
+            let observer = StageBridge { [weak self] stage in self?.stages[model.id] = stage }
+            let ready = try await explore.getPrintable(model: model, file: file, library: lib, observer: observer)
+            await finish(ready)
+        } catch {
+            show(error)
+        }
+    }
+
+    /// A file caught in the site browser: same steps as `print`.
+    func importAndPrint(_ data: Data, fileName: String, pageURL: String?) async {
+        guard importStage == nil, let lib = library.printLibrary else { return }
+        importStage = .unpacking
+        defer { importStage = nil }
+        do {
+            let observer = StageBridge { [weak self] stage in self?.importStage = stage }
+            let ready = try await explore.importDownload(bytes: data, fileName: fileName, pageUrl: pageURL,
+                                                         library: lib, observer: observer)
+            await finish(ready)
+        } catch {
+            show(error)
+        }
+    }
+
+    private func finish(_ ready: ReadyToPrint) async {
+        library.reload()
+        if !ready.warnings.isEmpty {
+            pendingWarning = PendingWarning(model: ready.model, text: ready.warnings.joined(separator: "\n"))
+            return
+        }
+        await send(ready.model)
+    }
+
+    /// Sends a saved model to the printer, or puts it first in the queue.
+    func send(_ model: SavedModel) async {
+        let request = defaultPrintRequest(plate: model.plates.first?.index ?? 1)
+        guard let result = await library.printNow(model, request: request) else { return }
+        switch result {
+        case .started(_, let command):
+            printer.show(text: command == .confirmed ? "Printing \(model.name)"
+                                                    : "Sent \(model.name), waiting for the printer", isError: false)
+        case .needsClearPlate:
+            pendingClearPlate = model
+        case .queued(_, let ahead, let reason):
+            let place = ahead == 0 ? "first" : "number \(ahead + 1)"
+            printer.show(text: "\(model.name) is \(place) in the queue. \(reason)", isError: false)
+        }
+    }
+
+    /// The person says the plate is clear: the model is first in line, so it starts.
+    func plateIsClear() async {
+        pendingClearPlate = nil
+        await library.plateIsClearStartNext()
+    }
+
+    func notYet() {
+        if let model = pendingClearPlate {
+            printer.show(text: "\(model.name) is first in the queue for when the plate is clear", isError: false)
+        }
+        pendingClearPlate = nil
+    }
+
+    private func show(_ error: Error) {
+        if let e = error as? P1sError, case .NeedsKey = e { needsKey = true }
+        printer.show(error)
+    }
+}
+
+extension PrepareStage {
+    var label: String {
+        switch self {
+        case .downloading: "Downloading"
+        case .unpacking: "Unpacking"
+        case .slicing: "Slicing on your computer"
+        case .checking: "Checking"
+        case .saving: "Saving"
+        }
+    }
+}
+
+/// Rust reports each step from a background thread; hop to the main actor.
+private final class StageBridge: PrepareObserver, @unchecked Sendable {
+    private let handler: @MainActor (PrepareStage) -> Void
+    init(_ handler: @escaping @MainActor (PrepareStage) -> Void) { self.handler = handler }
+    func onStage(stage: PrepareStage) {
+        let handler = handler
+        Task { @MainActor in handler(stage) }
+    }
+}
+
+/// Tokens go in the Keychain; the slicer address in UserDefaults.
+enum ExploreSettingsStore {
+    private static let service = "app.p1s.explore"
+    private static let slicerURLKey = "explore.slicerURL"
+
+    static func load() -> ExploreSettings {
+        ExploreSettings(
+            thingiverseToken: Keychain.read(service: service, account: "thingiverse"),
+            slicerUrl: UserDefaults.standard.string(forKey: slicerURLKey),
+            slicerToken: Keychain.read(service: service, account: "slicer"))
+    }
+
+    static func save(_ settings: ExploreSettings) throws {
+        try store(settings.thingiverseToken, account: "thingiverse")
+        try store(settings.slicerToken, account: "slicer")
+        UserDefaults.standard.set(settings.slicerUrl, forKey: slicerURLKey)
+    }
+
+    private static func store(_ value: String?, account: String) throws {
+        if let value, !value.isEmpty {
+            try Keychain.write(value, service: service, account: account)
+        } else {
+            Keychain.delete(service: service, account: account)
+        }
+    }
+}

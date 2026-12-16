@@ -269,7 +269,8 @@ func describe(_ error: Error) -> String {
     let message: String
     switch e {
     case .Invalid(let m), .NotConnected(let m), .WrongAccessCode(let m), .CertificateChanged(let m),
-         .Refused(let m), .Busy(let m), .NotPrintable(let m), .Network(let m):
+         .Refused(let m), .Busy(let m), .NotPrintable(let m), .Network(let m),
+         .NeedsKey(let m, _), .NeedsSlicer(let m), .Slicer(let m):
         message = m
     }
     guard let first = message.first else { return message }

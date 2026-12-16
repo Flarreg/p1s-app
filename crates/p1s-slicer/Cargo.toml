@@ -1,0 +1,23 @@
+[package]
+name = "p1s-slicer"
+description = "Slice server for your own computer: the iPad sends an STL or 3MF, OrcaSlicer or Bambu Studio slices it for the P1S."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "p1s-slicer"
+path = "src/main.rs"
+
+[dependencies]
+p1s-explore.workspace = true
+threemf.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["process", "signal"] }
+tempfile.workspace = true
+getrandom = "0.2"
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

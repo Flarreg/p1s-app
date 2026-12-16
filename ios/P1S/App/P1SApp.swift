@@ -4,13 +4,16 @@ import SwiftUI
 struct P1SApp: App {
     @State private var model: PrinterModel
     @State private var library: LibraryModel
+    @State private var explore: ExploreModel
     @State private var router = Router()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let printer = PrinterModel()
         _model = State(initialValue: printer)
-        _library = State(initialValue: LibraryModel(printer: printer))
+        let library = LibraryModel(printer: printer)
+        _library = State(initialValue: library)
+        _explore = State(initialValue: ExploreModel(printer: printer, library: library))
     }
 
     var body: some Scene {
@@ -18,6 +21,7 @@ struct P1SApp: App {
             RootView()
                 .environment(model)
                 .environment(library)
+                .environment(explore)
                 .environment(router)
                 .onOpenURL { url in
                     // A .3mf shared from Files or another app.
@@ -54,7 +58,7 @@ final class Router {
     }
 
     enum Section: String, CaseIterable, Identifiable {
-        case dashboard, camera, print, library, queue, files, controls, settings
+        case dashboard, camera, print, explore, library, queue, files, controls, settings
         var id: String { rawValue }
 
         var title: String {
@@ -62,6 +66,7 @@ final class Router {
             case .dashboard: "Dashboard"
             case .camera: "Camera"
             case .print: "Print a file"
+            case .explore: "Explore"
             case .library: "Library"
             case .queue: "Print queue"
             case .files: "SD card"
@@ -75,6 +80,7 @@ final class Router {
             case .dashboard: "gauge.with.dots.needle.67percent"
             case .camera: "video"
             case .print: "printer"
+            case .explore: "safari"
             case .library: "star.square.on.square"
             case .queue: "list.number"
             case .files: "sdcard"

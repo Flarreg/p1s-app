@@ -1,0 +1,584 @@
+//! `p1s-slicer`: a small slice server for a computer you own.
+//!
+//! The iPad can't slice. This program runs on your PC or Steam Deck, takes an
+//! STL / OBJ / STEP / unsliced 3MF over the local network, runs the
+//! command-line mode of OrcaSlicer or Bambu Studio with your P1S profiles,
+//! and sends back a `.gcode.3mf`. The protocol is in `p1s_explore::slicer`.
+//!
+//! It is deliberately small: plain HTTP/1.1, one request per connection, one
+//! slice at a time, a shared token on every request. Run it on your home
+//! network only; don't forward its port to the internet.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use p1s_explore::files::FileKind;
+use p1s_explore::slicer::{Health, HEALTH_PATH, SLICE_PATH};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
+
+/// Printer, process and filament settings for slicing meshes. Each file must
+/// be a complete preset (no `inherits`), as the slicer's CLI requires.
+#[derive(Debug, Clone)]
+pub struct Profiles {
+    pub machine: PathBuf,
+    pub process: PathBuf,
+    pub filaments: Vec<PathBuf>,
+}
+
+impl Profiles {
+    /// `machine.json`, `process.json` and any `filament*.json` in `dir`.
+    pub fn from_dir(dir: &Path) -> Option<Self> {
+        let machine = dir.join("machine.json");
+        let process = dir.join("process.json");
+        if !machine.is_file() || !process.is_file() {
+            return None;
+        }
+        let mut filaments: Vec<PathBuf> = std::fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("filament") && n.ends_with(".json"))
+            })
+            .collect();
+        filaments.sort();
+        Some(Self {
+            machine,
+            process,
+            filaments,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Path to `orca-slicer` / `bambu-studio` (or `.exe`).
+    pub slicer: PathBuf,
+    pub profiles: Option<Profiles>,
+    /// Also apply `profiles` to 3MF projects instead of their own settings.
+    pub force_profiles: bool,
+    pub token: String,
+    pub max_body: usize,
+    pub slice_timeout: Duration,
+    /// Where each job's files go. `None` uses the system temp folder. A
+    /// Flatpak slicer can't see the host's /tmp, so the CLI uses its data folder.
+    pub work_dir: Option<PathBuf>,
+}
+
+impl Config {
+    pub fn slicer_name(&self) -> String {
+        let stem = self
+            .slicer
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("slicer")
+            .to_ascii_lowercase();
+        if stem.contains("orca") {
+            "OrcaSlicer".into()
+        } else if stem.contains("bambu") {
+            "Bambu Studio".into()
+        } else {
+            stem
+        }
+    }
+}
+
+/// The slicer's command line for one job.
+pub fn slicer_args(config: &Config, kind: FileKind, input: &Path, output: &Path) -> Result<Vec<OsString>, String> {
+    let mut args: Vec<OsString> = Vec::new();
+    let use_profiles = match kind {
+        FileKind::Mesh => {
+            if config.profiles.is_none() {
+                return Err(
+                    "this server has no P1S profiles, so it can only slice 3MF projects. Put machine.json, process.json and filament.json in its profiles folder"
+                        .into(),
+                );
+            }
+            args.extend(["--orient", "1", "--arrange", "1"].map(OsString::from));
+            true
+        }
+        FileKind::Project => config.force_profiles && config.profiles.is_some(),
+        _ => return Err("send an STL, OBJ, STEP or unsliced 3MF".into()),
+    };
+    if use_profiles {
+        let p = config.profiles.as_ref().unwrap();
+        // The CLI wants the machine file before the process file.
+        let mut settings = p.machine.clone().into_os_string();
+        settings.push(";");
+        settings.push(p.process.as_os_str());
+        args.push("--load-settings".into());
+        args.push(settings);
+        if !p.filaments.is_empty() {
+            let mut f = OsString::new();
+            for (i, path) in p.filaments.iter().enumerate() {
+                if i > 0 {
+                    f.push(";");
+                }
+                f.push(path.as_os_str());
+            }
+            args.push("--load-filaments".into());
+            args.push(f);
+        }
+    }
+    args.extend(["--slice", "0", "--export-3mf"].map(OsString::from));
+    args.push(output.as_os_str().to_owned());
+    args.push(input.as_os_str().to_owned());
+    Ok(args)
+}
+
+// ------------------------------------------------------------------ HTTP
+
+struct HttpRequest {
+    method: String,
+    path: String,
+    query: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl HttpRequest {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+pub struct HttpResponse {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+fn json(status: u16, value: serde_json::Value) -> HttpResponse {
+    HttpResponse {
+        status,
+        content_type: "application/json",
+        body: serde_json::to_vec(&value).unwrap_or_default(),
+    }
+}
+
+fn error(status: u16, message: impl Into<String>) -> HttpResponse {
+    json(status, serde_json::json!({ "error": message.into() }))
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        411 => "Length Required",
+        413 => "Payload Too Large",
+        422 => "Unprocessable Entity",
+        500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        _ => "Status",
+    }
+}
+
+const MAX_HEADER: usize = 16 * 1024;
+
+/// Read one request. `Err` carries the response to send instead.
+async fn read_request(stream: &mut TcpStream, max_body: usize) -> Result<HttpRequest, HttpResponse> {
+    let mut buf = Vec::with_capacity(4096);
+    let header_end = loop {
+        let mut chunk = [0u8; 4096];
+        let n = stream
+            .read(&mut chunk)
+            .await
+            .map_err(|_| error(400, "connection error"))?;
+        if n == 0 {
+            return Err(error(400, "connection closed early"));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        if buf.len() > MAX_HEADER {
+            return Err(error(400, "headers too long"));
+        }
+    };
+    let head = std::str::from_utf8(&buf[..header_end]).map_err(|_| error(400, "bad request"))?;
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next().unwrap_or("").split(' ');
+    let method = first.next().unwrap_or("").to_string();
+    let target = first.next().unwrap_or("").to_string();
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect();
+    let (path, query) = match target.split_once('?') {
+        Some((p, q)) => (p.to_string(), parse_query(q)),
+        None => (target, Vec::new()),
+    };
+    let mut req = HttpRequest {
+        method,
+        path,
+        query,
+        headers,
+        body: Vec::new(),
+    };
+    if req.header("transfer-encoding").is_some() {
+        return Err(error(411, "send the file with a Content-Length"));
+    }
+    let len: usize = match req.header("content-length") {
+        Some(v) => v.parse().map_err(|_| error(400, "bad Content-Length"))?,
+        None => 0,
+    };
+    if len > max_body {
+        return Err(error(
+            413,
+            format!("the file is bigger than {} MB", max_body / 1024 / 1024),
+        ));
+    }
+    let mut body = buf[header_end + 4..].to_vec();
+    if body.len() < len {
+        body.reserve(len - body.len());
+        let mut rest = stream.take((len - body.len()) as u64);
+        rest.read_to_end(&mut body)
+            .await
+            .map_err(|_| error(400, "connection error"))?;
+    }
+    if body.len() < len {
+        return Err(error(400, "the upload was cut off"));
+    }
+    body.truncate(len);
+    req.body = body;
+    Ok(req)
+}
+
+fn parse_query(q: &str) -> Vec<(String, String)> {
+    q.split('&')
+        .filter_map(|kv| {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+            let v = v.replace('+', " ");
+            let v = percent_decode(&v)?;
+            Some((k.to_string(), v))
+        })
+        .collect()
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn token_ok(given: Option<&str>, expected: &str) -> bool {
+    let Some(given) = given.and_then(|h| h.strip_prefix("Bearer ")) else {
+        return false;
+    };
+    let (a, b) = (given.trim().as_bytes(), expected.as_bytes());
+    // Same time whatever the first wrong byte is.
+    let mut diff = (a.len() ^ b.len()) as u8 | u8::from(a.len() != b.len());
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0 && !expected.is_empty()
+}
+
+/// Shared state for every connection.
+pub struct Server {
+    config: Config,
+    one_at_a_time: Semaphore,
+}
+
+impl Server {
+    pub fn new(config: Config) -> Arc<Self> {
+        Arc::new(Self {
+            config,
+            one_at_a_time: Semaphore::new(1),
+        })
+    }
+
+    /// Accept connections until the listener fails.
+    pub async fn serve(self: Arc<Self>, listener: TcpListener) -> std::io::Result<()> {
+        loop {
+            let (stream, peer) = listener.accept().await?;
+            let me = self.clone();
+            tokio::spawn(async move {
+                if let Err(e) = me.connection(stream).await {
+                    eprintln!("{peer}: {e}");
+                }
+            });
+        }
+    }
+
+    async fn connection(&self, mut stream: TcpStream) -> std::io::Result<()> {
+        let response = match tokio::time::timeout(
+            Duration::from_secs(120),
+            read_request(&mut stream, self.config.max_body),
+        )
+        .await
+        {
+            Err(_) => error(400, "the upload was too slow"),
+            Ok(Err(r)) => r,
+            Ok(Ok(req)) => self.handle(req).await,
+        };
+        let head = format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            response.status,
+            reason(response.status),
+            response.content_type,
+            response.body.len()
+        );
+        stream.write_all(head.as_bytes()).await?;
+        stream.write_all(&response.body).await?;
+        stream.shutdown().await
+    }
+
+    async fn handle(&self, req: HttpRequest) -> HttpResponse {
+        if !token_ok(req.header("authorization"), &self.config.token) {
+            return error(401, "wrong or missing token");
+        }
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", HEALTH_PATH) => {
+                let h = Health {
+                    ok: true,
+                    slicer: self.config.slicer_name(),
+                    mesh_profiles: self.config.profiles.is_some(),
+                    version: env!("CARGO_PKG_VERSION").into(),
+                };
+                json(200, serde_json::to_value(h).unwrap_or_default())
+            }
+            ("POST", SLICE_PATH) => {
+                let name = req
+                    .query
+                    .iter()
+                    .find(|(k, _)| k == "name")
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| "model.stl".into());
+                let Ok(_permit) = self.one_at_a_time.try_acquire() else {
+                    return error(503, "already slicing another file. Try again when it's done");
+                };
+                self.slice(&name, req.body).await
+            }
+            (_, HEALTH_PATH | SLICE_PATH) => error(405, "wrong method"),
+            _ => error(404, "not found"),
+        }
+    }
+
+    async fn slice(&self, name: &str, body: Vec<u8>) -> HttpResponse {
+        if body.is_empty() {
+            return error(400, "the file is empty");
+        }
+        let kind = FileKind::sniff(name, &body);
+        let ext = match kind {
+            FileKind::Project => "3mf",
+            FileKind::Mesh => mesh_ext(name),
+            FileKind::SlicedProject => return error(422, "that file is already sliced"),
+            _ => return error(422, "send an STL, OBJ, STEP or unsliced 3MF"),
+        };
+        let made = match &self.config.work_dir {
+            Some(base) => std::fs::create_dir_all(base).and_then(|_| tempfile::tempdir_in(base)),
+            None => tempfile::tempdir(),
+        };
+        let dir = match made {
+            Ok(d) => d,
+            Err(e) => return error(500, format!("can't make a work folder: {e}")),
+        };
+        let input = dir.path().join(format!("{}.{ext}", safe_stem(name)));
+        let output = dir.path().join("sliced.gcode.3mf");
+        if let Err(e) = tokio::fs::write(&input, &body).await {
+            return error(500, format!("can't save the upload: {e}"));
+        }
+        let args = match slicer_args(&self.config, kind, &input, &output) {
+            Ok(a) => a,
+            Err(m) => return error(422, m),
+        };
+        let mut cmd = tokio::process::Command::new(&self.config.slicer);
+        cmd.args(&args)
+            .current_dir(dir.path())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return error(500, format!("can't start {}: {e}", self.config.slicer.display())),
+        };
+        let out = match tokio::time::timeout(self.config.slice_timeout, child.wait_with_output()).await {
+            Err(_) => return error(504, "slicing took too long and was stopped"),
+            Ok(Err(e)) => return error(500, format!("the slicer failed: {e}")),
+            Ok(Ok(o)) => o,
+        };
+        let sliced = tokio::fs::read(&output).await.ok();
+        match sliced {
+            Some(bytes) if FileKind::sniff("sliced.gcode.3mf", &bytes) == FileKind::SlicedProject => HttpResponse {
+                status: 200,
+                content_type: "application/octet-stream",
+                body: bytes,
+            },
+            _ => {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                let tail: String = stderr
+                    .lines()
+                    .rev()
+                    .filter(|l| !l.trim().is_empty())
+                    .take(3)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                let code = out.status.code().map_or("a signal".to_string(), |c| c.to_string());
+                error(
+                    502,
+                    if tail.is_empty() {
+                        format!(
+                            "{} exited with {code} and made no sliced file",
+                            self.config.slicer_name()
+                        )
+                    } else {
+                        format!("{} exited with {code}: {tail}", self.config.slicer_name())
+                    },
+                )
+            }
+        }
+    }
+}
+
+fn mesh_ext(name: &str) -> &'static str {
+    let n = name.to_ascii_lowercase();
+    if n.ends_with(".obj") {
+        "obj"
+    } else if n.ends_with(".step") || n.ends_with(".stp") {
+        "step"
+    } else {
+        "stl"
+    }
+}
+
+/// A file stem safe on every OS: ASCII letters, digits, `-` and `_`.
+fn safe_stem(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = base.split('.').next().unwrap_or("");
+    let s: String = stem
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .take(60)
+        .collect();
+    if s.trim_matches('_').is_empty() {
+        "model".into()
+    } else {
+        s
+    }
+}
+
+/// A new random token, 32 hex characters.
+pub fn new_token() -> std::io::Result<String> {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(profiles: bool) -> Config {
+        Config {
+            work_dir: None,
+            slicer: "/opt/orca/orca-slicer".into(),
+            profiles: profiles.then(|| Profiles {
+                machine: "/p/machine.json".into(),
+                process: "/p/process.json".into(),
+                filaments: vec!["/p/filament.json".into()],
+            }),
+            force_profiles: false,
+            token: "t".into(),
+            max_body: 1024,
+            slice_timeout: Duration::from_secs(1),
+        }
+    }
+
+    fn strs(v: Vec<OsString>) -> Vec<String> {
+        v.into_iter().map(|s| s.to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn mesh_args_load_profiles() {
+        let a = strs(
+            slicer_args(
+                &config(true),
+                FileKind::Mesh,
+                Path::new("/w/in.stl"),
+                Path::new("/w/out.gcode.3mf"),
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            a,
+            [
+                "--orient",
+                "1",
+                "--arrange",
+                "1",
+                "--load-settings",
+                "/p/machine.json;/p/process.json",
+                "--load-filaments",
+                "/p/filament.json",
+                "--slice",
+                "0",
+                "--export-3mf",
+                "/w/out.gcode.3mf",
+                "/w/in.stl"
+            ]
+        );
+        assert!(slicer_args(&config(false), FileKind::Mesh, Path::new("a"), Path::new("b")).is_err());
+    }
+
+    #[test]
+    fn projects_keep_their_own_settings_unless_forced() {
+        let a = strs(slicer_args(&config(true), FileKind::Project, Path::new("in.3mf"), Path::new("o")).unwrap());
+        assert_eq!(a, ["--slice", "0", "--export-3mf", "o", "in.3mf"]);
+        let mut c = config(true);
+        c.force_profiles = true;
+        let a = strs(slicer_args(&c, FileKind::Project, Path::new("in.3mf"), Path::new("o")).unwrap());
+        assert!(a.contains(&"--load-settings".to_string()));
+        assert!(!a.contains(&"--arrange".to_string()));
+    }
+
+    #[test]
+    fn tokens_and_names() {
+        assert!(token_ok(Some("Bearer abc"), "abc"));
+        assert!(!token_ok(Some("Bearer abd"), "abc"));
+        assert!(!token_ok(Some("Bearer ab"), "abc"));
+        assert!(!token_ok(Some("abc"), "abc"));
+        assert!(!token_ok(None, "abc"));
+        assert!(!token_ok(Some("Bearer "), ""));
+        assert_eq!(safe_stem("../My Clip (v2).stl"), "My_Clip__v2_");
+        assert_eq!(safe_stem("...stl"), "model");
+        assert_eq!(new_token().unwrap().len(), 32);
+        assert_eq!(percent_decode("a%20b%C3%BC").as_deref(), Some("a bü"));
+        assert_eq!(percent_decode("bad%2"), None);
+        assert_eq!(config(true).slicer_name(), "OrcaSlicer");
+        let mut flatpak = config(true);
+        flatpak.slicer = "/var/lib/flatpak/exports/bin/io.github.softfever.OrcaSlicer".into();
+        assert_eq!(flatpak.slicer_name(), "OrcaSlicer");
+        flatpak.slicer = "/var/lib/flatpak/exports/bin/com.bambulab.BambuStudio".into();
+        assert_eq!(flatpak.slicer_name(), "Bambu Studio");
+    }
+}

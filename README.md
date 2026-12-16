@@ -22,8 +22,10 @@ real P1S**. The iPad app is in progress.
 | `p1s-cli` | The `p1s` command. |
 | `p1s-mock` | A simulated P1S (MQTT, FTPS and camera over TLS) for testing without a printer. |
 | `p1s-library` | Saved models, favorites and a print queue that waits for you to clear the plate between prints. |
-| `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core` and `p1s-library`, used by the iPad app. |
-| `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, SD card, controls. |
+| `p1s-explore` | The Explore tab's core: model sites, Thingiverse API search, picking and unpacking the right file, sending unsliced files to the slice server. No networking of its own: the app does the HTTP. |
+| `p1s-slicer` | A small slice server for your PC or Steam Deck. It runs OrcaSlicer or Bambu Studio so the iPad can print STL and unsliced 3MF files. |
+| `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, `p1s-library` and `p1s-explore`, used by the iPad app. |
+| `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, Explore, library, queue, SD card, controls. |
 
 ## Before you start: put the printer in LAN Only + Developer Mode
 
@@ -122,6 +124,80 @@ scripts/build-ios.sh          # → ios/build/P1S.ipa
 To try the app without the printer, run `p1s-mock --bind 0.0.0.0 …` on a PC
 on the same Wi-Fi and enter its address and custom ports under Advanced.
 
+## Explore tab: find a model, tap Print
+
+Explore shows models from other sites. Tap **Print** and the app downloads the
+best file, slices it if it needs slicing, saves it to the library and prints
+it. If the last print hasn't been cleared, it asks "Is the build plate
+clear?" first; if something is already printing, the model goes to the front
+of the queue.
+
+**Sites.** Only sites that allow it are fetched by the app itself:
+
+| Site | How |
+| --- | --- |
+| Thingiverse | Official API (`api.thingiverse.com`) with your own app token. Search, popular feed, one-tap Print. |
+| MakerWorld, Printables, Thangs, Cults3D, MyMiniFactory, Creality Cloud, GrabCAD, CGTrader, Sketchfab, Yeggi, STLFinder | Open in a browser inside the app. You browse and sign in on the site itself, tap its own Download button, and the app catches the file and prints it. |
+
+MakerWorld has no public API and its terms rule out scraping; Printables'
+terms forbid automated extraction; MyMiniFactory's downloads need your own
+sign-in; Cults3D's API doesn't serve files. So those are browser-only. The app
+never sees or stores your passwords for any site.
+
+To get a Thingiverse token: sign in at thingiverse.com, open the developer
+portal, create an app ("Web App" is fine) and copy its **App Token** into
+Explore → Settings. It's kept in the iPad's Keychain and only sent to
+`api.thingiverse.com` (not to the file hosts that downloads redirect to).
+
+**Which file.** When a model has several files, the app picks a sliced
+`.gcode.3mf` first, then a 3MF project, then STL/OBJ/STEP, then a ZIP, and
+prefers names that mention P1S, then other Bambu printers. ZIPs are unpacked
+one level. A file sliced for another printer is flagged before printing (a
+P1P file "usually prints fine"; others may crash or overheat).
+
+### Slicing
+
+A P1S can only print sliced `.gcode.3mf` files, and most models online are
+STL or unsliced 3MF. A slicer can't run on the iPad (OrcaSlicer and Bambu
+Studio are large desktop C++ apps with no iOS build), and Bambu's cloud slicing
+isn't a public API. So the app sends unsliced files to **`p1s-slicer`**, a
+small server you run on a computer on the same Wi-Fi, which slices with the
+real OrcaSlicer or Bambu Studio command line and sends back a `.gcode.3mf`.
+Already-sliced files skip it.
+
+```sh
+cargo build --release -p p1s-slicer
+target/release/p1s-slicer            # prints its address and token
+```
+
+On Windows it looks for OrcaSlicer or Bambu Studio in `Program Files`; on
+Linux (including the Steam Deck's desktop mode) in `/usr/bin`, `/opt`, the
+Flatpak exports (`io.github.softfever.OrcaSlicer`, `com.bambulab.BambuStudio`)
+and on `PATH`. `--slicer PATH` overrides it (an AppImage works that way). Each
+job's files go in a `work` folder inside its data folder rather than `/tmp`,
+so a Flatpak slicer can reach them if it has access to your home folder. Then:
+
+1. In OrcaSlicer or Bambu Studio, pick your P1S printer, process and filament
+   presets and export each one as a **full** JSON preset (not one that only
+   lists changes with `inherits`).
+2. Save them as `machine.json`, `process.json` and `filament.json` in the
+   `profiles` folder it prints at start (`%APPDATA%\p1s-slicer\profiles` on
+   Windows, `~/.config/p1s-slicer/profiles` on Linux).
+3. In the app: Explore → Settings, enter the computer's address and the token,
+   and tap Test connection.
+
+3MF projects are sliced with their own embedded settings unless you start it
+with `--force-profiles`; STL/OBJ/STEP always use your profiles. The command
+it runs is `--orient 1 --arrange 1 --load-settings "machine.json;process.json"
+--load-filaments "filament.json" --slice 0 --export-3mf out.gcode.3mf <file>`.
+Other options: `--listen 0.0.0.0:8765`, `--timeout MINUTES` (default 15),
+`--new-token`. It slices one file at a time, needs the token on every request
+and is meant for your home network only: don't forward its port to the internet.
+
+Protocol: `GET /v1/health` and `POST /v1/slice?name=<file>` with the file as
+the body, both with `Authorization: Bearer <token>`. Errors come back as
+`{"error": "..."}`.
+
 ## How it talks to the printer
 
 - **MQTT over TLS, port 8883.** User `bblp`, password = access code. The app
@@ -152,3 +228,12 @@ cargo clippy --workspace --all-targets
   want `ftp:///<name>`. `PrintOptions::url` overrides it.
 - rustls supports only modern TLS cipher suites; if the printer offered none of
   them, connecting would fail with a handshake error.
+- Explore: the Thingiverse API's paths and JSON fields come from its
+  documentation and existing clients and haven't been called live from here.
+  The parser is lenient, but a change on their side could need a fix. The
+  browser sites' search links are best guesses at each site's search page.
+- The P1S printer id in sliced files is taken to be `C12` (P1P `C11`).
+- `p1s-slicer` is tested with a stand-in slicer, not yet with OrcaSlicer or
+  Bambu Studio themselves. Headless slicing gives blank plate thumbnails.
+- The Swift code for Explore hasn't been compiled yet (no Mac here); the iPad
+  workflow on GitHub Actions is its first build.

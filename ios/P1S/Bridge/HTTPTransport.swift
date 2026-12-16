@@ -1,0 +1,70 @@
+import Foundation
+
+/// Does the HTTP for the Rust Explore code with URLSession.
+///
+/// Rust calls `send` from one of its own background threads and waits for
+/// the answer, so this blocks that thread (never the main thread) until the
+/// request finishes. Non-2xx answers are returned, not thrown: Rust decides
+/// what a 401 or 429 means.
+final class URLSessionTransport: NSObject, HttpTransport, URLSessionTaskDelegate, @unchecked Sendable {
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 60 * 30
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    func send(request: HttpRequest) throws -> HttpResponse {
+        guard let url = URL(string: request.url) else {
+            throw TransportError.Failed(message: "bad address \(request.url)")
+        }
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = request.method
+        urlRequest.timeoutInterval = TimeInterval(request.timeoutSeconds)
+        for header in request.headers {
+            urlRequest.setValue(header.value, forHTTPHeaderField: header.name)
+        }
+        if !request.body.isEmpty { urlRequest.httpBody = request.body }
+
+        let done = DispatchSemaphore(value: 0)
+        let box = ResultBox()
+        let task = session.dataTask(with: urlRequest) { data, response, error in
+            defer { done.signal() }
+            if let error {
+                box.result = .failure(TransportError.Failed(message: error.localizedDescription))
+                return
+            }
+            guard let http = response as? HTTPURLResponse else {
+                box.result = .failure(TransportError.Failed(message: "not an HTTP answer"))
+                return
+            }
+            let headers = http.allHeaderFields.compactMap { key, value -> HttpHeader? in
+                guard let name = key as? String else { return nil }
+                return HttpHeader(name: name, value: "\(value)")
+            }
+            box.result = .success(HttpResponse(status: UInt16(http.statusCode), headers: headers, body: data ?? Data()))
+        }
+        task.resume()
+        done.wait()
+        return try box.result.get()
+    }
+
+    /// Written once by the URLSession callback, read after the semaphore.
+    private final class ResultBox: @unchecked Sendable {
+        var result: Result<HttpResponse, Error> = .failure(TransportError.Failed(message: "no answer"))
+    }
+
+    /// Thingiverse downloads redirect to a file host. Keep the app token on
+    /// the host it was meant for: drop Authorization when a redirect changes host.
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        var next = request
+        if task.originalRequest?.url?.host != request.url?.host {
+            next.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        completionHandler(next)
+    }
+}

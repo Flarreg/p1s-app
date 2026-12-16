@@ -104,6 +104,23 @@ pub enum QueueNext {
     },
 }
 
+/// What `print_now` did.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PrintNowResult {
+    /// Uploaded and started.
+    Started { item_id: String, result: CommandResult },
+    /// The last print may still be on the plate: ask the person to clear it,
+    /// then call `confirm_plate_clear` and `start_next`.
+    NeedsClearPlate { item_id: String },
+    /// The printer is busy or not reporting yet: it's first in the queue and
+    /// starts after the current print (once the plate is cleared).
+    Queued {
+        item_id: String,
+        ahead: u32,
+        reason: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum QueueNotice {
     Started {
@@ -289,6 +306,48 @@ impl PrintLibrary {
                 },
             })
             .collect())
+    }
+
+    /// "Print this now": put the model at the front of the queue and start it
+    /// if the printer is free and the plate is confirmed clear. Never skips
+    /// the clear-plate check.
+    pub async fn print_now(
+        &self,
+        model_id: String,
+        request: PrintRequest,
+        session: Arc<PrinterSession>,
+        progress: Option<Arc<dyn ProgressObserver>>,
+    ) -> Result<PrintNowResult, P1sError> {
+        let (item_id, step) = {
+            let mut lib = self.lock();
+            let item = lib.enqueue_next(&model_id, request.plate, 1, options_from(&request))?;
+            let status = session.printer.current_status();
+            (item.id, lib.next_step(&status))
+        };
+        let ahead = |lib: &Library| {
+            let running = lib
+                .queue()
+                .iter()
+                .any(|q| matches!(q.state, ItemState::Printing { .. }));
+            lib.waiting_position(&item_id).unwrap_or(0) as u32 + u32::from(running)
+        };
+        match step {
+            NextStep::Ready { item_id: next } if next == item_id => {
+                let result = self.start_next(session, progress).await?;
+                Ok(PrintNowResult::Started { item_id, result })
+            }
+            NextStep::ClearPlate { .. } => Ok(PrintNowResult::NeedsClearPlate { item_id }),
+            NextStep::Printing { .. } | NextStep::PrinterBusy => Ok(PrintNowResult::Queued {
+                ahead: ahead(&self.lock()),
+                item_id,
+                reason: "the printer is busy; it starts after the current print".into(),
+            }),
+            _ => Ok(PrintNowResult::Queued {
+                ahead: ahead(&self.lock()),
+                item_id,
+                reason: "the printer isn't reporting yet; it's first in the queue".into(),
+            }),
+        }
     }
 
     /// Upload and start the next item, if the queue is ready. The person must

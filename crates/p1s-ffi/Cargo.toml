@@ -17,6 +17,7 @@ path = "src/bin/uniffi-bindgen.rs"
 [dependencies]
 p1s-core.workspace = true
 p1s-library.workspace = true
+p1s-explore.workspace = true
 bambu-proto.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
@@ -25,5 +26,6 @@ uniffi = { version = "0.33", features = ["cli", "tokio"] }
 [dev-dependencies]
 tempfile.workspace = true
 p1s-mock.workspace = true
+p1s-slicer = { path = "../p1s-slicer" }
 threemf.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

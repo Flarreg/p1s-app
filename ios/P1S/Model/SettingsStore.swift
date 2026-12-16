@@ -61,7 +61,7 @@ enum SettingsStore {
 enum Keychain {
     struct Failure: LocalizedError {
         let status: OSStatus
-        var errorDescription: String? { "Couldn't save the access code (Keychain error \(status))" }
+        var errorDescription: String? { "Couldn't save to the Keychain (error \(status))" }
     }
 
     static func read(service: String, account: String) -> String? {

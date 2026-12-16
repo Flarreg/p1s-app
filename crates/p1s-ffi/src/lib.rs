@@ -71,6 +71,15 @@ pub enum P1sError {
     /// Network, file transfer or camera trouble.
     #[error("{message}")]
     Network { message: String },
+    /// A site needs the person's API key (missing or refused).
+    #[error("{message}")]
+    NeedsKey { message: String, source_id: String },
+    /// The file has to be sliced and no slice server is set up.
+    #[error("{message}")]
+    NeedsSlicer { message: String },
+    /// The slice server is unreachable, refused the token or failed.
+    #[error("{message}")]
+    Slicer { message: String },
 }
 
 impl From<p1s_core::Error> for P1sError {
@@ -926,7 +935,9 @@ impl PrinterSession {
     }
 }
 
+mod explore;
 mod library;
+pub use explore::*;
 pub use library::*;
 
 /// SD card names: keep it short, ASCII and free of path separators.

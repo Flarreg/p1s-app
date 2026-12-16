@@ -1,0 +1,191 @@
+//! Turn whatever a site gave us into a `.gcode.3mf` a P1S can print.
+
+use crate::files::{self, FileKind};
+use crate::slicer::SliceServer;
+use crate::{Error, Result};
+
+/// Bambu's id for the P1S in a sliced 3MF (`printer_model_id` in
+/// `Metadata/slice_info.config`).
+pub const P1S_MODEL_ID: &str = "C12";
+
+/// Bambu printer ids as Bambu Studio writes them, for messages.
+pub fn printer_name(model_id: &str) -> Option<&'static str> {
+    Some(match model_id {
+        "C11" => "P1P",
+        "C12" => "P1S",
+        "BL-P001" => "X1 Carbon",
+        "BL-P002" => "X1",
+        "C13" => "X1E",
+        "N1" => "A1 mini",
+        "N2S" => "A1",
+        _ => return None,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Warning {
+    /// Sliced for another printer. The P1P shares the P1S's motion system and
+    /// bed, so its files usually print fine; anything else may not.
+    OtherPrinter { model_id: String, name: Option<String> },
+    /// The file doesn't say which printer it was sliced for.
+    UnknownPrinter,
+}
+
+impl Warning {
+    pub fn message(&self) -> String {
+        match self {
+            Warning::OtherPrinter { model_id, name } => {
+                let who = name
+                    .as_deref()
+                    .map_or_else(|| format!("printer {model_id}"), |n| format!("a {n}"));
+                if model_id == "C11" {
+                    format!("This file was sliced for {who}. It usually prints fine on a P1S, but check it.")
+                } else {
+                    format!(
+                        "This file was sliced for {who}, not a P1S. Printing it could crash the nozzle or overheat."
+                    )
+                }
+            }
+            Warning::UnknownPrinter => {
+                "The file doesn't say which printer it was sliced for. Only print it if you know it was made for a P1S."
+                    .into()
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Downloading,
+    Unpacking,
+    Slicing,
+    Checking,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prepared {
+    /// Name for the library, without extensions.
+    pub name: String,
+    /// The `.gcode.3mf`.
+    pub bytes: Vec<u8>,
+    /// The file inside the download that was used.
+    pub picked_file: String,
+    /// It went through the slice server.
+    pub sliced_by_server: bool,
+    pub warnings: Vec<Warning>,
+}
+
+/// Make `bytes` (downloaded as `name`) printable: unpack a ZIP, pick the best
+/// file, slice it if it isn't sliced yet, and check which printer it's for.
+pub fn prepare(
+    name: &str,
+    bytes: Vec<u8>,
+    slicer: Option<&SliceServer>,
+    stage: &mut dyn FnMut(Stage),
+) -> Result<Prepared> {
+    let (mut picked, mut bytes) = (clean_file_name(name), bytes);
+    let mut kind = FileKind::sniff(&picked, &bytes);
+    if kind == FileKind::Archive {
+        stage(Stage::Unpacking);
+        let entries = files::unpack(&bytes).map_err(Error::NotPrintable)?;
+        let best = files::pick_best(&entries, |e| e.name.as_str())
+            .ok_or_else(|| Error::NotPrintable(format!("{picked} has no STL or 3MF inside")))?
+            .clone();
+        picked = best.name;
+        bytes = best.bytes;
+        kind = FileKind::sniff(&picked, &bytes);
+    }
+
+    let mut sliced_by_server = false;
+    match kind {
+        FileKind::SlicedProject => {}
+        FileKind::Project | FileKind::Mesh => {
+            let Some(server) = slicer else {
+                return Err(Error::NeedsSlicer {
+                    file: picked.clone(),
+                    kind: if kind == FileKind::Mesh {
+                        "a mesh"
+                    } else {
+                        "an unsliced 3MF"
+                    }
+                    .into(),
+                });
+            };
+            stage(Stage::Slicing);
+            bytes = server.slice(&picked, bytes)?;
+            if FileKind::sniff("out.gcode.3mf", &bytes) != FileKind::SlicedProject {
+                return Err(Error::Slicer("the slice server didn't send back a sliced 3MF".into()));
+            }
+            sliced_by_server = true;
+        }
+        FileKind::Gcode => {
+            return Err(Error::NotPrintable(format!(
+                "{picked} is plain G-code, probably for another printer. A P1S needs a sliced 3MF"
+            )))
+        }
+        FileKind::Archive | FileKind::Other => {
+            return Err(Error::NotPrintable(format!(
+                "{picked} isn't a 3D model this app can print (it takes 3MF, STL, OBJ and STEP)"
+            )))
+        }
+    }
+
+    stage(Stage::Checking);
+    let project = threemf::Project::from_bytes(&bytes)?;
+    let warnings = printer_warnings(&project);
+    Ok(Prepared {
+        name: display_name(&picked),
+        bytes,
+        picked_file: picked,
+        sliced_by_server,
+        warnings,
+    })
+}
+
+/// Warnings for a sliced project that isn't clearly for a P1S.
+pub fn printer_warnings(project: &threemf::Project) -> Vec<Warning> {
+    let mut ids: Vec<&str> = project
+        .sliced_plates()
+        .filter_map(|p| p.printer_model_id.as_deref())
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        return vec![Warning::UnknownPrinter];
+    }
+    ids.into_iter()
+        .filter(|id| *id != P1S_MODEL_ID)
+        .map(|id| Warning::OtherPrinter {
+            model_id: id.to_string(),
+            name: printer_name(id).map(str::to_string),
+        })
+        .collect()
+}
+
+fn clean_file_name(name: &str) -> String {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name).trim();
+    let base: String = base.chars().filter(|c| !c.is_control()).take(160).collect();
+    if base.is_empty() {
+        "download".into()
+    } else {
+        base
+    }
+}
+
+/// "Cable_clip_v2.gcode.3mf" → "Cable clip v2".
+pub fn display_name(file: &str) -> String {
+    let mut s = file.to_string();
+    for ext in [".gcode.3mf", ".3mf", ".stl", ".obj", ".step", ".stp", ".zip"] {
+        if s.to_ascii_lowercase().ends_with(ext) {
+            s.truncate(s.len() - ext.len());
+            break;
+        }
+    }
+    let s = s.replace('_', " ");
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.is_empty() {
+        "Model".into()
+    } else {
+        s
+    }
+}
