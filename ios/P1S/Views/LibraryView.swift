@@ -11,23 +11,26 @@ struct LibraryView: View {
     @State private var renaming: SavedModel?
     @State private var newName = ""
     @State private var toRemove: SavedModel?
+    @Namespace private var zoom
 
-    private let columns = [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 16)]
+    private let columns = [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 18)]
 
     var body: some View {
         @Bindable var library = library
         ScrollView {
             if let error = library.loadError {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-                    .padding()
+                InlineError(message: error).padding([.horizontal, .top])
             }
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(library.models, id: \.id) { model in
                     ModelTile(model: model, image: library.thumbnail(for: model)) {
                         library.toggleFavorite(model)
                     }
                     .onTapGesture { selected = model }
+                    .accessibilityAddTraits(.isButton)
+                    .zoomSource(model.id, in: zoom)
+                    .scrollReveal()
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                     .contextMenu {
                         Button(model.favorite ? "Remove from favorites" : "Add to favorites",
                                systemImage: model.favorite ? "star.slash" : "star") {
@@ -44,7 +47,10 @@ struct LibraryView: View {
                 }
             }
             .padding()
+            .animation(.dsSpring, value: library.models.map(\.id))
+            .animation(.dsSpring, value: library.models.map(\.favorite))
         }
+        .screenBackground()
         .overlay {
             if library.models.isEmpty {
                 if library.favoritesOnly || !library.search.isEmpty {
@@ -55,7 +61,7 @@ struct LibraryView: View {
                     } description: {
                         Text("Add sliced .3mf files here to reprint them, keep favorites and queue several prints.")
                     } actions: {
-                        Button("Add a file") { showImporter = true }.buttonStyle(.borderedProminent)
+                        Button("Add a file") { showImporter = true }.primaryActionStyle()
                     }
                 }
             }
@@ -64,8 +70,9 @@ struct LibraryView: View {
         .searchable(text: $library.search, prompt: "Search models")
         .toolbar {
             ToolbarItemGroup {
-                Toggle(isOn: $library.favoritesOnly) {
+                Toggle(isOn: $library.favoritesOnly.animation(.dsSpring)) {
                     Label("Favorites only", systemImage: library.favoritesOnly ? "star.fill" : "star")
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .toggleStyle(.button)
                 Button { showImporter = true } label: { Label("Add a file", systemImage: "plus") }
@@ -79,6 +86,7 @@ struct LibraryView: View {
         }
         .sheet(item: $selected) { model in
             NavigationStack { ModelDetail(model: model) }
+                .zoomDestination(model.id, in: zoom)
         }
         .alert("Rename model", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
@@ -119,20 +127,24 @@ private struct ModelTile: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 150)
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+                .frame(height: 160)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 Button(action: toggleFavorite) {
                     Image(systemName: model.favorite ? "star.fill" : "star")
                         .foregroundStyle(model.favorite ? Color.yellow : Color.secondary)
-                        .padding(8)
-                        .background(.regularMaterial, in: Circle())
+                        .symbolEffect(.bounce, value: model.favorite)
+                        .contentTransition(.symbolEffect(.replace))
+                        .padding(9)
+                        .glassSurface(in: Circle(), interactive: true)
                 }
                 .buttonStyle(.plain)
-                .padding(6)
+                .padding(8)
+                .sensoryFeedback(.impact(weight: .light), trigger: model.favorite)
                 .accessibilityLabel(model.favorite ? "Remove from favorites" : "Add to favorites")
             }
-            Text(model.name).font(.subheadline.weight(.medium)).lineLimit(2)
+            Text(model.name).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                .foregroundStyle(.primary)
             HStack(spacing: 8) {
                 Text(Format.duration(minutes: model.plates.first?.printMinutes))
                 if model.plates.count > 1 { Text("· \(model.plates.count) plates") }
@@ -140,8 +152,13 @@ private struct ModelTile: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            if let site = model.sourceSite {
+                Text(site).font(.caption2.weight(.medium)).foregroundStyle(.tint)
+            }
         }
-        .contentShape(Rectangle())
+        .padding(12)
+        .glassSurface(in: DS.card)
+        .contentShape(DS.card)
     }
 }
 
@@ -167,8 +184,8 @@ private struct ModelDetail: View {
                             Image(systemName: "cube").font(.largeTitle).foregroundStyle(.secondary)
                         }
                     }
-                    .frame(width: 110, height: 110)
-                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+                    .frame(width: 120, height: 120)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.name).font(.headline)
                         if let site = model.sourceSite { Text("From \(site)").font(.caption).foregroundStyle(.secondary) }
@@ -209,7 +226,7 @@ private struct ModelDetail: View {
                 } label: {
                     Label("Add to queue", systemImage: "text.badge.plus").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .controlSize(.large)
                 Button {
                     if let data = library.data(for: model) {
@@ -220,9 +237,12 @@ private struct ModelDetail: View {
                 } label: {
                     Label("Print now with full settings", systemImage: "printer").frame(maxWidth: .infinity)
                 }
+                .secondaryActionStyle()
+                .controlSize(.large)
             }
             .listRowBackground(Color.clear)
         }
+        .screenBackground()
         .navigationTitle("Model")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Done") { dismiss() } }

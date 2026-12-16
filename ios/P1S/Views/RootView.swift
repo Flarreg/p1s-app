@@ -11,22 +11,33 @@ struct RootView: View {
                 NavigationSplitView {
                     List(Router.Section.allCases, selection: $router.section) { section in
                         NavigationLink(value: section) {
-                            Label(section.title, systemImage: section.icon)
+                            Label {
+                                Text(section.title)
+                            } icon: {
+                                Image(systemName: section.icon)
+                                    .symbolEffect(.bounce, value: router.section == section)
+                            }
                         }
                     }
+                    .sensoryFeedback(.selection, trigger: router.section)
                     .navigationTitle(model.settings?.name.isEmpty == false ? model.settings!.name : "P1S")
                     .safeAreaInset(edge: .bottom) { ConnectionFooter().padding() }
                 } detail: {
                     NavigationStack {
                         detail(for: router.section ?? .dashboard)
+                            .id(router.section)
+                            .transition(.blurReplace)
                     }
+                    .animation(.dsSpring, value: router.section)
                 }
             } else {
                 NavigationStack {
                     SetupView(isFirstRun: true)
                 }
+                .transition(.opacity)
             }
         }
+        .animation(.dsSpring, value: model.isConfigured)
         .overlay(alignment: .top) { BannerView() }
     }
 
@@ -52,9 +63,11 @@ struct ConnectionFooter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Circle().fill(color).frame(width: 10, height: 10)
-                Text(Format.connection(model.connection)).font(.subheadline.weight(.medium))
+            HStack(spacing: 10) {
+                PulsingDot(color: color, active: isLive, size: 9)
+                Text(Format.connection(model.connection))
+                    .font(.subheadline.weight(.medium))
+                    .contentTransition(.interpolate)
             }
             switch model.connection {
             case .wrongAccessCode:
@@ -85,8 +98,17 @@ struct ConnectionFooter: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+        .padding(14)
+        .glassSurface(in: DS.tile, tint: isLive ? nil : color.opacity(0.25))
+        .animation(.dsSpring, value: Format.connection(model.connection))
+    }
+
+    /// Connected or trying to connect: the dot pulses.
+    private var isLive: Bool {
+        switch model.connection {
+        case .connected, .connecting, .reconnecting: true
+        default: false
+        }
     }
 
     private var color: Color {
@@ -103,19 +125,28 @@ struct BannerView: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
-        if let banner = model.banner {
-            Label(banner.text, systemImage: banner.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+        ZStack {
+            if let banner = model.banner {
+                Label {
+                    Text(banner.text).lineLimit(3)
+                } icon: {
+                    Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(banner.isError ? Color.red : Color.green)
+                        .symbolEffect(.bounce, value: banner.id)
+                }
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(banner.isError ? Color.white : Color.primary)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(banner.isError ? AnyShapeStyle(Color.red.gradient) : AnyShapeStyle(.regularMaterial),
-                            in: Capsule())
-                .shadow(radius: 8, y: 4)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .glassSurface(in: Capsule(), tint: banner.isError ? Color.red.opacity(0.3) : nil, interactive: true)
                 .padding(.top, 8)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .onTapGesture { model.banner = nil }
+                .padding(.horizontal)
                 .id(banner.id)
-                .animation(.spring, value: banner.id)
+                .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .scale(scale: 0.8)).combined(with: .opacity),
+                                        removal: .opacity.combined(with: .scale(scale: 0.95))))
+                .onTapGesture { model.banner = nil }
+                .accessibilityAddTraits(.isStaticText)
+                .sensoryFeedback(banner.isError ? .error : .success, trigger: banner.id)
+            }
         }
+        .animation(.dsPop, value: model.banner?.id)
     }
 }

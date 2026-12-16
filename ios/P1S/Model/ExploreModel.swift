@@ -26,6 +26,8 @@ final class ExploreModel {
     private(set) var stages: [String: PrepareStage] = [:]
     /// A download caught in the site browser, being prepared.
     private(set) var importStage: PrepareStage?
+    /// Models that were just saved and sent, by id, for a short "done" mark on their card.
+    private(set) var justSent: Set<String> = []
 
     /// A file sliced for another printer, waiting for "Print anyway".
     var pendingWarning: PendingWarning?
@@ -126,6 +128,8 @@ final class ExploreModel {
             }
             let observer = StageBridge { [weak self] stage in self?.stages[model.id] = stage }
             let ready = try await explore.getPrintable(model: model, file: file, library: lib, observer: observer)
+            stages[model.id] = nil
+            markSent(model.id)
             await finish(ready)
         } catch {
             show(error)
@@ -144,6 +148,14 @@ final class ExploreModel {
             await finish(ready)
         } catch {
             show(error)
+        }
+    }
+
+    private func markSent(_ id: String) {
+        justSent.insert(id)
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            justSent.remove(id)
         }
     }
 

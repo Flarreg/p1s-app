@@ -9,28 +9,46 @@ struct DashboardView: View {
     var body: some View {
         ScrollView {
             if let s = model.status, s.hasData {
-                VStack(spacing: 16) {
+                VStack(spacing: DS.spacing) {
                     JobCard(status: s, confirmStop: $confirmStop)
-                    if !s.alerts.isEmpty || s.errorCode != nil { AlertsCard(status: s) }
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        TempTile(title: "Nozzle", icon: "flame", value: s.nozzleTemp, target: s.nozzleTarget)
-                        TempTile(title: "Bed", icon: "square.stack.3d.down.forward", value: s.bedTemp, target: s.bedTarget)
-                        TempTile(title: "Chamber", icon: "thermometer.medium", value: s.chamberTemp, target: nil)
-                        StatTile(title: "Part fan", icon: "fan", value: Format.percent(s.partFanPercent))
-                        StatTile(title: "Aux fan", icon: "fan.oscillation", value: Format.percent(s.auxFanPercent))
-                        StatTile(title: "Chamber fan", icon: "wind", value: Format.percent(s.chamberFanPercent))
-                        StatTile(title: "Speed", icon: "speedometer",
-                                 value: s.speed.map(Format.speed) ?? "–",
-                                 detail: s.speedPercent.map { "\($0)%" })
-                        LightTile(on: s.chamberLight)
+                    if !s.alerts.isEmpty || s.errorCode != nil {
+                        AlertsCard(status: s)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    GlassGroup(spacing: 12) {
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            TempTile(title: "Nozzle", icon: "flame", value: s.nozzleTemp, target: s.nozzleTarget)
+                            TempTile(title: "Bed", icon: "square.stack.3d.down.forward", value: s.bedTemp, target: s.bedTarget)
+                            TempTile(title: "Chamber", icon: "thermometer.medium", value: s.chamberTemp, target: nil)
+                            FanTile(title: "Part fan", icon: "fan", percent: s.partFanPercent)
+                            FanTile(title: "Aux fan", icon: "fan", percent: s.auxFanPercent)
+                            FanTile(title: "Chamber fan", icon: "wind", percent: s.chamberFanPercent)
+                            StatTile(title: "Speed", icon: "speedometer",
+                                     value: s.speed.map(Format.speed) ?? "–",
+                                     detail: s.speedPercent.map { "\($0)%" })
+                            LightTile(on: s.chamberLight)
+                        }
                     }
                     AmsCard(status: s)
                     CameraCard()
                     DetailsCard(status: s)
                 }
                 .padding()
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
+                .animation(.dsSpring, value: s.alerts.count + (s.errorCode == nil ? 0 : 1))
             } else {
                 WaitingView()
+            }
+        }
+        .screenBackground(tint: model.status?.state.tint ?? .accentColor)
+        .sensoryFeedback(trigger: model.status?.state) { old, new in
+            switch new {
+            case .finished?: .success
+            case .failed?: .error
+            case .paused?: .warning
+            case .printing? where old != .paused: .start
+            default: nil
             }
         }
         .navigationTitle("Dashboard")
@@ -57,14 +75,23 @@ private struct WaitingView: View {
                 } description: {
                     Text("See the sidebar for how to fix it.")
                 } actions: {
-                    Button("Try again") { model.reconnect() }.buttonStyle(.borderedProminent)
+                    Button("Try again") { model.reconnect() }.primaryActionStyle()
                 }
             default:
-                ProgressView()
-                Text(Format.connection(model.connection)).foregroundStyle(.secondary)
+                Image(systemName: "printer.fill")
+                    .font(.system(size: 54, weight: .light))
+                    .foregroundStyle(.tint)
+                    .breathingSymbol(true)
+                    .padding(28)
+                    .glassSurface(in: Circle())
+                Text(Format.connection(model.connection))
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.interpolate)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 400)
+        .frame(maxWidth: .infinity, minHeight: 420)
+        .animation(.dsSpring, value: Format.connection(model.connection))
     }
 }
 
@@ -74,27 +101,33 @@ private struct JobCard: View {
     @Binding var confirmStop: Bool
 
     var body: some View {
-        Card {
-            HStack(alignment: .center, spacing: 20) {
-                ProgressRing(fraction: Double(status.percent ?? 0) / 100, tint: status.state.tint)
-                    .frame(width: 110, height: 110)
+        Card(tint: status.jobActive ? status.state.tint : nil) {
+            HStack(alignment: .center, spacing: 24) {
+                ProgressRing(fraction: Double(status.percent ?? 0) / 100, tint: status.state.tint,
+                             active: status.state == .printing || status.state == .preparing)
+                    .frame(width: 128, height: 128)
                     .overlay {
                         VStack(spacing: 2) {
-                            Text(status.percent.map { "\($0)%" } ?? "–").font(.title.bold().monospacedDigit())
+                            Text(status.percent.map { "\($0)%" } ?? "–")
+                                .font(.system(.title, design: .rounded).weight(.bold).monospacedDigit())
+                                .contentTransition(.numericText(value: Double(status.percent ?? 0)))
                             if let layer = status.layer, let total = status.totalLayers, total > 0 {
-                                Text("\(layer)/\(total)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                Text("\(layer)/\(total)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .contentTransition(.numericText(value: Double(layer)))
                             }
                         }
+                        .animation(.dsSpring, value: status.percent)
+                        .animation(.dsSpring, value: status.layer)
                     }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(status.stateLabel)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(status.state.tint.opacity(0.18), in: Capsule())
-                        .foregroundStyle(status.state.tint)
+                VStack(alignment: .leading, spacing: 8) {
+                    StatusBadge(text: status.stateLabel, tint: status.state.tint,
+                                live: status.state == .printing || status.state == .preparing)
                     Text(status.jobName ?? "No job")
                         .font(.title2.weight(.semibold))
                         .lineLimit(2)
+                        .contentTransition(.opacity)
                     if let stage = status.stageLabel {
                         Text(stage).foregroundStyle(.secondary)
                     }
@@ -105,13 +138,16 @@ private struct JobCard: View {
                                 Label("Done at \(eta)", systemImage: "clock")
                             }
                         }
-                        .font(.subheadline)
+                        .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                        .animation(.dsSpring, value: status.remainingMinutes)
                     }
                 }
                 Spacer(minLength: 0)
             }
             if status.jobActive {
+                GlassGroup(spacing: 12) {
                 HStack(spacing: 12) {
                     if status.state == .paused {
                         Button {
@@ -119,42 +155,75 @@ private struct JobCard: View {
                         } label: {
                             Label("Resume", systemImage: "play.fill").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .primaryActionStyle()
                     } else {
                         Button {
                             model.perform("Pause", success: "Paused") { try await $0.pause() }
                         } label: {
                             Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        .secondaryActionStyle()
                     }
                     Button(role: .destructive) {
                         confirmStop = true
                     } label: {
                         Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .secondaryActionStyle()
+                    .tint(.red)
                 }
                 .controlSize(.large)
                 .disabled(model.pending != nil)
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.dsSpring, value: status.state)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
     }
 }
 
+/// Print progress: a gradient ring with a glowing head, and a slow shimmer while running.
 struct ProgressRing: View {
     var fraction: Double
     var tint: Color
+    var active = false
+    var lineWidth: CGFloat = 13
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var clamped: Double { max(0, min(1, fraction)) }
 
     var body: some View {
         ZStack {
-            Circle().stroke(tint.opacity(0.15), lineWidth: 12)
+            Circle().stroke(tint.opacity(0.14), lineWidth: lineWidth)
             Circle()
-                .trim(from: 0, to: max(0, min(1, fraction)))
-                .stroke(tint, style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                .trim(from: 0, to: clamped)
+                .stroke(AngularGradient(colors: [tint.opacity(0.55), tint], center: .center,
+                                        startAngle: .degrees(0), endAngle: .degrees(360 * max(clamped, 0.01))),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.easeInOut, value: fraction)
+                .shadow(color: tint.opacity(0.45), radius: active ? 8 : 0)
+            if active && !reduceMotion && clamped > 0 {
+                // A soft highlight that travels along the filled part.
+                Circle()
+                    .trim(from: 0, to: clamped)
+                    .stroke(tint.opacity(0.9), style: StrokeStyle(lineWidth: lineWidth * 0.35, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .mask {
+                        AngularGradient(colors: [.clear, .white, .clear], center: .center)
+                            .phaseAnimator([0.0, 360.0]) { gradient, angle in
+                                gradient.rotationEffect(.degrees(angle))
+                            } animation: { angle in
+                                angle == 0 ? .linear(duration: 0.01) : .linear(duration: 2.4)
+                            }
+                    }
+                    .blendMode(.plusLighter)
+            }
         }
+        .animation(.dsSpring, value: clamped)
+        .accessibilityElement()
+        .accessibilityLabel("Progress")
+        .accessibilityValue("\(Int(clamped * 100)) percent")
     }
 }
 
@@ -164,9 +233,16 @@ private struct TempTile: View {
     let value: Float?
     let target: Float?
 
+    /// Heating or cooling towards a set target by more than a few degrees.
+    private var changing: Bool {
+        guard let value, let target, target > 0 else { return false }
+        return abs(target - value) > 3
+    }
+
     var body: some View {
         StatTile(title: title, icon: icon, value: Format.temp(value),
-                 detail: target.flatMap { $0 > 0 ? "Target \(Int($0.rounded()))°" : "Off" })
+                 detail: target.flatMap { $0 > 0 ? "Target \(Int($0.rounded()))°" : "Off" },
+                 numeric: value.map(Double.init), tint: changing ? .orange : nil, symbolActive: changing)
     }
 }
 
@@ -175,16 +251,46 @@ struct StatTile: View {
     let icon: String
     let value: String
     var detail: String? = nil
+    /// The number behind `value`, so digits roll when it changes.
+    var numeric: Double? = nil
+    var tint: Color? = nil
+    var symbolActive = false
+    var spinning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: icon).font(.subheadline).foregroundStyle(.secondary)
-            Text(value).font(.title2.weight(.semibold).monospacedDigit())
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: icon)
+                    .foregroundStyle(tint ?? .secondary)
+                    .breathingSymbol(symbolActive)
+                    .spinningSymbol(spinning)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
+                .contentTransition(numeric.map { ContentTransition.numericText(value: $0) } ?? .interpolate)
+                .animation(.dsSpring, value: value)
             Text(detail ?? " ").font(.caption).foregroundStyle(.secondary)
+                .contentTransition(.interpolate)
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassSurface(in: DS.tile, tint: tint.map { $0.opacity(0.2) })
+        .animation(.dsSpring, value: tint)
+    }
+}
+
+private struct FanTile: View {
+    let title: String
+    let icon: String
+    let percent: UInt8?
+
+    var body: some View {
+        StatTile(title: title, icon: icon, value: Format.percent(percent),
+                 numeric: percent.map(Double.init), spinning: (percent ?? 0) > 0)
     }
 }
 
@@ -198,9 +304,12 @@ private struct LightTile: View {
             model.perform("Light") { try await $0.setLight(on: next) }
         } label: {
             StatTile(title: "Light", icon: on == true ? "lightbulb.fill" : "lightbulb",
-                     value: on == nil ? "–" : (on! ? "On" : "Off"), detail: "Tap to switch")
+                     value: on == nil ? "–" : (on! ? "On" : "Off"), detail: "Tap to switch",
+                     tint: on == true ? .yellow : nil)
+                .symbolEffect(.bounce, value: on)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
+        .sensoryFeedback(.selection, trigger: on)
     }
 }
 
@@ -292,7 +401,14 @@ struct TrayView: View {
         VStack(spacing: 6) {
             FilamentSwatch(hex: tray.loaded ? tray.colorHex : nil, size: 34)
                 .overlay {
-                    if active { Circle().strokeBorder(Color.accentColor, lineWidth: 3).padding(-4) }
+                    if active {
+                        Circle().strokeBorder(Color.accentColor, lineWidth: 3).padding(-4)
+                            .phaseAnimator([1.0, 1.12]) { ring, scale in
+                                ring.scaleEffect(scale)
+                            } animation: { _ in
+                                .easeInOut(duration: 0.9)
+                            }
+                    }
                 }
             Text(tray.loaded ? (tray.material ?? "?") : "Empty")
                 .font(.caption.weight(.medium))
@@ -302,8 +418,9 @@ struct TrayView: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(.background, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(active ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .animation(.dsSpring, value: active)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Slot \(tray.index % 4 + 1), \(tray.loaded ? (tray.material ?? "filament") : "empty")\(active ? ", in use" : "")")
     }
@@ -314,11 +431,14 @@ private struct CameraCard: View {
 
     var body: some View {
         Card(title: "Camera", systemImage: "video") {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(.black)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black)
                 if let image = model.cameraImage, model.cameraRunning {
                     Image(uiImage: image).resizable().scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                    LiveBadge().padding(10)
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "video.slash").font(.title)
@@ -327,13 +447,19 @@ private struct CameraCard: View {
                         }
                     }
                     .foregroundStyle(.white.opacity(0.7))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .aspectRatio(16 / 9, contentMode: .fit)
-            Button(model.cameraRunning ? "Stop camera" : "Start camera") {
+            .animation(.dsSpring, value: model.cameraRunning)
+            Button {
                 model.cameraRunning ? model.stopCamera() : model.startCamera()
+            } label: {
+                Label(model.cameraRunning ? "Stop camera" : "Start camera",
+                      systemImage: model.cameraRunning ? "stop.circle" : "play.circle")
+                    .contentTransition(.symbolEffect(.replace))
             }
-            .buttonStyle(.bordered)
+            .secondaryActionStyle()
         }
     }
 }
@@ -358,5 +484,20 @@ private struct DetailsCard: View {
             Text(label).foregroundStyle(.secondary)
             Text(value ?? "–")
         }
+    }
+}
+
+/// "LIVE" with a pulsing red dot, over the camera picture.
+struct LiveBadge: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            PulsingDot(color: .red, size: 7)
+            Text("LIVE").font(.caption2.weight(.heavy)).tracking(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .glassSurface(in: Capsule(), tint: .black.opacity(0.25))
+        .accessibilityLabel("Live")
     }
 }

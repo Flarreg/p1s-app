@@ -22,7 +22,11 @@ struct SetupView: View {
             if isFirstRun {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Connect your P1S").font(.title2.bold())
+                        Image(systemName: "printer.fill")
+                            .font(.system(size: 34))
+                            .foregroundStyle(.tint)
+                            .symbolEffect(.bounce, options: .nonRepeating, value: isFirstRun)
+                        Text("Connect your P1S").font(.largeTitle.bold())
                         Text("This app talks to the printer directly on your home network. No Bambu account or cloud is involved.")
                             .foregroundStyle(.secondary)
                     }
@@ -98,6 +102,7 @@ struct SetupView: View {
                 }
             }
         }
+        .screenBackground()
         .navigationTitle(isFirstRun ? "Welcome" : "Printer")
         .onAppear(perform: load)
         .confirmationDialog("Remove this printer from the app?", isPresented: $confirmRemove, titleVisibility: .visible) {

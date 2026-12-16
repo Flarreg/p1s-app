@@ -30,10 +30,14 @@ struct PrintView: View {
         Group {
             if let file, let preview {
                 form(file: file, preview: preview)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
                 picker
+                    .transition(.opacity)
             }
         }
+        .animation(.dsSpring, value: file)
+        .screenBackground()
         .navigationTitle("Print a file")
         .toolbar {
             if let file, preview != nil {
@@ -76,8 +80,8 @@ struct PrintView: View {
     private var picker: some View {
         VStack(spacing: 20) {
             Spacer()
-            Image(systemName: "cube.transparent").font(.system(size: 64)).foregroundStyle(.tint)
-            Text("Print a sliced 3MF").font(.title2.bold())
+            FloatingCube()
+            Text("Print a sliced 3MF").font(.title.bold())
             Text("In Bambu Studio or OrcaSlicer use File › Export › Export plate sliced file, then open it here. You can also share a .3mf to this app from Files.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -85,11 +89,10 @@ struct PrintView: View {
             Button { showImporter = true } label: {
                 Label("Choose a file", systemImage: "folder").padding(.horizontal, 8)
             }
-            .buttonStyle(.borderedProminent)
+            .primaryActionStyle()
             .controlSize(.large)
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                    .frame(maxWidth: 480)
+                InlineError(message: error).frame(maxWidth: 480)
             }
             Spacer()
         }
@@ -232,27 +235,40 @@ struct PrintView: View {
 
             Section {
                 if let uploadProgress {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ProgressView(value: uploadProgress)
-                        Text(uploadProgress < 1 ? "Uploading \(Int(uploadProgress * 100))%…" : "Starting…")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                    HStack(spacing: 16) {
+                        ProgressRing(fraction: uploadProgress, tint: .accentColor, active: true, lineWidth: 6)
+                            .frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(uploadProgress < 1 ? "Uploading to the printer" : "Starting the print")
+                                .font(.headline)
+                            Text("\(Int(uploadProgress * 100))%")
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                .contentTransition(.numericText(value: uploadProgress))
+                                .animation(.dsSpring, value: uploadProgress)
+                        }
                     }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassSurface(in: DS.card)
+                    .transition(.scale(scale: 0.95).combined(with: .opacity))
                 } else {
                     Button { confirm = true } label: {
                         Label("Print", systemImage: "printer.fill").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
                     .controlSize(.large)
+                    .transition(.scale(scale: 0.95).combined(with: .opacity))
                     .disabled(blocker(preview) != nil)
                     if let reason = blocker(preview) {
                         Text(reason).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    InlineError(message: error)
                 }
             }
             .listRowBackground(Color.clear)
+            .animation(.dsSpring, value: uploadProgress == nil)
         }
     }
 
@@ -265,7 +281,7 @@ struct PrintView: View {
             }
         }
         .frame(width: 120, height: 120)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var availableTrays: [Tray] {
@@ -353,12 +369,45 @@ struct PrintView: View {
             let result = try await model.startPrint(file.data, fileName: file.name, request: request) { fraction in
                 uploadProgress = fraction
             }
-            uploadProgress = nil
+            withAnimation(.dsSpring) { uploadProgress = nil }
             model.show(text: result == .confirmed ? "Print started" : "Print sent, waiting for the printer", isError: false)
             router.section = .dashboard
         } catch {
             uploadProgress = nil
             self.error = describe(error)
         }
+    }
+}
+
+/// The empty-state cube: floats gently and turns a little (static with Reduce Motion).
+private struct FloatingCube: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "cube.transparent")
+            .font(.system(size: 64, weight: .light))
+            .foregroundStyle(.tint)
+            .padding(34)
+            .glassSurface(in: Circle())
+            .keyframeAnimator(initialValue: Motion(), repeating: !reduceMotion) { view, v in
+                view
+                    .offset(y: v.y)
+                    .rotation3DEffect(.degrees(v.turn), axis: (x: 0, y: 1, z: 0))
+            } keyframes: { _ in
+                KeyframeTrack(\.y) {
+                    CubicKeyframe(-8, duration: 1.6)
+                    CubicKeyframe(0, duration: 1.6)
+                }
+                KeyframeTrack(\.turn) {
+                    CubicKeyframe(14, duration: 1.6)
+                    CubicKeyframe(-14, duration: 1.6)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    struct Motion {
+        var y: CGFloat = 0
+        var turn: Double = 0
     }
 }

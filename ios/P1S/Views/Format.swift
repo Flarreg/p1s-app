@@ -81,25 +81,28 @@ extension JobState {
     }
 }
 
-/// A rounded card used across the dashboard.
+/// A glass card used across the app.
 struct Card<Content: View>: View {
     var title: String?
     var systemImage: String?
+    var tint: Color?
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             if let title {
                 Label(title, systemImage: systemImage ?? "circle")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
                     .labelStyle(.titleAndIcon)
             }
             content
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassSurface(in: DS.card, tint: tint.map { $0.opacity(0.25) })
+        .scrollReveal()
     }
 }
 
@@ -111,7 +114,7 @@ struct FilamentSwatch: View {
     var body: some View {
         Circle()
             .fill(Color(hex: hex) ?? Color.gray.opacity(0.25))
-            .overlay(Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 1))
+            .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 1))
             .frame(width: size, height: size)
     }
 }

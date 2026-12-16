@@ -11,6 +11,8 @@ struct QueueView: View {
     var body: some View {
         List {
             Section { header }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
             Section {
                 ForEach(library.queue, id: \.id) { entry in
                     row(entry)
@@ -23,6 +25,8 @@ struct QueueView: View {
                             }
                         }
                         .moveDisabled(entry.state == .printing)
+                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                                                removal: .opacity))
                 }
                 .onMove { library.move(from: $0, to: $1) }
             } header: {
@@ -33,6 +37,9 @@ struct QueueView: View {
                 }
             }
         }
+        .animation(.dsSpring, value: library.queue.map(\.id))
+        .animation(.dsSpring, value: library.queue.map(\.state))
+        .screenBackground()
         .overlay {
             if library.queue.isEmpty {
                 ContentUnavailableView {
@@ -41,7 +48,7 @@ struct QueueView: View {
                     Text("Add prints from your library, then start them one after another.")
                 } actions: {
                     Button("Open the library") { router.section = .library }
-                        .buttonStyle(.borderedProminent)
+                        .primaryActionStyle()
                 }
             }
         }
@@ -62,8 +69,30 @@ struct QueueView: View {
         }
     }
 
-    @ViewBuilder
     private var header: some View {
+        headerContent
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassSurface(in: DS.card, tint: headerTint)
+            .animation(.dsSpring, value: library.uploadProgress == nil)
+            .sensoryFeedback(.warning, trigger: isClearPlate) { _, new in new }
+    }
+
+    private var isClearPlate: Bool {
+        if case .clearPlate = library.next { return true }
+        return false
+    }
+
+    private var headerTint: Color? {
+        switch library.next {
+        case .clearPlate: .orange.opacity(0.3)
+        case .ready: Color.accentColor.opacity(0.25)
+        default: nil
+        }
+    }
+
+    @ViewBuilder
+    private var headerContent: some View {
         if let progress = library.uploadProgress {
             VStack(alignment: .leading, spacing: 8) {
                 ProgressView(value: progress)
@@ -79,24 +108,26 @@ struct QueueView: View {
             case .printing:
                 Label("Printing \(model.status?.jobName ?? "the current item"). The next one waits until you clear the plate.",
                       systemImage: "printer.fill")
+                    .symbolEffect(.pulse)
             case .printerBusy:
                 Label("The printer is busy with another job.", systemImage: "hourglass")
             case .printerUnknown:
                 Label("Waiting for the printer to connect.", systemImage: "wifi.exclamationmark")
             case .clearPlate:
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("The last print is done. Take it off and clear the plate.", systemImage: "hand.raised")
+                    Label("The last print is done. Take it off and clear the plate.", systemImage: "hand.raised.fill")
+                        .breathingSymbol(true)
                     Button { confirmClear = true } label: {
                         Label("The plate is clear, start next", systemImage: "play.fill").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .primaryActionStyle()
                     .controlSize(.large)
                 }
             case .ready:
                 Button { confirmClear = true } label: {
                     Label("Start the next print", systemImage: "play.fill").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .controlSize(.large)
             }
         }
@@ -105,7 +136,10 @@ struct QueueView: View {
     private func row(_ entry: QueueEntry) -> some View {
         HStack(spacing: 12) {
             stateIcon(entry.state)
-                .frame(width: 28)
+                .font(.title3)
+                .frame(width: 34, height: 34)
+                .background(Color.primary.opacity(0.05), in: Circle())
+                .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.modelName.isEmpty ? "Removed model" : entry.modelName).lineLimit(1)
                 Text(detail(entry)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -127,7 +161,7 @@ struct QueueView: View {
     private func stateIcon(_ state: QueueState) -> some View {
         switch state {
         case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
-        case .printing: Image(systemName: "printer.fill").foregroundStyle(.tint)
+        case .printing: Image(systemName: "printer.fill").foregroundStyle(.tint).symbolEffect(.pulse)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }

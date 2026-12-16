@@ -64,13 +64,20 @@ struct ControlsView: View {
             GcodeConsole()
         }
         .disabled(!model.isConnected)
+        .screenBackground()
         .navigationTitle("Controls")
         .overlay(alignment: .bottom) {
             if let pending = model.pending {
                 Label("\(pending)…", systemImage: "arrow.triangle.2.circlepath")
-                    .padding(10).background(.regularMaterial, in: Capsule()).padding()
+                    .font(.subheadline.weight(.medium))
+                    .spinningSymbol(true)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .glassSurface(in: Capsule())
+                    .padding()
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.dsPop, value: model.pending)
     }
 }
 
@@ -91,17 +98,22 @@ private struct TemperatureRow: View {
                 Text(title).font(.headline)
                 Spacer()
                 Text(Format.tempWithTarget(current, target)).font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                    .contentTransition(.numericText(value: Double(current ?? 0)))
+                    .animation(.dsSpring, value: current)
             }
             HStack {
                 Stepper(value: $value, in: range, step: 5) {
-                    Text("\(value)°").font(.title3.monospacedDigit())
+                    Text("\(value)°").font(.system(.title3, design: .rounded).weight(.semibold).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(value)))
+                        .animation(.dsPop, value: value)
                 }
                 .onChange(of: value) { _, _ in edited = true }
+                .sensoryFeedback(.selection, trigger: value)
                 Button("Set") {
                     apply(UInt16(value))
                     edited = false
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionStyle()
                 .disabled(!edited)
             }
             HStack {
@@ -112,7 +124,7 @@ private struct TemperatureRow: View {
                         apply(preset.1)
                         edited = false
                     }
-                    .buttonStyle(.bordered)
+                    .secondaryActionStyle()
                     .controlSize(.small)
                 }
             }
@@ -137,7 +149,10 @@ private struct FanRow: View {
             HStack {
                 Text(title)
                 Spacer()
+                Image(systemName: "fan").foregroundStyle(.secondary).spinningSymbol((value ?? 0) > 0)
                 Text("\(Int(slider))%").monospacedDigit().foregroundStyle(.secondary)
+                    .contentTransition(.numericText(value: slider))
+                    .animation(.dsPop, value: slider)
             }
             Slider(value: $slider, in: 0...100, step: 10) { editing in
                 dragging = editing
@@ -179,7 +194,8 @@ private struct JogPad: View {
                         } label: {
                             Image(systemName: "house.fill").frame(width: 56, height: 56)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .primaryActionStyle()
+                        .buttonBorderShape(.circle)
                         .accessibilityLabel("Home all axes")
                         jog("arrow.right", "X+") { (step, 0, 0) }
                     }
@@ -199,6 +215,8 @@ private struct JogPad: View {
         }
         .disabled(disabled)
         .padding(.vertical, 6)
+        // One light tap each time a move or home starts.
+        .sensoryFeedback(.impact(weight: .light), trigger: model.pending) { _, new in new != nil }
     }
 
     private func jog(_ icon: String, _ label: String, _ delta: @escaping () -> (Float, Float, Float)) -> some View {
@@ -208,7 +226,8 @@ private struct JogPad: View {
         } label: {
             Image(systemName: icon).font(.title3).frame(width: 56, height: 56)
         }
-        .buttonStyle(.bordered)
+        .secondaryActionStyle()
+        .buttonBorderShape(.circle)
         .accessibilityLabel(label)
     }
 }

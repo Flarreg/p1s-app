@@ -14,13 +14,17 @@ struct FilesView: View {
     var body: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                InlineError(message: error) { Task { await load() } }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
             }
             ForEach(files, id: \.name) { file in
                 HStack {
-                    Image(systemName: file.isDir ? "folder" : icon(for: file.name))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28)
+                    Image(systemName: file.isDir ? "folder.fill" : icon(for: file.name))
+                        .font(.title3)
+                        .foregroundStyle(file.isDir ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .frame(width: 36, height: 36)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading) {
                         Text(file.name).lineLimit(1)
                         Text(file.isDir ? file.modified : "\(Format.bytes(file.size)) · \(file.modified)")
@@ -28,7 +32,7 @@ struct FilesView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if working == file.name { ProgressView() }
+                    if working == file.name { ProgressView().transition(.scale.combined(with: .opacity)) }
                 }
                 .swipeActions {
                     if !file.isDir {
@@ -49,17 +53,25 @@ struct FilesView: View {
                 }
             }
         }
+        .animation(.dsSpring, value: files.map(\.name))
+        .animation(.dsSpring, value: working)
+        .screenBackground()
         .overlay {
             if loading && files.isEmpty {
-                ProgressView()
+                VStack(spacing: 12) {
+                    Image(systemName: "sdcard").font(.largeTitle).foregroundStyle(.tint).breathingSymbol(true)
+                    Text("Reading the SD card…").foregroundStyle(.secondary)
+                }
             } else if !loading && files.isEmpty && error == nil {
                 ContentUnavailableView("SD card is empty", systemImage: "sdcard")
             }
         }
         .navigationTitle("SD card")
         .toolbar {
-            Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
-                .disabled(loading)
+            Button { Task { await load() } } label: {
+                Image(systemName: "arrow.clockwise").spinningSymbol(loading)
+            }
+            .disabled(loading)
         }
         .task { await load() }
         .refreshable { await load() }

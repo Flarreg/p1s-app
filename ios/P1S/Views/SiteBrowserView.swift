@@ -21,12 +21,16 @@ struct SiteBrowserView: View {
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .bottom) {
                     if let note = state.note {
-                        Text(note)
-                            .padding(10)
-                            .background(.thinMaterial, in: Capsule())
+                        Label(note, systemImage: state.downloading ? "arrow.down.circle" : "checkmark.circle")
+                            .font(.subheadline.weight(.medium))
+                            .symbolEffect(.pulse, isActive: state.downloading)
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .glassSurface(in: Capsule())
                             .padding()
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
+                .animation(.dsPop, value: state.note)
                 .navigationTitle(source.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -37,7 +41,7 @@ struct SiteBrowserView: View {
                         Button { state.webView?.goForward() } label: { Image(systemName: "chevron.forward") }
                             .disabled(!state.canGoForward)
                         Spacer()
-                        if state.downloading { ProgressView() }
+                        if state.downloading { ProgressView().transition(.opacity) }
                         Spacer()
                         Text("Tap the site's Download button to print")
                             .font(.caption).foregroundStyle(.secondary)

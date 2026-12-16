@@ -13,6 +13,11 @@ jobs:
         with:
           targets: aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
+      - name: Use the newest Xcode 26 if the runner has one (for Liquid Glass)
+        run: |
+          xc=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$xc" ]; then sudo xcode-select -s "$xc/Contents/Developer"; fi
+          xcodebuild -version
       - run: brew install xcodegen
       - run: scripts/build-ios.sh
       - uses: actions/upload-artifact@v4

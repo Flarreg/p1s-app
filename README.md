@@ -198,6 +198,16 @@ Protocol: `GET /v1/health` and `POST /v1/slice?name=<file>` with the file as
 the body, both with `Authorization: Bearer <token>`. Errors come back as
 `{"error": "..."}`.
 
+## Look and feel
+
+The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`:
+
+- **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and still runs on iPadOS 17 and 18, where the same views fall back to a material card with a soft edge and shadow. Glass only shows in builds made with Xcode 26; CI picks the newest Xcode 26 on the runner when there is one.
+- **Motion.** Spring animations for layout changes, numbers that roll as they change, a progress ring with a moving highlight, pulsing live dots, fans that spin while running, a slowly moving mesh background (iPadOS 18), zoom transitions into a model's details (iPadOS 18), skeleton cards while things load, and haptics for print start, finish, errors and taps. Everything that loops respects Reduce Motion.
+- **States.** Every screen has a loading, empty and error state with a retry button.
+
+None of the Swift was compiled while this was written, so the first Xcode build may need small fixes. The likeliest spots are the iOS 26 glass calls, since those are the newest APIs.
+
 ## How it talks to the printer
 
 - **MQTT over TLS, port 8883.** User `bblp`, password = access code. The app
