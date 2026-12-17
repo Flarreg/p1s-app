@@ -238,6 +238,14 @@ struct CommandPalette: View {
             router.importModel = true
         })
 
+        for sort in LibrarySort.allCases where sort != library.sort {
+            out.append(PaletteItem(id: "sort:\(sort.rawValue)", title: "Sort library by \(sort.title.lowercased())",
+                                   subtitle: "Library", icon: "arrow.up.arrow.down", keywords: "order arrange",
+                                   kind: .action) {
+                library.sort = sort
+                router.section = .library
+            })
+        }
         for (index, section) in Router.Section.visible().enumerated() {
             out.append(PaletteItem(id: "go:\(section.rawValue)", title: section.title, subtitle: "Go to screen",
                                    icon: section.icon, shortcut: index < 9 ? "⌘\(index + 1)" : nil,

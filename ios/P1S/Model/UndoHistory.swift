@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Undo and redo for edits made in the app: favourites, renames and queue
-/// order. ⌘Z and ⇧⌘Z in the Edit menu, and an Undo button on the banner
+/// Undo and redo for edits made in the app: favourites, renames, queue
+/// order, adding to the queue and removing models. ⌘Z and ⇧⌘Z in the Edit menu, and an Undo button on the banner
 /// that confirms each edit.
 ///
 /// Only edits that can be put back exactly are recorded. Printer commands
@@ -15,6 +15,9 @@ final class UndoHistory {
         let name: String
         let undo: () -> Void
         let redo: () -> Void
+        /// Names a step that can stop being undoable, like a removal whose
+        /// grace period ran out; see `forget(_:)`.
+        var token: UUID?
     }
 
     private(set) var undoStack: [Step] = []
@@ -26,10 +29,16 @@ final class UndoHistory {
     var redoName: String? { redoStack.last?.name }
 
     /// Record an edit that has just been made.
-    func record(_ name: String, undo: @escaping () -> Void, redo: @escaping () -> Void) {
-        undoStack.append(Step(name: name, undo: undo, redo: redo))
+    func record(_ name: String, token: UUID? = nil, undo: @escaping () -> Void, redo: @escaping () -> Void) {
+        undoStack.append(Step(name: name, undo: undo, redo: redo, token: token))
         if undoStack.count > Self.limit { undoStack.removeFirst(undoStack.count - Self.limit) }
         redoStack.removeAll()
+    }
+
+    /// Drop a step that can no longer be taken back, from both stacks.
+    func forget(_ token: UUID) {
+        undoStack.removeAll { $0.token == token }
+        redoStack.removeAll { $0.token == token }
     }
 
     func undo() {

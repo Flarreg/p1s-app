@@ -20,6 +20,25 @@ final class LibraryModel {
 
     var search = "" { didSet { reloadModels() } }
     var favoritesOnly = false { didSet { reloadModels() } }
+    var sort = LibrarySort(rawValue: UserDefaults.standard.string(forKey: PrefKey.librarySort) ?? "") ?? .added {
+        didSet {
+            UserDefaults.standard.set(sort.rawValue, forKey: PrefKey.librarySort)
+            reloadModels()
+        }
+    }
+
+    /// Models removed but not yet deleted, so the removal can be undone.
+    /// They and their queued prints are hidden at once and deleted when
+    /// the grace period ends, the app goes to the background, or the queue
+    /// is about to start a print.
+    private struct Removal {
+        let ids: [String]
+        var task: Task<Void, Never>
+    }
+    private var removals: [UUID: Removal] = [:]
+    private var hiddenIDs: Set<String> = []
+    /// How long a removal can be undone.
+    static let removalGrace: Duration = .seconds(10)
 
     private let printer: PrinterModel
     private var library: PrintLibrary?
@@ -57,15 +76,19 @@ final class LibraryModel {
     }
 
     /// Every saved model, ignoring the search and favourites filter.
-    var allModels: [SavedModel] { library?.models(favoritesOnly: false, search: "") ?? [] }
+    var allModels: [SavedModel] {
+        sort.sorted((library?.models(favoritesOnly: false, search: "") ?? []).filter { !hiddenIDs.contains($0.id) })
+    }
 
     private func reloadModels() {
-        models = library?.models(favoritesOnly: favoritesOnly, search: search) ?? []
+        let all = library?.models(favoritesOnly: favoritesOnly, search: search) ?? []
+        models = sort.sorted(hiddenIDs.isEmpty ? all : all.filter { !hiddenIDs.contains($0.id) })
     }
 
     private func reloadQueue() {
         guard let library else { return }
-        queue = library.queue()
+        let all = library.queue()
+        queue = hiddenIDs.isEmpty ? all : all.filter { !hiddenIDs.contains($0.modelId) }
         if let session = printer.currentSession {
             next = library.next(session: session)
         } else {
@@ -118,9 +141,97 @@ final class LibraryModel {
         printer.show(text: "Renamed to \(new)", isError: false, undo: history)
     }
 
-    func remove(_ model: SavedModel) {
-        run { try $0.removeModel(id: model.id) }
-        ImageCache.shared.remove(Self.thumbnailKey(model.id))
+    /// Remove models from the library, with their queued prints. They go
+    /// out of sight at once and can be undone for `removalGrace`.
+    func remove(_ models: [SavedModel]) {
+        let ids = models.map(\.id)
+        guard !ids.isEmpty else { return }
+        let queued = queue.filter { ids.contains($0.modelId) }.count
+        let token = UUID()
+        hide(ids, token: token)
+        let name = models.count == 1 ? "Remove \(models[0].name)" : "Remove \(models.count) models"
+        history.record(name, token: token,
+                       undo: { [weak self] in self?.unhide(token) },
+                       redo: { [weak self] in self?.hide(ids, token: token) })
+        var text = models.count == 1 ? "Removed \(models[0].name)" : "Removed \(models.count) models"
+        if queued > 0 { text += queued == 1 ? " and 1 queued print" : " and \(queued) queued prints" }
+        printer.show(text: text, isError: false, undo: history)
+    }
+
+    func remove(_ model: SavedModel) { remove([model]) }
+
+    private func hide(_ ids: [String], token: UUID) {
+        removals[token]?.task.cancel()
+        let task = Task { [weak self] in
+            try? await Task.sleep(for: Self.removalGrace)
+            guard !Task.isCancelled else { return }
+            self?.commitRemoval(token)
+        }
+        removals[token] = Removal(ids: ids, task: task)
+        hiddenIDs.formUnion(ids)
+        reload()
+    }
+
+    private func unhide(_ token: UUID) {
+        guard let removal = removals.removeValue(forKey: token) else { return }
+        removal.task.cancel()
+        hiddenIDs = Set(removals.values.flatMap(\.ids))
+        reload()
+    }
+
+    private func commitRemoval(_ token: UUID) {
+        guard let removal = removals.removeValue(forKey: token) else { return }
+        removal.task.cancel()
+        history.forget(token)
+        hiddenIDs = Set(removals.values.flatMap(\.ids))
+        run { lib in
+            for id in removal.ids { try lib.removeModel(id: id) }
+        }
+        for id in removal.ids { ImageCache.shared.remove(Self.thumbnailKey(id)) }
+    }
+
+    /// Delete every removal still waiting. Called before the queue starts a
+    /// print and when the app goes to the background.
+    func commitPendingRemovals() {
+        for token in Array(removals.keys) { commitRemoval(token) }
+    }
+
+    /// Favourite or unfavourite several models as one undo step.
+    func setFavorite(_ models: [SavedModel], _ favorite: Bool) {
+        let changed = models.filter { $0.favorite != favorite }.map(\.id)
+        guard !changed.isEmpty else { return }
+        let apply = { [weak self] (value: Bool) in
+            _ = self?.run { lib in for id in changed { try lib.setFavorite(id: id, favorite: value) } }
+        }
+        apply(favorite)
+        history.record(favorite ? "Add to favorites" : "Remove from favorites",
+                       undo: { apply(!favorite) }, redo: { apply(favorite) })
+    }
+
+    /// Add several models to the end of the queue, one copy each of plate 1
+    /// with the print defaults, as one undo step.
+    func enqueue(_ models: [SavedModel]) {
+        guard let library, !models.isEmpty else { return }
+        var added: [String] = []
+        let ids = models.map(\.id)
+        func add() {
+            added = []
+            for id in ids {
+                do {
+                    added.append(try library.enqueue(modelId: id, request: preferredPrintRequest(plate: 1), copies: 1).id)
+                } catch {
+                    printer.show(error)
+                }
+            }
+            reload()
+        }
+        add()
+        guard !added.isEmpty else { return }
+        history.record(models.count == 1 ? "Add to queue" : "Add \(models.count) to queue",
+                       undo: { [weak self] in _ = self?.run { lib in for id in added { try lib.removeItem(id: id) } } },
+                       redo: { add() })
+        printer.show(text: added.count == 1 ? "Added \(models[0].name) to the queue" : "Added \(added.count) models to the queue",
+                     isError: false, undo: history)
     }
 
     /// The saved model a printer job name most likely came from. Job names
@@ -162,12 +273,19 @@ final class LibraryModel {
     // MARK: Queue
 
     func enqueue(_ model: SavedModel, request: PrintRequest, copies: UInt32) {
-        let added = run { lib in
-            _ = try lib.enqueue(modelId: model.id, request: request, copies: copies)
+        var itemID: String?
+        func add() -> Bool {
+            run { lib in itemID = try lib.enqueue(modelId: model.id, request: request, copies: copies).id }
         }
-        guard added else { return }
+        guard add() else { return }
+        history.record("Add to queue",
+                       undo: { [weak self] in
+                           guard let id = itemID else { return }
+                           _ = self?.run { try $0.removeItem(id: id) }
+                       },
+                       redo: { _ = add() })
         printer.show(text: copies == 1 ? "Added \(model.name) to the queue"
-                                       : "Added \(copies) × \(model.name) to the queue", isError: false)
+                                       : "Added \(copies) × \(model.name) to the queue", isError: false, undo: history)
     }
 
     func remove(_ entry: QueueEntry) { run { try $0.removeItem(id: entry.id) } }
@@ -192,6 +310,7 @@ final class LibraryModel {
     /// and starts at once if the printer is idle and the plate was confirmed
     /// clear after the last print. Returns nil when it couldn't be queued.
     func printNow(_ model: SavedModel, request: PrintRequest) async -> PrintNowResult? {
+        commitPendingRemovals()
         guard let library else { return nil }
         guard let session = printer.currentSession else {
             printer.show(text: "Not connected to the printer. \(model.name) is saved in your library.", isError: true)
@@ -227,6 +346,7 @@ final class LibraryModel {
     }
 
     func startNext() async {
+        commitPendingRemovals()
         guard let library, let session = printer.currentSession else {
             printer.show(text: "Not connected to the printer", isError: true)
             return

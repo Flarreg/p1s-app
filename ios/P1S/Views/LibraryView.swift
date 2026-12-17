@@ -1,7 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Saved models: favorites, search, and adding prints to the queue.
+/// Saved models: favorites, search, sorting, and adding prints to the
+/// queue. Select mode works on many models at once, like a file browser:
+/// tap to pick, ⌘A for all, then favourite, queue or remove them. Every
+/// one of those can be undone.
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(ExploreModel.self) private var explore
@@ -11,7 +14,8 @@ struct LibraryView: View {
     @State private var selected: SavedModel?
     @State private var renaming: SavedModel?
     @State private var newName = ""
-    @State private var toRemove: SavedModel?
+    @State private var selecting = false
+    @State private var picked: Set<String> = []
     @Namespace private var zoom
 
     private let columns = [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 16)]
@@ -24,11 +28,15 @@ struct LibraryView: View {
             }
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(library.models, id: \.id) { model in
-                    ModelTile(model: model, image: library.thumbnail(for: model)) {
+                    ModelTile(model: model, image: library.thumbnail(for: model),
+                              picked: selecting ? picked.contains(model.id) : nil) {
                         library.toggleFavorite(model)
                     }
-                    .onTapGesture { selected = model }
+                    .onTapGesture {
+                        if selecting { togglePick(model) } else { selected = model }
+                    }
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityAddTraits(selecting && picked.contains(model.id) ? .isSelected : [])
                     .zoomSource(model.id, in: zoom)
                     .transition(.opacity)
                     .contextMenu {
@@ -40,8 +48,14 @@ struct LibraryView: View {
                             newName = model.name
                             renaming = model
                         }
+                        Button("Select", systemImage: "checkmark.circle") {
+                            withAnimation(.dsSpring) {
+                                selecting = true
+                                picked.insert(model.id)
+                            }
+                        }
                         Button("Remove from library", systemImage: "trash", role: .destructive) {
-                            toRemove = model
+                            library.remove(model)
                         }
                     }
                 }
@@ -70,13 +84,41 @@ struct LibraryView: View {
         .searchable(text: $library.search, prompt: "Search models")
         .toolbar {
             ToolbarItemGroup {
-                Toggle(isOn: $library.favoritesOnly.animation(.dsSpring)) {
-                    Label("Favorites only", systemImage: library.favoritesOnly ? "star.fill" : "star")
-                        .contentTransition(.symbolEffect(.replace))
+                if selecting {
+                    Button(allPicked ? "Deselect all" : "Select all") {
+                        picked = allPicked ? [] : Set(library.models.map(\.id))
+                    }
+                    .keyboardShortcut("a", modifiers: .command)
+                    Button("Done") { endSelecting() }
+                        .fontWeight(.semibold)
+                        .keyboardShortcut(.cancelAction)
+                } else {
+                    Menu {
+                        Picker("Sort by", selection: $library.sort) {
+                            ForEach(LibrarySort.allCases) { Text($0.title).tag($0) }
+                        }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
+                    }
+                    Toggle(isOn: $library.favoritesOnly.animation(.dsSpring)) {
+                        Label("Favorites only", systemImage: library.favoritesOnly ? "star.fill" : "star")
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .toggleStyle(.button)
+                    Button("Select") { withAnimation(.dsSpring) { selecting = true } }
+                        .disabled(library.models.isEmpty)
+                    Button { showImporter = true } label: { Label("Add a file", systemImage: "plus") }
+                        .keyboardShortcut("o", modifiers: .command)
                 }
-                .toggleStyle(.button)
-                Button { showImporter = true } label: { Label("Add a file", systemImage: "plus") }
             }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting { selectionBar.transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        .animation(.dsSpring, value: selecting)
+        .onChange(of: library.models.map(\.id)) { _, ids in
+            // Picks of models that went away (removed, filtered out) drop.
+            picked.formIntersection(ids)
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: ModelFiles.importTypes,
                       allowsMultipleSelection: true) { result in
@@ -142,15 +184,63 @@ struct LibraryView: View {
             router.importModel = false
             showImporter = true
         }
-        .confirmationDialog("Remove \(toRemove?.name ?? "") from your library?",
-                            isPresented: Binding(get: { toRemove != nil }, set: { if !$0 { toRemove = nil } }),
-                            titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                if let model = toRemove { library.remove(model) }
-            }
-        } message: {
-            Text("Queued prints of it are removed too. Files on the printer's SD card stay.")
+    }
+}
+
+extension LibraryView {
+    private var allPicked: Bool { !library.models.isEmpty && picked.count == library.models.count }
+
+    private var pickedModels: [SavedModel] { library.models.filter { picked.contains($0.id) } }
+
+    private func togglePick(_ model: SavedModel) {
+        if picked.contains(model.id) { picked.remove(model.id) } else { picked.insert(model.id) }
+    }
+
+    private func endSelecting() {
+        withAnimation(.dsSpring) {
+            selecting = false
+            picked = []
         }
+    }
+
+    /// What to do with the picked models. ⌘⌫ removes them.
+    private var selectionBar: some View {
+        let models = pickedModels
+        let allFavorite = !models.isEmpty && models.allSatisfy(\.favorite)
+        return HStack(spacing: 12) {
+            Text(models.isEmpty ? "Select models" : models.count == 1 ? "1 selected" : "\(models.count) selected")
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .contentTransition(.numericText())
+            Spacer(minLength: 8)
+            Button {
+                library.setFavorite(models, !allFavorite)
+            } label: {
+                Label(allFavorite ? "Unfavorite" : "Favorite", systemImage: allFavorite ? "star.slash" : "star")
+            }
+            Button {
+                library.enqueue(models)
+                endSelecting()
+            } label: {
+                Label("Add to queue", systemImage: "text.badge.plus")
+            }
+            Button(role: .destructive) {
+                library.remove(models)
+                endSelecting()
+            } label: {
+                Label("Remove", systemImage: "trash")
+            }
+            // ⌘⌫ as in Finder; a plain Backspace could fire while typing in search.
+            .keyboardShortcut(.delete, modifiers: .command)
+        }
+        .disabled(models.isEmpty)
+        .labelStyle(.titleAndIcon)
+        .buttonStyle(.bordered)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 640)
+        .glassSurface(in: DS.card)
+        .padding()
+        .animation(.dsSpring, value: models.count)
     }
 }
 
@@ -159,6 +249,8 @@ extension SavedModel: Identifiable {}
 private struct ModelTile: View {
     let model: SavedModel
     let image: UIImage?
+    /// In select mode, whether this tile is picked; nil otherwise.
+    var picked: Bool? = nil
     let toggleFavorite: () -> Void
 
     var body: some View {
@@ -202,6 +294,23 @@ private struct ModelTile: View {
         }
         .padding(12)
         .glassSurface(in: DS.card)
+        .overlay {
+            if picked == true {
+                DS.card.strokeBorder(Color.accentColor, lineWidth: 3)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let picked {
+                Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(picked ? Color.white : Color.secondary, picked ? Color.accentColor : Color.clear)
+                    .padding(18)
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(.dsPop, value: picked)
         .contentShape(DS.card)
     }
 }

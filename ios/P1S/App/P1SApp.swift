@@ -38,7 +38,7 @@ struct P1SApp: App {
                 }
         }
         .commands {
-            // Edit › Undo and Redo, for favourites, renames and queue order.
+            // Edit › Undo and Redo: favourites, renames, removals and the queue.
             CommandGroup(replacing: .undoRedo) {
                 Button(history.undoName.map { "Undo \($0)" } ?? "Undo") { history.undo() }
                     .keyboardShortcut("z", modifiers: .command)
@@ -96,6 +96,9 @@ struct P1SApp: App {
                 model.wake()
             case .background:
                 model.stopCamera()
+                // A removal waiting to be undone is deleted now: the app
+                // may not come back.
+                library.commitPendingRemovals()
                 PrintNotifier.scheduleIfPrinting(model.status)
             default:
                 break

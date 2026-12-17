@@ -56,6 +56,8 @@ enum PrefKey {
     static let sidebarOrder = "pref.sidebar.order"
     static let sidebarHidden = "pref.sidebar.hidden"
 
+    static let librarySort = "pref.library.sort"
+
     /// Every key above, for "Reset all settings".
     static let all = [
         theme, accent, background, surface, motion, haptics, density,
@@ -64,7 +66,7 @@ enum PrefKey {
         printLayerInspect, confirmExplorePrint, previewBeforePrint, viewerHintSeen,
         viewerStartMode, pathColoring, pathSingleLayer, pathSpeed, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
         bannerDuration, successBanners, notifyWhenDue,
-        startScreen, sidebarOrder, sidebarHidden,
+        startScreen, sidebarOrder, sidebarHidden, librarySort,
     ]
 }
 
@@ -75,6 +77,33 @@ enum ViewerStartMode: String, CaseIterable, Identifiable {
     case model, layers
     var id: String { rawValue }
     var title: String { self == .model ? "The model" : "The print path" }
+}
+
+/// The order of the library grid.
+enum LibrarySort: String, CaseIterable, Identifiable {
+    case added, name, lastPrinted, mostPrinted, printTime, size
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .added: "Recently added"
+        case .name: "Name"
+        case .lastPrinted: "Recently printed"
+        case .mostPrinted: "Most printed"
+        case .printTime: "Print time"
+        case .size: "File size"
+        }
+    }
+
+    func sorted(_ models: [SavedModel]) -> [SavedModel] {
+        switch self {
+        case .added: models.sorted { $0.addedUnix > $1.addedUnix }
+        case .name: models.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .lastPrinted: models.sorted { ($0.lastPrintedUnix ?? 0, $0.addedUnix) > ($1.lastPrintedUnix ?? 0, $1.addedUnix) }
+        case .mostPrinted: models.sorted { ($0.printCount, $0.addedUnix) > ($1.printCount, $1.addedUnix) }
+        case .printTime: models.sorted { ($0.plates.first?.printMinutes ?? 0) < ($1.plates.first?.printMinutes ?? 0) }
+        case .size: models.sorted { $0.fileSize > $1.fileSize }
+        }
+    }
 }
 
 /// How fast the layer view plays through the layers.

@@ -930,13 +930,19 @@ struct ShortcutsSettings: View {
             Key(keys: "⌘K", action: "Search everything"),
             Key(keys: "⌘1 – ⌘9", action: "Go to a sidebar screen"),
             Key(keys: "⌘,", action: "Settings"),
-            Key(keys: "⌘Z", action: "Undo a favourite, rename or queue move"),
+            Key(keys: "⌘Z", action: "Undo a favourite, rename, removal or queue change"),
             Key(keys: "⇧⌘Z", action: "Redo"),
         ]),
         ("Printer", [
             Key(keys: "⌘R", action: "Refresh status"),
             Key(keys: "⌘L", action: "Chamber light on or off"),
             Key(keys: "⇧⌘P", action: "Pause or resume the print"),
+        ]),
+        ("Library", [
+            Key(keys: "⌘O", action: "Add a file"),
+            Key(keys: "⌘A", action: "Select all, in select mode"),
+            Key(keys: "⌘⌫", action: "Remove the selected models"),
+            Key(keys: "Esc", action: "Leave select mode"),
         ]),
         ("Search everything", [
             Key(keys: "↑ ↓", action: "Move through the results"),
