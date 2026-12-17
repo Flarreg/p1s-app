@@ -101,34 +101,24 @@ extension JobState {
 /// A glass card used across the app.
 struct Card<Content: View>: View {
     var title: String?
-    var systemImage: String?
-    var tint: Color?
     var content: Content
     @AppStorage(PrefKey.density) private var density = Density.comfortable
 
-    init(title: String? = nil, systemImage: String? = nil, tint: Color? = nil,
-         @ViewBuilder content: () -> Content) {
+    init(title: String? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.systemImage = systemImage
-        self.tint = tint
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: density == .compact ? 10 : 14) {
+        VStack(alignment: .leading, spacing: density == .compact ? 8 : 12) {
             if let title {
-                Label(title, systemImage: systemImage ?? "circle")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                    .labelStyle(.titleAndIcon)
+                Text(title).font(.headline)
             }
             content
         }
         .padding(density.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassSurface(in: DS.card, tint: tint.map { $0.opacity(0.25) })
-        .scrollReveal()
+        .glassSurface(in: DS.card)
     }
 }
 

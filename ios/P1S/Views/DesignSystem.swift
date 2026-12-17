@@ -8,8 +8,11 @@ import SwiftUI
 // same code builds with Xcode 16 and runs on iOS 17.
 
 enum DS {
-    static let cardRadius: CGFloat = 22
-    static let tileRadius: CGFloat = 18
+    // Three radii, nested: a tile sits in a card's padding, an image or
+    // swatch sits inside a tile. Nothing else uses a corner radius.
+    static let cardRadius: CGFloat = 20
+    static let tileRadius: CGFloat = 14
+    static let innerRadius: CGFloat = 10
     static let spacing: CGFloat = 16
 
     /// True when this build has the iOS 26 SDK and is running on iOS 26.
@@ -22,13 +25,14 @@ enum DS {
 
     static var card: RoundedRectangle { RoundedRectangle(cornerRadius: cardRadius, style: .continuous) }
     static var tile: RoundedRectangle { RoundedRectangle(cornerRadius: tileRadius, style: .continuous) }
+    static var inner: RoundedRectangle { RoundedRectangle(cornerRadius: innerRadius, style: .continuous) }
 }
 
 extension Animation {
     /// Default motion for layout and state changes.
     static let dsSpring = Animation.spring(response: 0.45, dampingFraction: 0.84)
-    /// Quick, slightly bouncy feedback for taps and badges.
-    static let dsPop = Animation.spring(response: 0.3, dampingFraction: 0.62)
+    /// Quick, critically damped feedback for presses. No overshoot.
+    static let dsPop = Animation.spring(response: 0.25, dampingFraction: 0.9)
 }
 
 #if compiler(>=6.2)
@@ -94,21 +98,19 @@ extension View {
         .overlay { shape.stroke(Color.primary.opacity(0.08), lineWidth: 1).allowsHitTesting(false) }
     }
 
-    /// The pre-iOS 26 surface: regular material, a faint tint, a hairline highlight and a soft shadow.
+    /// The pre-iOS 26 surface: regular material, a faint tint and a hairline
+    /// separator. No shadow: depth comes from the material, as in system apps.
     func materialSurface<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
         background {
             ZStack {
                 shape.fill(.regularMaterial)
-                if let tint { shape.fill(tint.opacity(0.12)) }
+                if let tint { shape.fill(tint.opacity(0.10)) }
             }
         }
         .overlay {
-            shape.stroke(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.04)],
-                                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                         lineWidth: 1)
+            shape.stroke(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.08), radius: 14, y: 6)
     }
 
     /// The main action on a screen: prominent glass, or bordered prominent before iOS 26.
@@ -139,17 +141,12 @@ extension View {
         #endif
     }
 
-    /// The tinted backdrop behind a screen (Settings › Appearance ›
-    /// Background). Glass needs something behind it to bend; a flat
-    /// background makes it look grey. `nil` uses the chosen accent colour.
+    /// The backdrop behind a screen (Settings › Appearance › Background):
+    /// the system grouped background, or the same with a faint wash of one
+    /// colour at the top. `nil` uses the chosen accent colour.
     func screenBackground(tint: Color? = nil) -> some View {
         scrollContentBackground(.hidden)
             .background { AmbientBackground(tint: tint) }
-    }
-
-    /// Cards ease in and settle as they scroll into view, unless motion is reduced.
-    func scrollReveal() -> some View {
-        modifier(ScrollReveal())
     }
 
     /// Haptic feedback that honours Settings › Appearance › Haptics.
@@ -163,19 +160,10 @@ extension View {
         modifier(HapticModifier(trigger: trigger, feedback: feedback))
     }
 
-    /// A light sweep across placeholders while content loads.
-    func shimmer(_ active: Bool = true) -> some View {
-        modifier(Shimmer(active: active))
-    }
-
-    /// Rotates an SF Symbol while `active` (iOS 18+); still when motion is reduced.
+    /// Rotates an SF Symbol while `active` (iOS 18+), for things that really
+    /// turn, like a running fan; still when motion is reduced.
     func spinningSymbol(_ active: Bool) -> some View {
-        modifier(SymbolLoop(kind: .spin, active: active))
-    }
-
-    /// A slow "breathing" symbol while `active`: breathe on iOS 18, pulse on 17.
-    func breathingSymbol(_ active: Bool) -> some View {
-        modifier(SymbolLoop(kind: .breathe, active: active))
+        modifier(SpinningSymbol(active: active))
     }
 
     /// Zoom from a tapped tile into the sheet it opens (iOS 18+).
@@ -213,45 +201,16 @@ struct DensityPreference: DynamicProperty {
     var value: Density { stored }
 }
 
-private struct ScrollReveal: ViewModifier {
-    var motion = MotionPreference()
-
-    func body(content: Content) -> some View {
-        if motion.reduced {
-            content
-        } else {
-            content.scrollTransition(.interactive, axis: .vertical) { view, phase in
-                view
-                    .scaleEffect(phase.isIdentity ? 1 : 0.94)
-                    .opacity(phase.isIdentity ? 1 : 0.5)
-                    .blur(radius: phase.isIdentity ? 0 : 2)
-            }
-        }
-    }
-}
-
-private struct SymbolLoop: ViewModifier {
-    enum Kind { case spin, breathe }
-    let kind: Kind
+private struct SpinningSymbol: ViewModifier {
     let active: Bool
     var motion = MotionPreference()
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let on = active && !motion.reduced
-        switch kind {
-        case .spin:
-            if #available(iOS 18.0, *) {
-                content.symbolEffect(.rotate, isActive: on)
-            } else {
-                content
-            }
-        case .breathe:
-            if #available(iOS 18.0, *) {
-                content.symbolEffect(.breathe, isActive: on)
-            } else {
-                content.symbolEffect(.pulse, isActive: on)
-            }
+        if #available(iOS 18.0, *) {
+            content.symbolEffect(.rotate, isActive: active && !motion.reduced)
+        } else {
+            content
         }
     }
 }
@@ -291,10 +250,13 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// Scales down a little while pressed. For tiles and cards that act as buttons.
+/// Scales down a little while pressed, and highlights under the iPad
+/// pointer. For tiles and cards that act as buttons.
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .contentShape(.hoverEffect, DS.tile)
+            .hoverEffect(.highlight)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .brightness(configuration.isPressed ? -0.02 : 0)
             .animation(.dsPop, value: configuration.isPressed)
@@ -305,14 +267,14 @@ extension ButtonStyle where Self == PressableStyle {
     static var pressable: PressableStyle { PressableStyle() }
 }
 
-/// A slowly drifting mesh of the accent colour behind each screen, still or
-/// plain if Settings › Appearance › Background says so.
+/// The screen backdrop: the system grouped background, optionally with a
+/// still wash of one colour fading out from the top (Settings › Appearance ›
+/// Background). One hue only, no motion.
 struct AmbientBackground: View {
     /// `nil`: the accent colour from Settings.
     var tint: Color?
-    var motion = MotionPreference()
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(PrefKey.background) private var style = BackgroundStyle.animated
+    @AppStorage(PrefKey.background) private var style = BackgroundStyle.plain
     @AppStorage(PrefKey.accent) private var accentChoice = AccentChoice.blue
 
     init(tint: Color? = nil) {
@@ -320,82 +282,26 @@ struct AmbientBackground: View {
     }
 
     private var color: Color { tint ?? accentChoice.color }
-    private var still: Bool { motion.reduced || style == .still }
 
     var body: some View {
         ZStack {
             Color(uiColor: .systemGroupedBackground)
-            if style == .plain {
-                EmptyView()
-            } else if #available(iOS 18.0, *) {
-                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: still)) { context in
-                    let t = Float(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
-                    MeshGradient(width: 3, height: 3, points: Self.points(at: still ? 0 : t), colors: colors)
-                }
-            } else {
-                RadialGradient(colors: [color.opacity(strength), .clear], center: .topLeading,
-                               startRadius: 0, endRadius: 650)
-                RadialGradient(colors: [Color.indigo.opacity(strength * 0.6), .clear], center: .bottomTrailing,
-                               startRadius: 0, endRadius: 750)
+            if style == .tinted {
+                LinearGradient(colors: [color.opacity(scheme == .dark ? 0.16 : 0.10), .clear],
+                               startPoint: .top, endPoint: .center)
             }
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.8), value: color)
-    }
-
-    private var strength: Double { scheme == .dark ? 0.32 : 0.2 }
-
-    private var colors: [Color] {
-        let a = strength
-        return [color.opacity(a), .clear, Color.cyan.opacity(a * 0.5),
-                .clear, color.opacity(a * 0.45), .clear,
-                Color.indigo.opacity(a * 0.6), .clear, color.opacity(a * 0.75)]
-    }
-
-    private static func points(at t: Float) -> [SIMD2<Float>] {
-        func wave(_ k: Float) -> Float { 0.5 + 0.12 * sin(t * 0.22 + k) }
-        return [
-            [0, 0], [wave(0), 0], [1, 0],
-            [0, wave(1.7)], [wave(2.9), wave(4.1)], [1, wave(5.3)],
-            [0, 1], [wave(6.5), 1], [1, 1],
-        ]
+        .animation(.easeInOut(duration: 0.4), value: color)
     }
 }
 
-private struct Shimmer: ViewModifier {
-    var active: Bool
-    @State private var phase: CGFloat = -1
-    var motion = MotionPreference()
-    private var reduceMotion: Bool { motion.reduced }
-
-    init(active: Bool) {
-        self.active = active
-    }
-
-    func body(content: Content) -> some View {
-        content.overlay {
-            if active && !reduceMotion {
-                GeometryReader { geo in
-                    LinearGradient(colors: [.clear, .white.opacity(0.35), .clear],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(width: geo.size.width * 0.5)
-                        .offset(x: phase * geo.size.width * 1.5)
-                }
-                .mask { content }
-                .allowsHitTesting(false)
-                .onAppear {
-                    phase = -1
-                    withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
-                }
-            }
-        }
-    }
-}
-
-/// A small dot that sends out a ring while `active` (connection, live camera, printing).
+/// A small state dot. It sends out a ring only while `active`.
 struct PulsingDot: View {
     let color: Color
-    var active = true
+    /// Send out a ring. Only for something live right now (the camera feed);
+    /// state dots elsewhere stay still and sit next to a text label.
+    var active = false
     var size: CGFloat = 8
     var motion = MotionPreference()
     private var reduceMotion: Bool { motion.reduced }
@@ -431,7 +337,7 @@ struct StatusBadge: View {
             Text(text).font(.caption.weight(.semibold))
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
         .foregroundStyle(tint)
         .background(tint.opacity(0.16), in: Capsule())
         .contentTransition(.interpolate)
@@ -475,14 +381,13 @@ struct InlineError: View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-                .symbolEffect(.bounce, value: message)
             Text(message).font(.callout)
             Spacer(minLength: 0)
             if let retry {
                 Button("Try again", action: retry).secondaryActionStyle().controlSize(.small)
             }
         }
-        .padding(14)
+        .padding(12)
         .glassSurface(in: DS.tile, tint: .orange.opacity(0.3))
         .transition(.move(edge: .top).combined(with: .opacity))
     }
@@ -494,14 +399,13 @@ struct SkeletonCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.07))
+            DS.inner.fill(Color.primary.opacity(0.07))
                 .frame(height: imageHeight)
             Capsule().fill(Color.primary.opacity(0.08)).frame(height: 12)
             Capsule().fill(Color.primary.opacity(0.06)).frame(width: 110, height: 10)
             Capsule().fill(Color.primary.opacity(0.07)).frame(height: 34)
         }
         .padding(12)
-        .shimmer()
         .glassSurface(in: DS.card)
         .accessibilityHidden(true)
     }
@@ -524,7 +428,6 @@ struct StageTrack: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .symbolEffect(.pulse, isActive: true)
                     .contentTransition(.symbolEffect(.replace))
                 Text(stage.label)
                     .contentTransition(.interpolate)
@@ -535,8 +438,7 @@ struct StageTrack: View {
                 ForEach(0..<4, id: \.self) { i in
                     Capsule()
                         .fill(i <= index ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.12)))
-                        .frame(height: 5)
-                        .shimmer(i == index)
+                        .frame(height: 4)
                 }
             }
         }

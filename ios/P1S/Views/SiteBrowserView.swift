@@ -29,16 +29,23 @@ struct SiteBrowserView: View {
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .bottom) {
                     if let note = state.note {
-                        Label(note, systemImage: state.downloading ? "arrow.down.circle" : "checkmark.circle")
-                            .font(.subheadline.weight(.medium))
-                            .symbolEffect(.pulse, isActive: state.downloading)
+                        Label {
+                            Text(note)
+                        } icon: {
+                            if state.downloading {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "checkmark.circle")
+                            }
+                        }
+                        .font(.subheadline.weight(.medium))
                             .padding(.horizontal, 16).padding(.vertical, 10)
                             .glassSurface(in: Capsule())
                             .padding()
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(.dsPop, value: state.note)
+                .animation(.dsSpring, value: state.note)
                 .navigationTitle(source.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

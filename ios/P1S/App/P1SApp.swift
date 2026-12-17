@@ -30,6 +30,15 @@ struct P1SApp: App {
                     router.section = .print
                 }
         }
+        .commands {
+            // ⌘1 to ⌘9 jump to the sidebar items in the order shown there.
+            CommandMenu("Go") {
+                ForEach(Array(Router.Section.visible().prefix(9).enumerated()), id: \.element) { index, section in
+                    Button(section.title) { router.section = section }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:

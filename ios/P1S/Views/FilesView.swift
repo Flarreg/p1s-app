@@ -24,7 +24,7 @@ struct FilesView: View {
                         .font(.title3)
                         .foregroundStyle(file.isDir ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .frame(width: 36, height: 36)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(Color.primary.opacity(0.05), in: DS.inner)
                     VStack(alignment: .leading) {
                         Text(file.name).lineLimit(1)
                         Text(file.isDir ? file.modified : "\(Format.bytes(file.size)) · \(file.modified)")
@@ -32,7 +32,7 @@ struct FilesView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if working == file.name { ProgressView().transition(.scale.combined(with: .opacity)) }
+                    if working == file.name { ProgressView().transition(.opacity) }
                 }
                 .swipeActions {
                     if !file.isDir {
@@ -58,10 +58,7 @@ struct FilesView: View {
         .screenBackground()
         .overlay {
             if loading && files.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "sdcard").font(.largeTitle).foregroundStyle(.tint).breathingSymbol(true)
-                    Text("Reading the SD card…").foregroundStyle(.secondary)
-                }
+                ProgressView("Reading the SD card…")
             } else if !loading && files.isEmpty && error == nil {
                 ContentUnavailableView("SD card is empty", systemImage: "sdcard")
             }

@@ -78,26 +78,22 @@ struct PrintView: View {
     // MARK: Picking
 
     private var picker: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            FloatingCube()
-            Text("Print a sliced 3MF").font(.title.bold())
-            Text("In Bambu Studio or OrcaSlicer use File › Export › Export plate sliced file, then open it here. You can also share a .3mf to this app from Files.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: 480)
-            Button { showImporter = true } label: {
-                Label("Choose a file", systemImage: "folder").padding(.horizontal, 8)
+        VStack(spacing: 16) {
+            ContentUnavailableView {
+                Label("Print a sliced 3MF", systemImage: "cube.transparent")
+            } description: {
+                Text("In Bambu Studio or OrcaSlicer use File › Export › Export plate sliced file, then open it here. You can also share a .3mf to this app from Files.")
+            } actions: {
+                Button("Choose a file") { showImporter = true }
+                    .primaryActionStyle()
+                    .controlSize(.large)
             }
-            .primaryActionStyle()
-            .controlSize(.large)
             if let error {
                 InlineError(message: error).frame(maxWidth: 480)
             }
-            Spacer()
         }
         .padding()
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func takeIncomingFile() {
@@ -236,7 +232,7 @@ struct PrintView: View {
             Section {
                 if let uploadProgress {
                     HStack(spacing: 16) {
-                        ProgressRing(fraction: uploadProgress, tint: .accentColor, active: true, lineWidth: 6)
+                        ProgressRing(fraction: uploadProgress, tint: .accentColor, lineWidth: 6)
                             .frame(width: 44, height: 44)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(uploadProgress < 1 ? "Uploading to the printer" : "Starting the print")
@@ -281,7 +277,7 @@ struct PrintView: View {
             }
         }
         .frame(width: 120, height: 120)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.primary.opacity(0.05), in: DS.inner)
     }
 
     private var availableTrays: [Tray] {
@@ -379,36 +375,3 @@ struct PrintView: View {
     }
 }
 
-/// The empty-state cube: floats gently and turns a little (static with Reduce Motion).
-private struct FloatingCube: View {
-    var motion = MotionPreference()
-    private var reduceMotion: Bool { motion.reduced }
-
-    var body: some View {
-        Image(systemName: "cube.transparent")
-            .font(.system(size: 64, weight: .light))
-            .foregroundStyle(.tint)
-            .padding(34)
-            .glassSurface(in: Circle())
-            .keyframeAnimator(initialValue: Motion(), repeating: !reduceMotion) { view, v in
-                view
-                    .offset(y: v.y)
-                    .rotation3DEffect(.degrees(v.turn), axis: (x: 0, y: 1, z: 0))
-            } keyframes: { _ in
-                KeyframeTrack(\.y) {
-                    CubicKeyframe(-8, duration: 1.6)
-                    CubicKeyframe(0, duration: 1.6)
-                }
-                KeyframeTrack(\.turn) {
-                    CubicKeyframe(14, duration: 1.6)
-                    CubicKeyframe(-14, duration: 1.6)
-                }
-            }
-            .accessibilityHidden(true)
-    }
-
-    struct Motion {
-        var y: CGFloat = 0
-        var turn: Double = 0
-    }
-}

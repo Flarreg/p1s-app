@@ -15,8 +15,8 @@ struct ExploreView: View {
         var id: String { source.id }
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 230), spacing: 18)]
-    private let siteColumns = [GridItem(.adaptive(minimum: 200), spacing: 14)]
+    private let columns = [GridItem(.adaptive(minimum: 230), spacing: 16)]
+    private let siteColumns = [GridItem(.adaptive(minimum: 200), spacing: 12)]
 
     var body: some View {
         @Bindable var explore = explore
@@ -89,7 +89,6 @@ struct ExploreView: View {
                     Label("Sending to the printer", systemImage: "arrow.up.circle")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tint)
-                        .symbolEffect(.pulse)
                     ProgressView(value: progress)
                     Text("\(Int(progress * 100))%")
                         .font(.caption.monospacedDigit())
@@ -115,7 +114,6 @@ struct ExploreView: View {
                     Image(systemName: "key.horizontal.fill")
                         .font(.title)
                         .foregroundStyle(.tint)
-                        .symbolEffect(.bounce, value: explore.needsKey)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Connect Thingiverse").font(.headline)
                         Text("Add your own Thingiverse app token to search and print from Thingiverse here.")
@@ -130,7 +128,7 @@ struct ExploreView: View {
                 InlineError(message: error) { Task { await explore.search() } }
             }
             if explore.searching && explore.results.isEmpty {
-                LazyVGrid(columns: columns, spacing: 18) {
+                LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(0..<6, id: \.self) { _ in SkeletonCard() }
                 }
                 .transition(.opacity)
@@ -138,13 +136,12 @@ struct ExploreView: View {
                 ContentUnavailableView.search(text: explore.query)
                     .frame(minHeight: 220)
             } else {
-                LazyVGrid(columns: columns, spacing: 18) {
+                LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(explore.results, id: \.id) { model in
                         ModelCard(model: model, stage: explore.stages[model.id],
                                   sent: explore.justSent.contains(model.id)) {
                             if askFirst { confirming = model } else { Task { await explore.print(model) } }
                         }
-                        .scrollReveal()
                         .onAppear {
                             if model.id == explore.results.last?.id { Task { await explore.loadMore() } }
                         }
@@ -158,8 +155,8 @@ struct ExploreView: View {
     @ViewBuilder private var otherSites: some View {
         SectionHeading("More sites",
                        subtitle: "These sites don't let apps download for you. Open one, tap its Download button, and the file goes straight to the printer.")
-        GlassGroup(spacing: 14) {
-            LazyVGrid(columns: siteColumns, spacing: 14) {
+        GlassGroup(spacing: 12) {
+            LazyVGrid(columns: siteColumns, spacing: 12) {
                 ForEach(explore.browserSources, id: \.id) { source in
                     Button {
                         if let url = explore.browseURL(for: source) {
@@ -169,7 +166,6 @@ struct ExploreView: View {
                         SiteTile(source: source)
                     }
                     .buttonStyle(.pressable)
-                    .scrollReveal()
                 }
             }
         }
@@ -193,39 +189,31 @@ private struct SiteTile: View {
     var body: some View {
         HStack(spacing: 12) {
             Monogram(name: source.name)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(source.name).font(.headline).foregroundStyle(.primary)
                 Text(source.usualFiles).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             Image(systemName: "arrow.up.forward").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
         }
-        .padding(14)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassSurface(in: DS.tile, interactive: true)
         .contentShape(DS.tile)
     }
 }
 
-/// A site's first letter on a colour picked from its name, so each site keeps its colour.
+/// A site's first letter on a neutral tile. Neutral on purpose: twelve
+/// different colours side by side would compete with the accent colour.
 private struct Monogram: View {
     let name: String
 
-    private var hue: Double {
-        let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-        return Double(sum % 360) / 360
-    }
-
     var body: some View {
         Text(String(name.prefix(1)))
-            .font(.system(.headline, design: .rounded).weight(.bold))
-            .foregroundStyle(.white)
+            .font(.headline)
+            .foregroundStyle(.secondary)
             .frame(width: 38, height: 38)
-            .background(
-                LinearGradient(colors: [Color(hue: hue, saturation: 0.65, brightness: 0.9),
-                                        Color(hue: hue, saturation: 0.8, brightness: 0.65)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(Color.primary.opacity(0.07), in: DS.inner)
             .accessibilityHidden(true)
     }
 }
@@ -241,16 +229,16 @@ private struct ModelCard: View {
             AsyncImage(url: model.thumbnailUrl.flatMap(URL.init(string:)), transaction: Transaction(animation: .dsSpring)) { phase in
                 switch phase {
                 case .success(let image):
-                    image.resizable().scaledToFill().transition(.opacity.combined(with: .scale(scale: 1.04)))
+                    image.resizable().scaledToFill().transition(.opacity)
                 case .failure:
                     placeholder(icon: "photo")
                 default:
-                    placeholder(icon: nil).shimmer()
+                    placeholder(icon: nil)
                 }
             }
             .frame(height: 170)
             .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(DS.inner)
             .overlay(alignment: .topTrailing) {
                 if let likes = model.likes {
                     Label("\(likes)", systemImage: "heart.fill")
@@ -261,7 +249,7 @@ private struct ModelCard: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(model.name).font(.headline).lineLimit(2, reservesSpace: true)
                 Text(model.creator ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -271,20 +259,19 @@ private struct ModelCard: View {
                     if let stage {
                         StageTrack(stage: stage)
                             .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                            .transition(.blurReplace)
+                            .transition(.opacity)
                     } else if sent {
                         Label("Sent", systemImage: "checkmark.circle.fill")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.green)
-                            .symbolEffect(.bounce, value: sent)
                             .frame(maxWidth: .infinity, minHeight: 34)
-                            .transition(.blurReplace)
+                            .transition(.opacity)
                     } else {
                         Button(action: print) {
                             Label("Print", systemImage: "printer.fill").frame(maxWidth: .infinity)
                         }
                         .primaryActionStyle()
-                        .transition(.blurReplace)
+                        .transition(.opacity)
                     }
                 }
                 .animation(.dsSpring, value: stage)

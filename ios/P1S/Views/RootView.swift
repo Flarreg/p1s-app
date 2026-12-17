@@ -33,7 +33,6 @@ struct RootView: View {
                                 Text(section.title)
                             } icon: {
                                 Image(systemName: section.icon)
-                                    .symbolEffect(.bounce, value: router.section == section)
                             }
                         }
                     }
@@ -44,9 +43,7 @@ struct RootView: View {
                     NavigationStack {
                         detail(for: router.section ?? .dashboard)
                             .id(router.section)
-                            .transition(.blurReplace)
                     }
-                    .animation(.dsSpring, value: router.section)
                 }
             } else {
                 NavigationStack {
@@ -91,7 +88,7 @@ struct ConnectionFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                PulsingDot(color: color, active: isLive, size: 9)
+                PulsingDot(color: color, size: 9)
                 Text(Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
                     .contentTransition(.interpolate)
@@ -125,7 +122,7 @@ struct ConnectionFooter: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(12)
         .glassSurface(in: DS.tile, tint: isLive ? nil : color.opacity(0.25))
         .animation(.dsSpring, value: Format.connection(model.connection))
     }
@@ -159,16 +156,14 @@ struct BannerView: View {
                 } icon: {
                     Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .foregroundStyle(banner.isError ? Color.red : Color.green)
-                        .symbolEffect(.bounce, value: banner.id)
                 }
                 .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 18).padding(.vertical, 12)
+                .padding(.horizontal, 16).padding(.vertical, 12)
                 .glassSurface(in: Capsule(), tint: banner.isError ? Color.red.opacity(0.3) : nil, interactive: true)
                 .padding(.top, 8)
                 .padding(.horizontal)
                 .id(banner.id)
-                .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .scale(scale: 0.8)).combined(with: .opacity),
-                                        removal: .opacity.combined(with: .scale(scale: 0.95))))
+                .transition(.move(edge: .top).combined(with: .opacity))
                 .onTapGesture { model.banner = nil }
                 .accessibilityAddTraits(.isStaticText)
                 .dsHaptic(banner.isError ? .error : .success, trigger: banner.id)

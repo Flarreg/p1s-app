@@ -108,7 +108,6 @@ struct QueueView: View {
             case .printing:
                 Label("Printing \(model.status?.jobName ?? "the current item"). The next one waits until you clear the plate.",
                       systemImage: "printer.fill")
-                    .symbolEffect(.pulse)
             case .printerBusy:
                 Label("The printer is busy with another job.", systemImage: "hourglass")
             case .printerUnknown:
@@ -116,7 +115,6 @@ struct QueueView: View {
             case .clearPlate:
                 VStack(alignment: .leading, spacing: 10) {
                     Label("The last print is done. Take it off and clear the plate.", systemImage: "hand.raised.fill")
-                        .breathingSymbol(true)
                     Button { confirmClear = true } label: {
                         Label("The plate is clear, start next", systemImage: "play.fill").frame(maxWidth: .infinity)
                     }
@@ -161,7 +159,7 @@ struct QueueView: View {
     private func stateIcon(_ state: QueueState) -> some View {
         switch state {
         case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
-        case .printing: Image(systemName: "printer.fill").foregroundStyle(.tint).symbolEffect(.pulse)
+        case .printing: Image(systemName: "printer.fill").foregroundStyle(.tint)
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }

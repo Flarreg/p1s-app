@@ -30,7 +30,7 @@ struct CameraView: View {
                     ProgressView().tint(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    LiveBadge().padding(14)
+                    LiveBadge().padding(12)
                 }
             }
             .aspectRatio(16 / 9, contentMode: .fit)
@@ -46,11 +46,10 @@ struct CameraView: View {
                             hudItem(Format.tempWithTarget(s.bedTemp, s.bedTarget), icon: "square.stack.3d.down.forward")
                         }
                     }
-                    .padding(14)
+                    .padding(12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .shadow(color: .black.opacity(0.25), radius: 20, y: 10)
             .animation(.dsSpring, value: model.cameraRunning)
             .animation(.dsSpring, value: model.status?.jobActive)
             Spacer()

@@ -182,7 +182,7 @@ struct SettingsIcon: View {
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 29, height: 29)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .background(color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -205,16 +205,16 @@ private struct PrinterHeader: View {
 
     var body: some View {
         NavigationLink(value: SettingsPage.printer) {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Image(systemName: "printer.fill")
                     .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(width: 56, height: 56)
-                    .background(Color.green.gradient, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
+                    .background(Color.green, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.title3.weight(.semibold))
                     HStack(spacing: 6) {
-                        PulsingDot(color: model.isConnected ? .green : .orange, active: model.isConnected, size: 7)
+                        PulsingDot(color: model.isConnected ? .green : .orange, size: 7)
                         Text(Format.connection(model.connection))
                     }
                     .font(.subheadline)
@@ -239,7 +239,7 @@ private struct PrinterHeader: View {
 private struct AppearanceSettings: View {
     @AppStorage(PrefKey.theme) private var theme = AppTheme.system
     @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
-    @AppStorage(PrefKey.background) private var background = BackgroundStyle.animated
+    @AppStorage(PrefKey.background) private var background = BackgroundStyle.plain
     @AppStorage(PrefKey.surface) private var surface = SurfaceStyle.glass
     @AppStorage(PrefKey.density) private var density = Density.comfortable
     @AppStorage(PrefKey.motion) private var motion = MotionLevel.full
@@ -297,7 +297,7 @@ private struct AppearanceSettings: View {
             } footer: {
                 Text(systemReduceMotion
                      ? "Reduce Motion is on in iPadOS Settings, so looping animations are already off."
-                     : "Reduced stops looping animations: the moving background, spinning fans, pulsing dots and shimmer. Haptics are the taps you feel when a print starts, finishes or fails.")
+                     : "Reduced keeps fan icons still and stops the pulse on the live camera dot. Haptics are the taps you feel when a print starts, finishes or fails.")
             }
 
             Section {
@@ -321,7 +321,7 @@ private struct AppearanceSettings: View {
         let glass = DS.hasLiquidGlass
             ? "Glass uses Liquid Glass."
             : "Glass uses a frosted material here; Liquid Glass needs iPadOS 26 and a build made with Xcode 26."
-        return "\(glass) Solid is opaque and easier to read in bright light. Compact fits more tiles on the dashboard."
+        return "Tinted adds a faint wash of the accent colour at the top of each screen. \(glass) Solid is opaque and easier to read in bright light. Compact fits more tiles on the dashboard."
     }
 }
 
@@ -355,13 +355,13 @@ private struct AccentPicker: View {
     @Binding var selection: AccentChoice
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 14)], spacing: 14) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 12)], spacing: 12) {
             ForEach(AccentChoice.allCases) { choice in
                 Button {
                     selection = choice
                 } label: {
                     Circle()
-                        .fill(choice.color.gradient)
+                        .fill(choice.color)
                         .frame(width: 34, height: 34)
                         .overlay {
                             if selection == choice {

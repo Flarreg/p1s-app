@@ -104,7 +104,7 @@ private struct TemperatureRow: View {
             HStack {
                 Stepper(value: $value, in: range, step: 5) {
                     // Setpoints go to the printer in Celsius; shown in the chosen unit.
-                    Text(Format.temp(Float(value))).font(.system(.title3, design: .rounded).weight(.semibold).monospacedDigit())
+                    Text(Format.temp(Float(value))).font(.title3.weight(.semibold).monospacedDigit())
                         .contentTransition(.numericText(value: Double(value)))
                         .animation(.dsPop, value: value)
                 }
@@ -173,7 +173,7 @@ private struct JogPad: View {
     @State private var step: Float = 10
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Picker("Step", selection: $step) {
                 Text("1 mm").tag(Float(1))
                 Text("10 mm").tag(Float(10))

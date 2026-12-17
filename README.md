@@ -200,11 +200,24 @@ the body, both with `Authorization: Bearer <token>`. Errors come back as
 
 ## Look and feel
 
-The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`:
+The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`, and follows native iPadOS patterns first:
 
-- **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and still runs on iPadOS 17 and 18, where the same views fall back to a material card with a soft edge and shadow. Glass only shows in builds made with Xcode 26; CI picks the newest Xcode 26 on the runner when there is one.
-- **Motion.** Spring animations for layout changes, numbers that roll as they change, a progress ring with a moving highlight, pulsing live dots, fans that spin while running, a slowly moving mesh background (iPadOS 18), zoom transitions into a model's details (iPadOS 18), skeleton cards while things load, and haptics for print start, finish, errors and taps. Everything that loops respects Reduce Motion and the Motion setting.
-- **States.** Every screen has a loading, empty and error state with a retry button.
+- **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and runs on iPadOS 17 and 18, where the same views use a regular material with a hairline edge.
+- **Native structure.** Grouped `Form`s for settings, `ContentUnavailableView` for empty and waiting states, `ProgressView` for loading, system fonts with Dynamic Type, system background colours, sidebar and detail navigation, ⌘1 to ⌘9 for the sidebar, and pointer highlights on tappable tiles.
+- **Restrained motion.** Movement only where something changes: numbers roll when they update, progress fills, fan icons turn while the fan runs, and the live camera dot pulses. No decorative loops, and Reduce Motion (or Settings › Appearance › Motion) turns the rest off.
+
+### Design rules
+
+These avoid the usual signs of a generated interface. Keep them when adding screens:
+
+- One accent colour (chosen in Settings). Other colours only mean a state: green done, orange heating or warning, red error or stop.
+- No gradients, glows or animated backgrounds. The background is the system grouped colour, optionally with a faint still wash of the accent.
+- Three corner radii, nested: `DS.cardRadius` 20, `DS.tileRadius` 14, `DS.innerRadius` 10. The only exceptions are Settings icons, which follow the iPadOS icon shape.
+- Spacing on a 2 pt grid, mostly 4, 8, 12 and 16.
+- Card titles are plain headlines: no icons, no capitals.
+- SF Symbols only, no emoji. Status dots always sit next to a text label.
+- Shadows only from the system (Liquid Glass, materials). No custom drop shadows.
+- Tap targets at least 44 pt.
 
 None of the Swift was compiled while this was written, so the first Xcode build may need small fixes. The likeliest spots are the iOS 26 glass calls, since those are the newest APIs.
 
@@ -217,10 +230,10 @@ Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: 
 | Printer connection | address, serial, access code | `SetupView`; reconnects |
 | Appearance | Theme: Automatic, Light, Dark | `preferredColorScheme` on the whole app (`RootView`) |
 | | Accent colour (8) | app tint, progress, sidebar selection, background tint |
-| | Background: moving, still, plain | `AmbientBackground`; plain also stops its timer |
+| | Background: System or Tinted | `AmbientBackground`: system grouped colour, or a faint still accent wash |
 | | Surfaces: Glass, Solid | every card, tile and banner (`glassSurface` in `DesignSystem.swift`) |
 | | Density: Comfortable, Compact | card and tile padding, grid gap and tile width on the dashboard |
-| | Motion: Full, Reduced | looping animations; system Reduce Motion always wins |
+| | Motion: Full, Reduced | turning fan icons and the live camera pulse; system Reduce Motion always wins |
 | | Haptics | every `dsHaptic` tap (print start, finish, errors, selection) |
 | Sidebar | Open on | the first screen at launch (`Router`) |
 | | Show / hide, drag to reorder | the sidebar list; Dashboard and Settings can't be hidden |

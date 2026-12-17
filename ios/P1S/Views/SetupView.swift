@@ -29,9 +29,8 @@ struct SetupView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Image(systemName: "printer.fill")
-                            .font(.system(size: 34))
+                            .font(.largeTitle)
                             .foregroundStyle(.tint)
-                            .symbolEffect(.bounce, options: .nonRepeating, value: isFirstRun)
                         Text("Connect your P1S").font(.largeTitle.bold())
                         Text("This app talks to the printer directly on your home network. No Bambu account or cloud is involved.")
                             .foregroundStyle(.secondary)

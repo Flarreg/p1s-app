@@ -93,13 +93,12 @@ enum AccentChoice: String, CaseIterable, Identifiable {
 }
 
 enum BackgroundStyle: String, CaseIterable, Identifiable {
-    case animated, still, plain
+    case plain, tinted
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .animated: "Moving colour"
-        case .still: "Still colour"
-        case .plain: "Plain"
+        case .plain: "System"
+        case .tinted: "Tinted"
         }
     }
 }
@@ -131,7 +130,7 @@ enum Density: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
     /// Padding inside tiles and cards.
-    var padding: CGFloat { self == .compact ? 12 : 18 }
+    var padding: CGFloat { self == .compact ? 12 : 16 }
     /// Gap between tiles.
     var gap: CGFloat { self == .compact ? 8 : 12 }
     /// Narrowest a dashboard tile may get.

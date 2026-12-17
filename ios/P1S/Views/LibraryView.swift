@@ -13,7 +13,7 @@ struct LibraryView: View {
     @State private var toRemove: SavedModel?
     @Namespace private var zoom
 
-    private let columns = [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 18)]
+    private let columns = [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 16)]
 
     var body: some View {
         @Bindable var library = library
@@ -21,7 +21,7 @@ struct LibraryView: View {
             if let error = library.loadError {
                 InlineError(message: error).padding([.horizontal, .top])
             }
-            LazyVGrid(columns: columns, spacing: 18) {
+            LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(library.models, id: \.id) { model in
                     ModelTile(model: model, image: library.thumbnail(for: model)) {
                         library.toggleFavorite(model)
@@ -29,8 +29,7 @@ struct LibraryView: View {
                     .onTapGesture { selected = model }
                     .accessibilityAddTraits(.isButton)
                     .zoomSource(model.id, in: zoom)
-                    .scrollReveal()
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    .transition(.opacity)
                     .contextMenu {
                         Button(model.favorite ? "Remove from favorites" : "Add to favorites",
                                systemImage: model.favorite ? "star.slash" : "star") {
@@ -128,14 +127,13 @@ private struct ModelTile: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 160)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color.primary.opacity(0.05), in: DS.inner)
 
                 Button(action: toggleFavorite) {
                     Image(systemName: model.favorite ? "star.fill" : "star")
                         .foregroundStyle(model.favorite ? Color.yellow : Color.secondary)
-                        .symbolEffect(.bounce, value: model.favorite)
                         .contentTransition(.symbolEffect(.replace))
-                        .padding(9)
+                        .frame(width: 44, height: 44)
                         .glassSurface(in: Circle(), interactive: true)
                 }
                 .buttonStyle(.plain)
@@ -185,7 +183,7 @@ private struct ModelDetail: View {
                         }
                     }
                     .frame(width: 120, height: 120)
-                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(Color.primary.opacity(0.05), in: DS.inner)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.name).font(.headline)
                         if let site = model.sourceSite { Text("From \(site)").font(.caption).foregroundStyle(.secondary) }

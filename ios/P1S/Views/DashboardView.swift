@@ -90,16 +90,13 @@ private struct WaitingView: View {
                     Button("Try again") { model.reconnect() }.primaryActionStyle()
                 }
             default:
-                Image(systemName: "printer.fill")
-                    .font(.system(size: 54, weight: .light))
-                    .foregroundStyle(.tint)
-                    .breathingSymbol(true)
-                    .padding(28)
-                    .glassSurface(in: Circle())
-                Text(Format.connection(model.connection))
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.interpolate)
+                ContentUnavailableView {
+                    Label(Format.connection(model.connection), systemImage: "printer")
+                } description: {
+                    Text("Waiting for the printer's first report.")
+                } actions: {
+                    ProgressView()
+                }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 420)
@@ -113,15 +110,14 @@ private struct JobCard: View {
     @Binding var confirmStop: Bool
 
     var body: some View {
-        Card(tint: status.jobActive ? status.state.tint : nil) {
+        Card {
             HStack(alignment: .center, spacing: 24) {
-                ProgressRing(fraction: Double(status.percent ?? 0) / 100, tint: status.state.tint,
-                             active: status.state == .printing || status.state == .preparing)
+                ProgressRing(fraction: Double(status.percent ?? 0) / 100, tint: status.state.tint)
                     .frame(width: 128, height: 128)
                     .overlay {
                         VStack(spacing: 2) {
                             Text(status.percent.map { "\($0)%" } ?? "–")
-                                .font(.system(.title, design: .rounded).weight(.bold).monospacedDigit())
+                                .font(.title.weight(.semibold).monospacedDigit())
                                 .contentTransition(.numericText(value: Double(status.percent ?? 0)))
                             if let layer = status.layer, let total = status.totalLayers, total > 0 {
                                 Text("\(layer)/\(total)")
@@ -195,43 +191,21 @@ private struct JobCard: View {
     }
 }
 
-/// Print progress: a gradient ring with a glowing head, and a slow shimmer while running.
+/// Print progress: a plain ring in the state colour on a faint track.
 struct ProgressRing: View {
     var fraction: Double
     var tint: Color
-    var active = false
-    var lineWidth: CGFloat = 13
-    var motion = MotionPreference()
-    private var reduceMotion: Bool { motion.reduced }
+    var lineWidth: CGFloat = 12
 
     private var clamped: Double { max(0, min(1, fraction)) }
 
     var body: some View {
         ZStack {
-            Circle().stroke(tint.opacity(0.14), lineWidth: lineWidth)
+            Circle().stroke(Color.primary.opacity(0.08), lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: clamped)
-                .stroke(AngularGradient(colors: [tint.opacity(0.55), tint], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(360 * max(clamped, 0.01))),
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .shadow(color: tint.opacity(0.45), radius: active ? 8 : 0)
-            if active && !reduceMotion && clamped > 0 {
-                // A soft highlight that travels along the filled part.
-                Circle()
-                    .trim(from: 0, to: clamped)
-                    .stroke(tint.opacity(0.9), style: StrokeStyle(lineWidth: lineWidth * 0.35, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .mask {
-                        AngularGradient(colors: [.clear, .white, .clear], center: .center)
-                            .phaseAnimator([0.0, 360.0]) { gradient, angle in
-                                gradient.rotationEffect(.degrees(angle))
-                            } animation: { angle in
-                                angle == 0 ? .linear(duration: 0.01) : .linear(duration: 2.4)
-                            }
-                    }
-                    .blendMode(.plusLighter)
-            }
         }
         .animation(.dsSpring, value: clamped)
         .accessibilityElement()
@@ -255,8 +229,7 @@ private struct TempTile: View {
     var body: some View {
         StatTile(title: title, icon: icon, value: Format.temp(value),
                  detail: target.flatMap { $0 > 0 ? "Target \(Format.temp($0))" : "Off" },
-                 numeric: value.map { Double(Format.display($0)) }, tint: changing ? .orange : nil,
-                 symbolActive: changing)
+                 numeric: value.map { Double(Format.display($0)) }, tint: changing ? .orange : nil)
     }
 }
 
@@ -268,7 +241,6 @@ struct StatTile: View {
     /// The number behind `value`, so digits roll when it changes.
     var numeric: Double? = nil
     var tint: Color? = nil
-    var symbolActive = false
     var spinning = false
     var layout = DensityPreference()
 
@@ -279,13 +251,12 @@ struct StatTile: View {
             } icon: {
                 Image(systemName: icon)
                     .foregroundStyle(tint ?? .secondary)
-                    .breathingSymbol(symbolActive)
                     .spinningSymbol(spinning)
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(.title2, design: .rounded).weight(.semibold).monospacedDigit())
+                .font(.title2.weight(.semibold).monospacedDigit())
                 .contentTransition(numeric.map { ContentTransition.numericText(value: $0) } ?? .interpolate)
                 .animation(.dsSpring, value: value)
             Text(detail ?? " ").font(.caption).foregroundStyle(.secondary)
@@ -321,7 +292,6 @@ private struct LightTile: View {
             StatTile(title: "Light", icon: on == true ? "lightbulb.fill" : "lightbulb",
                      value: on == nil ? "–" : (on! ? "On" : "Off"), detail: "Tap to switch",
                      tint: on == true ? .yellow : nil)
-                .symbolEffect(.bounce, value: on)
         }
         .buttonStyle(.pressable)
         .dsHaptic(.selection, trigger: on)
@@ -332,7 +302,7 @@ private struct AlertsCard: View {
     let status: StatusSnapshot
 
     var body: some View {
-        Card(title: "Needs attention", systemImage: "exclamationmark.triangle") {
+        Card(title: "Needs attention") {
             if let code = status.errorCode {
                 row(text: "Print error \(code)", color: .red, url: status.errorHelpUrl)
             }
@@ -375,7 +345,7 @@ struct AmsCard: View {
     let status: StatusSnapshot
 
     var body: some View {
-        Card(title: "Filament", systemImage: "circle.grid.2x2") {
+        Card(title: "Filament") {
             if status.ams.isEmpty && status.externalSpool == nil {
                 Text("No AMS reported").foregroundStyle(.secondary)
             }
@@ -417,12 +387,7 @@ struct TrayView: View {
             FilamentSwatch(hex: tray.loaded ? tray.colorHex : nil, size: 34)
                 .overlay {
                     if active {
-                        Circle().strokeBorder(Color.accentColor, lineWidth: 3).padding(-4)
-                            .phaseAnimator([1.0, 1.12]) { ring, scale in
-                                ring.scaleEffect(scale)
-                            } animation: { _ in
-                                .easeInOut(duration: 0.9)
-                            }
+                        Circle().strokeBorder(Color.accentColor, lineWidth: 2.5).padding(-4)
                     }
                 }
             Text(tray.loaded ? (tray.material ?? "?") : "Empty")
@@ -434,7 +399,7 @@ struct TrayView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(Color.primary.opacity(active ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.primary.opacity(active ? 0.08 : 0.04), in: DS.inner)
         .animation(.dsSpring, value: active)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Slot \(tray.index % 4 + 1), \(tray.loaded ? (tray.material ?? "filament") : "empty")\(active ? ", in use" : "")")
@@ -445,12 +410,12 @@ private struct CameraCard: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
-        Card(title: "Camera", systemImage: "video") {
+        Card(title: "Camera") {
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black)
+                DS.inner.fill(.black)
                 if let image = model.cameraImage, model.cameraRunning {
                     Image(uiImage: image).resizable().scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(DS.inner)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                     LiveBadge().padding(10)
@@ -483,7 +448,7 @@ private struct DetailsCard: View {
     let status: StatusSnapshot
 
     var body: some View {
-        Card(title: "Printer", systemImage: "info.circle") {
+        Card(title: "Printer") {
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
                 row("Nozzle", status.nozzleDiameter.map { "\($0) mm" })
                 row("SD card", status.sdCard.map { $0 ? "Inserted" : "Missing" })
@@ -502,16 +467,17 @@ private struct DetailsCard: View {
     }
 }
 
-/// "LIVE" with a pulsing red dot, over the camera picture.
+/// "LIVE" with a pulsing red dot, over the camera picture. The one dot in
+/// the app that pulses, because the feed is live.
 struct LiveBadge: View {
     var body: some View {
         HStack(spacing: 6) {
-            PulsingDot(color: .red, size: 7)
-            Text("LIVE").font(.caption2.weight(.heavy)).tracking(1)
+            PulsingDot(color: .red, active: true, size: 7)
+            Text("LIVE").font(.caption2.weight(.semibold))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
         .glassSurface(in: Capsule(), tint: .black.opacity(0.25))
         .accessibilityLabel("Live")
     }
