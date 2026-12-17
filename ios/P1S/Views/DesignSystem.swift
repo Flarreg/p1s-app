@@ -50,7 +50,7 @@ private struct SurfaceModifier<S: Shape>: ViewModifier {
     let shape: S
     let tint: Color?
     let interactive: Bool
-    @AppStorage(PrefKey.surface) private var style = SurfaceStyle.glass
+    var effects = EffectsPreference()
 
     init(shape: S, tint: Color?, interactive: Bool) {
         self.shape = shape
@@ -59,7 +59,7 @@ private struct SurfaceModifier<S: Shape>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if style == .solid {
+        if effects.solidSurfaces {
             content.solidSurface(in: shape, tint: tint)
         } else {
             glass(content)
@@ -191,7 +191,24 @@ extension View {
 struct MotionPreference: DynamicProperty {
     @Environment(\.accessibilityReduceMotion) private var system
     @AppStorage(PrefKey.motion) private var level = MotionLevel.full
-    var reduced: Bool { system || level == .reduced }
+    @AppStorage(PrefKey.lowPowerEffects) private var lowPowerEffects = true
+    var reduced: Bool {
+        system || level == .reduced || (lowPowerEffects && PowerState.shared.lowPower)
+    }
+}
+
+/// Whether cards and bars draw as opaque fills instead of glass. Glass blurs
+/// what is behind it every frame, the most GPU-heavy thing on screen, so it
+/// gives way to solid fills when the person picks Solid, when the system's
+/// Reduce Transparency is on, or in Low Power Mode if Settings › Performance
+/// allows it.
+struct EffectsPreference: DynamicProperty {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(PrefKey.surface) private var style = SurfaceStyle.glass
+    @AppStorage(PrefKey.lowPowerEffects) private var lowPowerEffects = true
+    var solidSurfaces: Bool {
+        style == .solid || reduceTransparency || (lowPowerEffects && PowerState.shared.lowPower)
+    }
 }
 
 /// Settings › Appearance › Density, for views constructed from other files

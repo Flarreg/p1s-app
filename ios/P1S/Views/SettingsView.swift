@@ -58,7 +58,7 @@ struct SettingsView: View {
 
 /// The pages of Settings, with what search matches for each.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case printer, appearance, sidebar, dashboard, units, printing, camera, alerts, explore, storage, about
+    case printer, appearance, performance, sidebar, dashboard, units, printing, camera, alerts, history, explore, storage, about
 
     var id: String { rawValue }
 
@@ -75,9 +75,9 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var category: Category {
         switch self {
-        case .appearance, .sidebar, .dashboard, .units: .general
+        case .appearance, .performance, .sidebar, .dashboard, .units: .general
         case .printer, .printing, .camera, .alerts, .explore: .printing
-        case .storage, .about: .data
+        case .history, .storage, .about: .data
         }
     }
 
@@ -85,12 +85,14 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .printer: "Printer connection"
         case .appearance: "Appearance"
+        case .performance: "Performance"
         case .sidebar: "Sidebar"
         case .dashboard: "Dashboard"
         case .units: "Units"
         case .printing: "Print defaults"
         case .camera: "Camera"
         case .alerts: "Alerts and banners"
+        case .history: "Print history"
         case .explore: "Explore and slicer"
         case .storage: "Storage"
         case .about: "About"
@@ -101,12 +103,14 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .printer: "printer.fill"
         case .appearance: "paintbrush.fill"
+        case .performance: "speedometer"
         case .sidebar: "sidebar.left"
         case .dashboard: "square.grid.2x2.fill"
         case .units: "thermometer.medium"
         case .printing: "slider.horizontal.3"
         case .camera: "video.fill"
         case .alerts: "bell.badge.fill"
+        case .history: "clock.arrow.circlepath"
         case .explore: "safari.fill"
         case .storage: "internaldrive.fill"
         case .about: "info.circle.fill"
@@ -117,12 +121,14 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .printer: .green
         case .appearance: .blue
+        case .performance: .yellow
         case .sidebar: .indigo
         case .dashboard: .teal
         case .units: .orange
         case .printing: .gray
         case .camera: .pink
         case .alerts: .red
+        case .history: .purple
         case .explore: .cyan
         case .storage: Color(uiColor: .systemGray2)
         case .about: Color(uiColor: .systemGray)
@@ -134,11 +140,13 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .printer: "ip address host serial access code lan certificate ports"
         case .appearance: "theme dark light accent colour color background glass liquid solid density compact motion animation haptics vibration"
+        case .performance: "battery low power mode speed fast smooth glass transparency frame rate memory"
         case .sidebar: "start screen order hide show sections customize"
         case .dashboard: "tiles fans ams filament camera details keep screen awake on sleep"
         case .units: "celsius fahrenheit temperature degrees"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
-        case .camera: "video live stream start automatically"
+        case .camera: "video live stream start automatically frame rate fps battery"
+        case .history: "past prints log finished failed cancelled success rate keep clear"
         case .alerts: "banner notification notify reminder finish done duration confirmation messages"
         case .explore: "thingiverse token slicer orca bambu studio server"
         case .storage: "cache thumbnails temporary files clear reset"
@@ -157,12 +165,14 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .printer: SetupView(isFirstRun: false)
         case .appearance: AppearanceSettings()
+        case .performance: PerformanceSettings()
         case .sidebar: SidebarSettings()
         case .dashboard: DashboardSettings()
         case .units: UnitsSettings()
         case .printing: PrintingSettings()
         case .camera: CameraSettings()
         case .alerts: AlertSettings()
+        case .history: HistorySettings()
         case .explore: EmptyView()
         case .storage: StorageSettings()
         case .about: AboutSettings()
@@ -568,6 +578,7 @@ private struct PrintingSettings: View {
 private struct CameraSettings: View {
     @AppStorage(PrefKey.cameraAutoStart) private var autoStart = true
     @AppStorage(PrefKey.dashCamera) private var onDashboard = true
+    @AppStorage(PrefKey.cameraFrameRate) private var frameRate = CameraFrameRate.full
 
     var body: some View {
         Form {
@@ -576,6 +587,13 @@ private struct CameraSettings: View {
                 Toggle("Show on the dashboard", isOn: $onDashboard)
             } footer: {
                 Text("The P1S camera allows one viewer at a time, so turning off automatic start leaves it free for Bambu Handy. The camera always stops when the app goes to the background.")
+            }
+            Section {
+                Picker("Frame rate", selection: $frameRate) {
+                    ForEach(CameraFrameRate.allCases) { Text($0.title).tag($0) }
+                }
+            } footer: {
+                Text("Frames past the limit are dropped before they are decoded, so a lower rate saves battery and keeps the rest of the app smooth. Takes effect the next time the camera starts.")
             }
         }
         .formStyle(.grouped)
@@ -649,6 +667,67 @@ private struct AlertSettings: View {
 
 // MARK: - Storage
 
+private struct PerformanceSettings: View {
+    @AppStorage(PrefKey.lowPowerEffects) private var lowPowerEffects = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var power: PowerState { .shared }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Lighter effects in Low Power Mode", isOn: $lowPowerEffects)
+                LabeledContent("Low Power Mode", value: power.lowPower ? "On" : "Off")
+            } footer: {
+                Text("While the iPad is in Low Power Mode, cards use solid fills instead of glass, looping animations stop and the camera drops to 5 frames per second.")
+            }
+            Section {
+                LabeledContent("Reduce Transparency", value: reduceTransparency ? "On" : "Off")
+            } footer: {
+                Text("When Reduce Transparency is on in iPadOS Settings › Accessibility › Display & Text Size, cards always use solid fills.")
+            }
+            Section("What the app does to stay fast") {
+                Text("Camera frames are decoded off the main thread at 1280 px and dropped if the last one is still being drawn.")
+                Text("Model pictures are decoded at the size they are shown and kept in a memory cache that iOS can empty when memory runs low.")
+                Text("Printer reports that repeat the last one are ignored, so screens only redraw when something changes.")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Performance")
+    }
+}
+
+private struct HistorySettings: View {
+    @AppStorage(PrefKey.keepHistory) private var keep = true
+    @State private var confirmClear = false
+    private var history: PrintHistory { .shared }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Keep print history", isOn: $keep)
+                LabeledContent("Prints recorded", value: "\(history.entries.count)")
+            } footer: {
+                Text("Each print this iPad sees is logged with its name, start and end time, and how it ended. The log stays on this iPad and keeps the latest \(PrintHistory.limit) prints.")
+            }
+            Section {
+                Button("Clear print history", role: .destructive) { confirmClear = true }
+                    .disabled(history.entries.isEmpty)
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Print history")
+        .confirmationDialog("Clear print history?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear \(history.entries.count) prints", role: .destructive) { history.clear() }
+        } message: {
+            Text("This can't be undone.")
+        }
+    }
+}
+
 private struct StorageSettings: View {
     @State private var imageCache: Int64 = 0
     @State private var tempFiles: Int64 = 0
@@ -661,6 +740,7 @@ private struct StorageSettings: View {
                 LabeledContent("Model pictures", value: format(imageCache))
                 Button("Clear model pictures") {
                     URLCache.shared.removeAllCachedResponses()
+                    ImageCache.shared.removeAll()
                     finish("Model pictures cleared")
                 }
                 .disabled(imageCache == 0)

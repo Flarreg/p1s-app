@@ -150,7 +150,13 @@ final class PrinterModel {
     }
 
     fileprivate func receive(_ snapshot: StatusSnapshot) {
+        // The printer repeats its full report about once a second even when
+        // nothing moved. Assigning an equal value would still invalidate
+        // every view that reads `status`, so identical reports stop here.
+        guard snapshot != status else { return }
+        let previous = status
         status = snapshot
+        PrintHistory.shared.observe(previous: previous, current: snapshot)
         onStatusChange?()
     }
 
@@ -224,7 +230,7 @@ final class PrinterModel {
 
     func startCamera() {
         guard let session, !cameraRunning else { return }
-        let bridge = CameraBridge(model: self)
+        let bridge = CameraBridge(model: self, minimumInterval: Prefs.cameraFrameRate.minimumInterval)
         camera = bridge
         cameraRunning = true
         cameraMessage = nil
@@ -237,8 +243,10 @@ final class PrinterModel {
         cameraRunning = false
     }
 
-    fileprivate func receiveFrame(_ data: Data) {
-        guard cameraRunning, let image = UIImage(data: data) else { return }
+    /// Receives a frame that `CameraBridge` already decoded off the main
+    /// thread; this only swaps the pointer the camera view draws.
+    fileprivate func receiveFrame(_ image: UIImage) {
+        guard cameraRunning else { return }
         cameraImage = image
     }
 
@@ -296,12 +304,50 @@ private final class ObserverBridge: PrinterObserver, @unchecked Sendable {
     }
 }
 
+/// Camera frames arrive on a Rust thread as JPEG bytes. Decoding a 1080p
+/// JPEG takes several milliseconds on an A14, so it happens here, on the
+/// callback thread, downsampled to the longest side the screen can show.
+/// While one frame is still being decoded or waiting for the main actor,
+/// newer frames are dropped rather than queued, so a slow moment never
+/// builds a backlog of stale pictures in memory.
 private final class CameraBridge: CameraObserver, @unchecked Sendable {
     private weak var model: PrinterModel?
-    init(model: PrinterModel) { self.model = model }
+    private let lock = NSLock()
+    private var inFlight = false
+    private var lastAccepted: TimeInterval = 0
+    /// From Settings › Camera › Frame rate; 0 keeps every frame.
+    private let minimumInterval: TimeInterval
+    /// Longest side in pixels. 1280 covers the camera card on an iPad 10th gen
+    /// (2360 x 1640 screen, the card is under half the width) with margin.
+    private let maxPixel: CGFloat = 1280
+
+    init(model: PrinterModel, minimumInterval: TimeInterval) {
+        self.model = model
+        self.minimumInterval = minimumInterval
+    }
 
     func onFrame(jpeg: Data) {
-        Task { @MainActor [weak model] in model?.receiveFrame(jpeg) }
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        if inFlight || now - lastAccepted < minimumInterval { lock.unlock(); return }
+        inFlight = true
+        lastAccepted = now
+        lock.unlock()
+
+        guard let image = ImageDecoder.downsample(jpeg, maxPixel: maxPixel) else {
+            finish()
+            return
+        }
+        Task { @MainActor [weak self, weak model] in
+            model?.receiveFrame(image)
+            self?.finish()
+        }
+    }
+
+    private func finish() {
+        lock.lock()
+        inFlight = false
+        lock.unlock()
     }
 
     func onCameraStopped(message: String) {

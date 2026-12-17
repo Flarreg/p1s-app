@@ -95,7 +95,7 @@ final class Router {
     }
 
     enum Section: String, CaseIterable, Identifiable {
-        case dashboard, camera, print, explore, library, queue, files, controls, settings
+        case dashboard, camera, print, explore, library, queue, history, files, controls, settings
         var id: String { rawValue }
 
         var title: String {
@@ -106,6 +106,7 @@ final class Router {
             case .explore: "Explore"
             case .library: "Library"
             case .queue: "Print queue"
+            case .history: "History"
             case .files: "SD card"
             case .controls: "Controls"
             case .settings: "Settings"
@@ -120,6 +121,7 @@ final class Router {
             case .explore: "safari"
             case .library: "star.square.on.square"
             case .queue: "list.number"
+            case .history: "clock.arrow.circlepath"
             case .files: "sdcard"
             case .controls: "slider.horizontal.3"
             case .settings: "gearshape"

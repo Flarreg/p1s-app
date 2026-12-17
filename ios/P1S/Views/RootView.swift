@@ -3,24 +3,20 @@ import SwiftUI
 struct RootView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
-    @Environment(LibraryModel.self) private var library
     @AppStorage(PrefKey.theme) private var theme = AppTheme.system
     @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
-    @AppStorage(PrefKey.keepAwake) private var keepAwake = KeepAwake.whilePrinting
     @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
     @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
+    @State private var dropTargeted = false
+
+    // This view reads no printer status on purpose: the printer sends a new
+    // report about once a second while printing, and anything that reads
+    // `model.status` here would make the whole split view re-run its body
+    // each time. The badges and the keep-awake switch live in small views
+    // of their own, so only they redraw.
 
     private var sections: [Router.Section] {
         Router.Section.visible(order: sidebarOrder, hidden: sidebarHidden)
-    }
-
-    /// Keep the screen on while printing, or always, as chosen in Settings.
-    private var screenStaysOn: Bool {
-        switch keepAwake {
-        case .never: false
-        case .always: true
-        case .whilePrinting: model.status?.jobActive ?? false
-        }
     }
 
     var body: some View {
@@ -29,14 +25,7 @@ struct RootView: View {
             if model.isConfigured {
                 NavigationSplitView {
                     List(sections, selection: $router.section) { section in
-                        NavigationLink(value: section) {
-                            Label {
-                                Text(section.title)
-                            } icon: {
-                                Image(systemName: section.icon)
-                            }
-                        }
-                        .badge(badge(for: section))
+                        SidebarRow(section: section)
                     }
                     .dsHaptic(.selection, trigger: router.section)
                     .navigationTitle(model.settings?.name.isEmpty == false ? model.settings!.name : "P1S")
@@ -58,26 +47,43 @@ struct RootView: View {
         .overlay(alignment: .top) { BannerView() }
         .tint(accent.color)
         .preferredColorScheme(theme.colorScheme)
-        .onChange(of: screenStaysOn, initial: true) { _, on in
-            UIApplication.shared.isIdleTimerDisabled = on
+        .background { KeepAwakeController() }
+        // Drop a .3mf from Files or another app in Split View onto any screen
+        // to open it on Print a file.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard model.isConfigured,
+                  let url = urls.first(where: { $0.pathExtension.lowercased() == "3mf" }) else { return false }
+            // Read it now: a dropped file can be a temporary copy that the
+            // system removes once this handler returns.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                model.show(text: "Couldn't read \(url.lastPathComponent)", isError: true)
+                return false
+            }
+            router.incomingData = .init(data: data, name: url.lastPathComponent)
+            router.section = .print
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .overlay {
+            if dropTargeted {
+                DS.card
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .padding(8)
+                    .overlay {
+                        Label("Drop to print", systemImage: "square.and.arrow.down")
+                            .font(.title3.weight(.semibold))
+                            .padding(.horizontal, 20).padding(.vertical, 12)
+                            .glassSurface(in: Capsule())
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
+        .animation(.dsPop, value: dropTargeted)
         .onChange(of: sections) { _, now in
             // A section hidden in Settings can't stay on screen.
             if let current = router.section, !now.contains(current) { router.section = .settings }
-        }
-    }
-
-    /// Live counts beside sidebar items: print progress, and prints waiting.
-    private func badge(for section: Router.Section) -> Text? {
-        switch section {
-        case .dashboard:
-            guard let s = model.status, s.jobActive, let percent = s.percent else { return nil }
-            return Text("\(percent)%").monospacedDigit()
-        case .queue:
-            let waiting = library.queue.filter { $0.state == .waiting }.count
-            return waiting > 0 ? Text("\(waiting)") : nil
-        default:
-            return nil
         }
     }
 
@@ -90,10 +96,69 @@ struct RootView: View {
         case .explore: ExploreView()
         case .library: LibraryView()
         case .queue: QueueView()
+        case .history: HistoryView()
         case .files: FilesView()
         case .controls: ControlsView()
         case .settings: SettingsView()
         }
+    }
+}
+
+/// One sidebar item, with a live count beside it: print progress on
+/// Dashboard, prints waiting on Print queue. Observation tracks only the
+/// properties a body actually reads, so only the Dashboard row redraws on a
+/// status report and only the queue row when the queue changes.
+private struct SidebarRow: View {
+    let section: Router.Section
+    @Environment(PrinterModel.self) private var model
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        NavigationLink(value: section) {
+            Label {
+                Text(section.title)
+            } icon: {
+                Image(systemName: section.icon)
+            }
+        }
+        .badge(badge)
+    }
+
+    private var badge: Text? {
+        switch section {
+        case .dashboard:
+            guard let s = model.status, s.jobActive, let percent = s.percent else { return nil }
+            return Text("\(percent)%").monospacedDigit()
+        case .queue:
+            let waiting = library.queue.filter { $0.state == .waiting }.count
+            return waiting > 0 ? Text("\(waiting)") : nil
+        default:
+            return nil
+        }
+    }
+}
+
+/// Keeps the screen on while printing, or always, as chosen in Settings.
+/// A zero-size view so that only it redraws when the job starts or stops.
+private struct KeepAwakeController: View {
+    @Environment(PrinterModel.self) private var model
+    @AppStorage(PrefKey.keepAwake) private var keepAwake = KeepAwake.whilePrinting
+
+    private var screenStaysOn: Bool {
+        switch keepAwake {
+        case .never: false
+        case .always: true
+        case .whilePrinting: model.status?.jobActive ?? false
+        }
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .onChange(of: screenStaysOn, initial: true) { _, on in
+                UIApplication.shared.isIdleTimerDisabled = on
+            }
     }
 }
 

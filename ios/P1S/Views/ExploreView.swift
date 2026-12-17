@@ -226,18 +226,9 @@ private struct ModelCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AsyncImage(url: model.thumbnailUrl.flatMap(URL.init(string:)), transaction: Transaction(animation: .dsSpring)) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill().transition(.opacity)
-                case .failure:
-                    placeholder(icon: "photo")
-                default:
-                    placeholder(icon: nil)
-                }
+            RemoteThumbnail(url: model.thumbnailUrl.flatMap(URL.init(string:)), height: 170) { failed in
+                placeholder(icon: failed ? "photo" : nil)
             }
-            .frame(height: 170)
-            .frame(maxWidth: .infinity)
             .clipShape(DS.inner)
             .overlay(alignment: .topTrailing) {
                 if let likes = model.likes {

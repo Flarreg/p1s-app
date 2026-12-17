@@ -10,6 +10,7 @@ struct PrintView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(LibraryModel.self) private var library
     @Environment(Router.self) private var router
+    @Environment(\.displayScale) private var displayScale
 
     @State private var showImporter = false
     @State private var file: LoadedFile?
@@ -173,7 +174,7 @@ struct PrintView: View {
         return Form {
             Section {
                 HStack(alignment: .top, spacing: 16) {
-                    thumbnail(plateInfo?.thumbnailPng)
+                    thumbnail(plateInfo?.thumbnailPng, key: "plate:\(file.name):\(file.data.count):\(plate)")
                     VStack(alignment: .leading, spacing: 6) {
                         Text(file.name).font(.headline).lineLimit(2)
                         if let slicer = preview.slicer { Text(slicer).font(.caption).foregroundStyle(.secondary) }
@@ -268,9 +269,11 @@ struct PrintView: View {
         }
     }
 
-    private func thumbnail(_ png: Data?) -> some View {
+    /// The plate render, decoded once at the drawn size and cached, since this
+    /// form redraws whenever the printer reports a new temperature.
+    private func thumbnail(_ png: Data?, key: String) -> some View {
         Group {
-            if let png, let image = UIImage(data: png) {
+            if let image = cachedThumbnail(png, key: key) {
                 Image(uiImage: image).resizable().scaledToFit()
             } else {
                 Image(systemName: "cube").font(.largeTitle).foregroundStyle(.secondary)
@@ -278,6 +281,13 @@ struct PrintView: View {
         }
         .frame(width: 120, height: 120)
         .background(Color.primary.opacity(0.05), in: DS.inner)
+    }
+
+    private func cachedThumbnail(_ png: Data?, key: String) -> UIImage? {
+        if let hit = ImageCache.shared.image(for: key) { return hit }
+        guard let png, let image = ImageDecoder.downsample(png, maxPixel: 120 * displayScale) else { return nil }
+        ImageCache.shared.insert(image, for: key)
+        return image
     }
 
     private var availableTrays: [Tray] {

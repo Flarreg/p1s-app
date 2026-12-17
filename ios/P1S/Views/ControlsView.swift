@@ -7,6 +7,24 @@ struct ControlsView: View {
     var body: some View {
         let s = model.status
         Form {
+            Section {
+                PreheatRow(nozzleTarget: s?.nozzleTarget, bedTarget: s?.bedTarget) { preset in
+                    model.perform(preset.nozzle == 0 ? "Cooling down" : "Preheating for \(preset.name)",
+                                  success: preset.nozzle == 0 ? "Heaters off" : "Heating for \(preset.name)") {
+                        // Bed first: it takes minutes, the nozzle seconds.
+                        _ = try await $0.setBedTemp(celsius: preset.bed)
+                        return try await $0.setNozzleTemp(celsius: preset.nozzle)
+                    }
+                }
+                .disabled(s?.jobActive ?? false)
+            } header: {
+                Text("Preheat")
+            } footer: {
+                Text((s?.jobActive ?? false)
+                     ? "Preheat is off while a print is running; the print controls its own temperatures."
+                     : "Sets the nozzle and bed together. Bed first, since it takes longest to heat.")
+            }
+
             Section("Temperature") {
                 TemperatureRow(title: "Nozzle", current: s?.nozzleTemp, target: s?.nozzleTarget, range: 0...300,
                                presets: [("Off", 0), ("PLA", 220), ("PETG", 250), ("ABS", 270)]) { value in
@@ -78,6 +96,64 @@ struct ControlsView: View {
             }
         }
         .animation(.dsPop, value: model.pending)
+    }
+}
+
+/// One tap to heat for a material, or to turn both heaters off.
+struct PreheatPreset: Identifiable, Equatable {
+    let name: String
+    let nozzle: UInt16
+    let bed: UInt16
+    var id: String { name }
+
+    /// Common starting points for the textured PEI plate. Bambu's own
+    /// profiles land within a few degrees of these.
+    static let all: [PreheatPreset] = [
+        .init(name: "PLA", nozzle: 220, bed: 55),
+        .init(name: "PETG", nozzle: 250, bed: 70),
+        .init(name: "ABS", nozzle: 260, bed: 90),
+        .init(name: "ASA", nozzle: 260, bed: 95),
+        .init(name: "TPU", nozzle: 230, bed: 35),
+    ]
+    static let coolDown = PreheatPreset(name: "Cool down", nozzle: 0, bed: 0)
+}
+
+private struct PreheatRow: View {
+    let nozzleTarget: Float?
+    let bedTarget: Float?
+    let apply: (PreheatPreset) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(PreheatPreset.all) { preset in
+                    Button { apply(preset) } label: {
+                        VStack(spacing: 2) {
+                            Text(preset.name).font(.subheadline.weight(.semibold))
+                            Text("\(Format.temp(Float(preset.nozzle))) · \(Format.temp(Float(preset.bed)))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(minWidth: 88, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(isActive(preset) ? .accentColor : nil)
+                    .accessibilityLabel("Preheat for \(preset.name)")
+                    .accessibilityValue(isActive(preset) ? "Active" : "")
+                }
+                Button { apply(.coolDown) } label: {
+                    Label("Cool down", systemImage: "snowflake").frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    /// The printer's targets match this preset (within a degree).
+    private func isActive(_ p: PreheatPreset) -> Bool {
+        guard let n = nozzleTarget, let b = bedTarget, n > 0 else { return false }
+        return abs(n - Float(p.nozzle)) < 1 && abs(b - Float(p.bed)) < 1
     }
 }
 

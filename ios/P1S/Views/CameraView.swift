@@ -3,6 +3,8 @@ import SwiftUI
 struct CameraView: View {
     @Environment(PrinterModel.self) private var model
     @AppStorage(PrefKey.cameraAutoStart) private var autoStart = true
+    @State private var fullScreen = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 16) {
@@ -35,6 +37,9 @@ struct CameraView: View {
             }
             .aspectRatio(16 / 9, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { if model.cameraImage != nil { fullScreen = true } }
+            .accessibilityAction(named: "Full screen") { fullScreen = true }
             .overlay(alignment: .bottom) {
                 // Job stats float on glass over the picture while printing.
                 if let s = model.status, s.jobActive {
@@ -57,7 +62,14 @@ struct CameraView: View {
         .padding()
         .screenBackground()
         .navigationTitle("Camera")
+        .fullScreenCover(isPresented: $fullScreen) { CameraFullScreen() }
         .toolbar {
+            Button { fullScreen = true } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+            }
+            .accessibilityLabel("Full screen")
+            .keyboardShortcut("f", modifiers: .command)
+            .disabled(model.cameraImage == nil)
             if let image = model.cameraImage {
                 ShareLink(item: Image(uiImage: image), preview: SharePreview("Printer camera", image: Image(uiImage: image)))
             }
@@ -70,7 +82,14 @@ struct CameraView: View {
             .accessibilityLabel("Chamber light")
         }
         .onAppear { if autoStart { model.startCamera() } }
-        .onDisappear { model.stopCamera() }
+        // A full-screen cover hides this view without leaving it, so keep the
+        // stream running for the cover.
+        .onDisappear { if !fullScreen { model.stopCamera() } }
+        // The app stops the camera in the background; pick it up again on
+        // return when this screen is the one showing.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && autoStart { model.startCamera() }
+        }
     }
 
     private func hudItem(_ text: String, icon: String) -> some View {
@@ -82,5 +101,99 @@ struct CameraView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .glassSurface(in: Capsule(), tint: .black.opacity(0.2))
+    }
+}
+
+/// The camera filling the screen, with pinch to zoom up to 4x, drag to look
+/// around while zoomed, and double tap to switch between 1x and 2x.
+private struct CameraFullScreen: View {
+    @Environment(PrinterModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+    @State private var pinchStart: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var dragStart: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let image = model.cameraImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .interpolation(zoom > 1.5 ? .high : .medium)
+                        .scaledToFit()
+                        .scaleEffect(zoom)
+                        .offset(offset)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .gesture(magnify(in: geo.size).simultaneously(with: pan(in: geo.size)))
+                        .onTapGesture(count: 2) {
+                            withAnimation(.dsSpring) {
+                                zoom = zoom > 1 ? 1 : 2
+                                offset = .zero
+                                pinchStart = zoom
+                                dragStart = .zero
+                            }
+                        }
+                        .accessibilityLabel("Printer camera")
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .overlay(alignment: .topTrailing) {
+            Button("Done") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .primaryActionStyle()
+                .padding(20)
+        }
+        .overlay(alignment: .topLeading) {
+            if zoom > 1.01 {
+                Text(String(format: "%.1fx", zoom))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .glassSurface(in: Capsule(), tint: .black.opacity(0.2))
+                    .padding(20)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.dsPop, value: zoom > 1.01)
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+    }
+
+    private func magnify(in size: CGSize) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                zoom = min(4, max(1, pinchStart * value.magnification))
+            }
+            .onEnded { _ in
+                pinchStart = zoom
+                if zoom <= 1.01 {
+                    withAnimation(.dsSpring) { offset = .zero; dragStart = .zero }
+                } else {
+                    offset = clamped(offset, in: size)
+                    dragStart = offset
+                }
+            }
+    }
+
+    private func pan(in size: CGSize) -> some Gesture {
+        DragGesture()
+            .onChanged { value in
+                guard zoom > 1 else { return }
+                offset = clamped(CGSize(width: dragStart.width + value.translation.width,
+                                        height: dragStart.height + value.translation.height), in: size)
+            }
+            .onEnded { _ in dragStart = offset }
+    }
+
+    /// Keeps the zoomed picture covering the screen edge to edge.
+    private func clamped(_ o: CGSize, in size: CGSize) -> CGSize {
+        let maxX = size.width * (zoom - 1) / 2
+        let maxY = size.height * (zoom - 1) / 2
+        return CGSize(width: min(maxX, max(-maxX, o.width)), height: min(maxY, max(-maxY, o.height)))
     }
 }

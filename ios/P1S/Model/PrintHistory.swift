@@ -1,0 +1,167 @@
+import Foundation
+import Observation
+
+/// A record of every print this iPad watched, kept on the device.
+///
+/// The printer itself forgets a job once the next one starts, so the app
+/// writes its own log: a job begins when the printer reports preparing or
+/// printing with a job name, and ends when it reports finished, failed or
+/// idle. The job in progress is saved too, so closing the app mid-print still
+/// gives the right start time when it comes back.
+@MainActor
+@Observable
+final class PrintHistory {
+    static let shared = PrintHistory()
+
+    struct Entry: Codable, Identifiable, Equatable {
+        enum Outcome: String, Codable, CaseIterable {
+            case finished, failed, cancelled
+            var title: String {
+                switch self {
+                case .finished: "Finished"
+                case .failed: "Failed"
+                case .cancelled: "Cancelled"
+                }
+            }
+        }
+
+        var id = UUID()
+        var name: String
+        /// Nil when the app first saw the job part-way through.
+        var started: Date?
+        var ended: Date
+        var outcome: Outcome
+        var totalLayers: UInt32?
+        var errorCode: String?
+
+        var duration: TimeInterval? { started.map { ended.timeIntervalSince($0) } }
+    }
+
+    private struct ActiveJob: Codable, Equatable {
+        var name: String
+        var started: Date?
+        var totalLayers: UInt32?
+    }
+
+    private struct Stored: Codable {
+        var entries: [Entry]
+        var active: ActiveJob?
+    }
+
+    /// Newest first.
+    private(set) var entries: [Entry] = []
+    @ObservationIgnored private var active: ActiveJob?
+
+    /// Older entries past this are dropped; a year of daily printing.
+    static let limit = 400
+
+    private static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("print-history.json")
+    }
+
+    private init() {
+        guard let data = try? Data(contentsOf: Self.fileURL),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data) else { return }
+        entries = stored.entries
+        active = stored.active
+    }
+
+    // MARK: Watching the printer
+
+    /// Called by `PrinterModel` when a status report differs from the last.
+    func observe(previous: StatusSnapshot?, current: StatusSnapshot) {
+        guard current.hasData, Prefs.keepHistory else { return }
+        let running = [JobState.preparing, .printing, .paused].contains(current.state)
+
+        if running, let name = current.jobName, !name.isEmpty {
+            if active?.name != name {
+                // A new job. If another was still open (the printer jumped
+                // straight to the next one), close it as unknown-cancelled.
+                if let open = active { close(open, outcome: .cancelled, errorCode: nil) }
+                // We only know the true start if we saw it begin.
+                let sawStart = previous.map { ![JobState.preparing, .printing, .paused].contains($0.state) } ?? false
+                    || current.state == .preparing
+                active = ActiveJob(name: name, started: sawStart ? Date() : nil, totalLayers: current.totalLayers)
+                save()
+            } else if active?.totalLayers == nil, let layers = current.totalLayers {
+                active?.totalLayers = layers
+            }
+            return
+        }
+
+        guard let open = active else { return }
+        switch current.state {
+        case .finished:
+            close(open, outcome: .finished, errorCode: nil)
+        case .failed:
+            // The printer reports a cancel as failed with no error code.
+            close(open, outcome: current.errorCode == nil ? .cancelled : .failed, errorCode: current.errorCode)
+        case .idle:
+            close(open, outcome: .cancelled, errorCode: nil)
+        default:
+            break
+        }
+    }
+
+    private func close(_ job: ActiveJob, outcome: Entry.Outcome, errorCode: String?) {
+        let entry = Entry(name: job.name, started: job.started, ended: Date(), outcome: outcome,
+                          totalLayers: job.totalLayers, errorCode: errorCode)
+        entries.insert(entry, at: 0)
+        if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
+        active = nil
+        save()
+    }
+
+    // MARK: Editing
+
+    func delete(_ ids: Set<Entry.ID>) {
+        entries.removeAll { ids.contains($0.id) }
+        save()
+    }
+
+    func clear() {
+        entries = []
+        active = nil
+        save()
+    }
+
+    // MARK: Summary
+
+    struct Summary: Equatable {
+        var count = 0
+        var finished = 0
+        var printTime: TimeInterval = 0
+        /// Share of finished jobs among finished and failed (cancels are a
+        /// choice, not a failure, so they don't count against it).
+        var successRate: Double? = nil
+    }
+
+    func summary(of list: [Entry]) -> Summary {
+        var s = Summary()
+        var failed = 0
+        for e in list {
+            s.count += 1
+            if e.outcome == .finished { s.finished += 1 }
+            if e.outcome == .failed { failed += 1 }
+            s.printTime += e.duration ?? 0
+        }
+        let judged = s.finished + failed
+        s.successRate = judged > 0 ? Double(s.finished) / Double(judged) : nil
+        return s
+    }
+
+    // MARK: Storage
+
+    /// Writes on a background queue; the file is small (about 200 bytes an
+    /// entry) and replaced atomically, so a crash mid-write keeps the old one.
+    private func save() {
+        let stored = Stored(entries: entries, active: active)
+        let url = Self.fileURL
+        DispatchQueue.global(qos: .utility).async {
+            guard let data = try? JSONEncoder().encode(stored) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}

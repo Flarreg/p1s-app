@@ -1,0 +1,217 @@
+import SwiftUI
+
+/// Every print this iPad watched, newest first, grouped by day.
+struct HistoryView: View {
+    @Environment(LibraryModel.self) private var library
+    @Environment(Router.self) private var router
+    @State private var filter = Filter.all
+    @State private var search = ""
+    @State private var confirmClear = false
+    private var history: PrintHistory { .shared }
+
+    enum Filter: String, CaseIterable, Identifiable {
+        case all, finished, failed, cancelled
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+        func includes(_ outcome: PrintHistory.Entry.Outcome) -> Bool {
+            switch self {
+            case .all: true
+            case .finished: outcome == .finished
+            case .failed: outcome == .failed
+            case .cancelled: outcome == .cancelled
+            }
+        }
+    }
+
+    private var shown: [PrintHistory.Entry] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return history.entries.filter {
+            filter.includes($0.outcome) && (q.isEmpty || $0.name.lowercased().contains(q))
+        }
+    }
+
+    /// Entries grouped by calendar day, newest day first. Entries are already
+    /// newest first, so one pass keeps both orders.
+    private struct DayGroup: Identifiable {
+        let day: Date
+        var entries: [PrintHistory.Entry]
+        var id: Date { day }
+    }
+
+    private func days(_ list: [PrintHistory.Entry]) -> [DayGroup] {
+        var out: [DayGroup] = []
+        let calendar = Calendar.current
+        for entry in list {
+            let day = calendar.startOfDay(for: entry.ended)
+            if out.last?.day == day {
+                out[out.count - 1].entries.append(entry)
+            } else {
+                out.append(DayGroup(day: day, entries: [entry]))
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        let list = shown
+        List {
+            Section {
+                SummaryRow(summary: history.summary(of: list))
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+
+            ForEach(days(list)) { group in
+                Section(dayTitle(group.day)) {
+                    ForEach(group.entries) { entry in
+                        HistoryRow(entry: entry)
+                            .contextMenu { menu(for: entry) }
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { history.delete([entry.id]) }
+                            }
+                    }
+                }
+            }
+        }
+        .screenBackground()
+        .animation(.dsSpring, value: list.map(\.id))
+        .searchable(text: $search, prompt: "Search prints")
+        .overlay {
+            if history.entries.isEmpty {
+                ContentUnavailableView {
+                    Label("No prints yet", systemImage: "clock.arrow.circlepath")
+                } description: {
+                    Text("Prints show up here when they finish, fail or are cancelled while the app is connected.")
+                }
+            } else if list.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
+        }
+        .navigationTitle("History")
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Show", selection: $filter) {
+                    ForEach(Filter.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 420)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Clear history", systemImage: "trash", role: .destructive) { confirmClear = true }
+                        .disabled(history.entries.isEmpty)
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+            }
+        }
+        .confirmationDialog("Clear print history?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear \(history.entries.count) prints", role: .destructive) { history.clear() }
+        } message: {
+            Text("This can't be undone.")
+        }
+    }
+
+    @ViewBuilder
+    private func menu(for entry: PrintHistory.Entry) -> some View {
+        if let saved = library.model(matchingJob: entry.name) {
+            Button("Print again", systemImage: "printer") {
+                guard let data = library.data(for: saved) else { return }
+                router.incomingData = .init(data: data, name: saved.name + ".gcode.3mf")
+                router.section = .print
+            }
+        }
+        Button("Copy name", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.name }
+        Button("Delete", systemImage: "trash", role: .destructive) { history.delete([entry.id]) }
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+}
+
+private struct SummaryRow: View {
+    let summary: PrintHistory.Summary
+
+    var body: some View {
+        Grid(horizontalSpacing: 12) {
+            GridRow {
+                StatTile(title: "Prints", icon: "number", value: "\(summary.count)",
+                         detail: "\(summary.finished) finished", numeric: Double(summary.count))
+                StatTile(title: "Success rate", icon: "checkmark.seal", value: rate,
+                         detail: "Cancels not counted")
+                StatTile(title: "Print time", icon: "clock", value: hours,
+                         detail: "Where the start was seen")
+            }
+        }
+    }
+
+    private var rate: String {
+        summary.successRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "–"
+    }
+
+    private var hours: String {
+        Format.duration(minutes: UInt32(summary.printTime / 60))
+    }
+}
+
+private struct HistoryRow: View {
+    let entry: PrintHistory.Entry
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(color)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name).font(.body.weight(.medium)).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(duration).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(entry.name), \(entry.outcome.title), \(duration)")
+    }
+
+    private var icon: String {
+        switch entry.outcome {
+        case .finished: "checkmark.circle.fill"
+        case .failed: "xmark.octagon.fill"
+        case .cancelled: "stop.circle"
+        }
+    }
+
+    private var color: Color {
+        switch entry.outcome {
+        case .finished: .green
+        case .failed: .red
+        case .cancelled: .secondary
+        }
+    }
+
+    private var subtitle: String {
+        let end = entry.ended.formatted(date: .omitted, time: .shortened)
+        var parts: [String] = []
+        if let start = entry.started {
+            parts.append("\(start.formatted(date: .omitted, time: .shortened)) to \(end)")
+        } else {
+            parts.append("Ended \(end)")
+        }
+        if entry.outcome != .finished { parts.append(entry.outcome.title) }
+        if let code = entry.errorCode { parts.append("Error \(code)") }
+        if let layers = entry.totalLayers { parts.append("\(layers) layers") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var duration: String {
+        guard let d = entry.duration else { return "–" }
+        return Format.duration(minutes: UInt32(max(0, d) / 60))
+    }
+}

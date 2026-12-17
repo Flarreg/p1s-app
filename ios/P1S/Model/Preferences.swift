@@ -35,6 +35,11 @@ enum PrefKey {
     static let confirmExplorePrint = "pref.print.confirmExplore"
     // Camera
     static let cameraAutoStart = "pref.camera.autoStart"
+    static let cameraFrameRate = "pref.camera.frameRate"
+    // Performance
+    static let lowPowerEffects = "pref.performance.lowPower"
+    // History
+    static let keepHistory = "pref.history.keep"
     // Banners
     static let bannerDuration = "pref.banner.duration"
     static let successBanners = "pref.banner.success"
@@ -49,7 +54,8 @@ enum PrefKey {
         theme, accent, background, surface, motion, haptics, density,
         dashCamera, dashAMS, dashFans, dashDetails, keepAwake, temperatureUnit,
         printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
-        printLayerInspect, confirmExplorePrint, cameraAutoStart, bannerDuration, successBanners, notifyWhenDue,
+        printLayerInspect, confirmExplorePrint, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
+        bannerDuration, successBanners, notifyWhenDue,
         startScreen, sidebarOrder, sidebarHidden,
     ]
 }
@@ -150,6 +156,27 @@ enum KeepAwake: String, CaseIterable, Identifiable {
     }
 }
 
+enum CameraFrameRate: String, CaseIterable, Identifiable {
+    case full, balanced, saver
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .full: "Full"
+        case .balanced: "15 fps"
+        case .saver: "5 fps"
+        }
+    }
+    /// Shortest gap between frames that are decoded and drawn. Frames that
+    /// arrive sooner are dropped before decoding, so they cost no CPU.
+    var minimumInterval: TimeInterval {
+        switch self {
+        case .full: 0
+        case .balanced: 1.0 / 15
+        case .saver: 1.0 / 5
+        }
+    }
+}
+
 enum TemperatureUnit: String, CaseIterable, Identifiable {
     case celsius, fahrenheit
     var id: String { rawValue }
@@ -190,6 +217,15 @@ enum Prefs {
     static var bannerDuration: BannerDuration { choice(PrefKey.bannerDuration, .normal) }
     static var successBanners: Bool { bool(PrefKey.successBanners, true) }
     static var notifyWhenDue: Bool { bool(PrefKey.notifyWhenDue, false) }
+    static var lowPowerEffects: Bool { bool(PrefKey.lowPowerEffects, true) }
+    static var keepHistory: Bool { bool(PrefKey.keepHistory, true) }
+    /// The camera frame rate, slowed to 5 fps in Low Power Mode when
+    /// Settings › Performance says so.
+    static var cameraFrameRate: CameraFrameRate {
+        let chosen: CameraFrameRate = choice(PrefKey.cameraFrameRate, .full)
+        if lowPowerEffects && ProcessInfo.processInfo.isLowPowerModeEnabled { return .saver }
+        return chosen
+    }
     static var startScreen: Router.Section {
         let s: Router.Section = choice(PrefKey.startScreen, .dashboard)
         return Router.Section.visible().contains(s) ? s : .dashboard

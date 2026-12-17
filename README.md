@@ -25,7 +25,7 @@ real P1S**. The iPad app is in progress.
 | `p1s-explore` | The Explore tab's core: model sites, Thingiverse API search, picking and unpacking the right file, sending unsliced files to the slice server. No networking of its own: the app does the HTTP. |
 | `p1s-slicer` | A small slice server for your PC or Steam Deck. It runs OrcaSlicer or Bambu Studio so the iPad can print STL and unsliced 3MF files. |
 | `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, `p1s-library` and `p1s-explore`, used by the iPad app. |
-| `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, Explore, library, queue, SD card, controls. |
+| `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, Explore, library, queue, print history, SD card, controls. |
 
 ## Before you start: put the printer in LAN Only + Developer Mode
 
@@ -204,7 +204,17 @@ The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`,
 
 - **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and runs on iPadOS 17 and 18, where the same views use a regular material with a hairline edge.
 - **Native structure.** Grouped `Form`s for settings, `ContentUnavailableView` for empty and waiting states, `ProgressView` for loading, system fonts with Dynamic Type, system background colours, sidebar and detail navigation with live badges (print progress, prints waiting), pointer highlights on tappable tiles, and VoiceOver labels that read each tile as one line.
-- **Keyboard.** ⌘1 to ⌘9 jump to sidebar items; ⌘R refreshes the printer status; ⌘L switches the chamber light; ⇧⌘P pauses or resumes the print.
+- **Keyboard.** ⌘1 to ⌘9 jump to sidebar items; ⌘R refreshes the printer status; ⌘L switches the chamber light; ⇧⌘P pauses or resumes the print; ⌘F opens the camera full screen, Esc closes it.
+- **Quality of life.** Drop a `.3mf` from Files (or another app in Split View) anywhere on the window to open it on Print a file. One-tap preheat for PLA, PETG, ABS, ASA and TPU, plus Cool down, in Controls. Double-tap the camera for full screen with pinch zoom up to 4x. History logs every print with its outcome, time and a Print again action when the file is in the library.
+
+### Performance on iPad 10th generation
+
+The app is tuned for the A14 Bionic with 4 GB of memory, the slowest iPad it targets.
+
+- **Camera.** JPEG frames are decoded on the callback thread with ImageIO, straight to 1280 px on the long side, and handed to the main thread ready to draw. A frame that arrives while the last one is still in flight is dropped, never queued. Settings › Camera can cap the rate at 15 or 5 fps, and frames over the cap are dropped before decoding.
+- **Status.** The printer repeats its full report about once a second; reports equal to the last one are dropped before they reach SwiftUI. The sidebar badges and the keep-awake switch are their own small views, so a report redraws them and not the whole split view.
+- **Pictures.** Library tiles decode at 400 px, the print sheet's plate render at 120 pt, Explore cards at the drawn size. All go through one `NSCache` (48 MB, 400 images) that iOS empties on a memory warning. Explore no longer uses `AsyncImage`, which kept no cache and decoded full size on every scroll back.
+- **Effects.** Glass gives way to solid fills when Reduce Transparency is on, and, unless turned off in Settings › Performance, in Low Power Mode, which also stops looping animations and slows the camera to 5 fps.
 - **Restrained motion.** Movement only where something changes: numbers roll when they update, progress fills, fan icons turn while the fan runs, and the live camera dot pulses. No decorative loops, and Reduce Motion (or Settings › Appearance › Motion) turns the rest off.
 
 ### Design rules
@@ -236,6 +246,7 @@ Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: 
 | | Density: Comfortable, Compact | card and tile padding, grid gap and tile width on the dashboard |
 | | Motion: Full, Reduced | turning fan icons and the live camera pulse; system Reduce Motion always wins |
 | | Haptics | every `dsHaptic` tap (print start, finish, errors, selection) |
+| Performance | Lighter effects in Low Power Mode | solid surfaces, reduced motion and a 5 fps camera while Low Power Mode is on (`EffectsPreference`, `MotionPreference`, `PowerState`) |
 | Sidebar | Open on | the first screen at launch (`Router`) |
 | | Show / hide, drag to reorder | the sidebar list; Dashboard and Settings can't be hidden |
 | Dashboard | Fan tiles, AMS, camera, details | which cards `DashboardView` shows |
@@ -244,11 +255,13 @@ Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: 
 | Print defaults | AMS, bed levelling, flow and vibration calibration, timelapse, first-layer inspection | starting options for every print (`preferredPrintRequest`) |
 | | Ask before printing from Explore | a confirmation before Explore's one-tap print |
 | Camera | Start when opening Camera | whether `CameraView` connects on appear |
+| | Frame rate: Full, 15 fps, 5 fps | frames dropped before decoding in `CameraBridge` |
 | Alerts and banners | Duration: 2, 3 or 6 s (errors twice as long) | `PrinterModel.show` |
 | | Confirmations | hides success banners; errors always show |
 | | Notify when a print is due to finish | a local notification at the reported finish time when you leave the app mid-print (`PrintNotifier.swift`); cancelled on return |
+| Print history | Keep print history, clear | `PrintHistory.swift`, stored in Application Support/print-history.json (latest 400) |
 | Explore and slicer | Thingiverse token, slicer server | `ExploreSettingsView` |
-| Storage | clear model pictures, clear temporary files, reset all settings | `URLCache`, the temp folder, every `pref.` key |
+| Storage | clear model pictures, clear temporary files, reset all settings | `URLCache` and `ImageCache`, the temp folder, every `pref.` key |
 | About | version, build, iPadOS, Liquid Glass status | read-only |
 
 ## How it talks to the printer

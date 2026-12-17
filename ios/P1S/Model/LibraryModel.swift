@@ -23,7 +23,6 @@ final class LibraryModel {
 
     private let printer: PrinterModel
     private var library: PrintLibrary?
-    private var thumbnails: [String: UIImage] = [:]
 
     init(printer: PrinterModel) {
         self.printer = printer
@@ -105,20 +104,44 @@ final class LibraryModel {
 
     func remove(_ model: SavedModel) {
         run { try $0.removeModel(id: model.id) }
-        thumbnails[model.id] = nil
+        ImageCache.shared.remove(Self.thumbnailKey(model.id))
+    }
+
+    /// The saved model a printer job name most likely came from. Job names
+    /// carry the file name ("Benchy.gcode.3mf"), so extensions are dropped
+    /// and case ignored before comparing.
+    func model(matchingJob jobName: String) -> SavedModel? {
+        let target = Self.stem(jobName)
+        guard !target.isEmpty else { return nil }
+        let candidates = library?.models(favoritesOnly: false, search: target) ?? []
+        return candidates.first { Self.stem($0.name) == target }
+    }
+
+    private static func stem(_ name: String) -> String {
+        var s = name.lowercased()
+        for ext in [".3mf", ".gcode", ".stl"] {
+            while s.hasSuffix(ext) { s.removeLast(ext.count) }
+        }
+        return s.trimmingCharacters(in: .whitespaces)
     }
 
     func data(for model: SavedModel) -> Data? {
         try? library?.modelBytes(id: model.id)
     }
 
+    /// The plate render saved with a model, decoded at 400 px (tiles are
+    /// 180 pt at 2x) and kept in the shared `ImageCache`. The cache is not
+    /// observed, so filling it from a view body does not trigger a redraw.
     func thumbnail(for model: SavedModel) -> UIImage? {
-        if let cached = thumbnails[model.id] { return cached }
+        let key = Self.thumbnailKey(model.id)
+        if let cached = ImageCache.shared.image(for: key) { return cached }
         guard model.hasThumbnail, let png = library?.thumbnail(id: model.id),
-              let image = UIImage(data: png) else { return nil }
-        thumbnails[model.id] = image
+              let image = ImageDecoder.downsample(png, maxPixel: 400) else { return nil }
+        ImageCache.shared.insert(image, for: key)
         return image
     }
+
+    private static func thumbnailKey(_ id: String) -> String { "library:" + id }
 
     // MARK: Queue
 
