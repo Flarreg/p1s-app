@@ -190,7 +190,11 @@ final class LibraryModel {
             }
         }
         do {
-            return try await library.printNow(modelId: model.id, request: request, session: session, progress: bridge)
+            let result = try await library.printNow(modelId: model.id, request: request, session: session, progress: bridge)
+            if case .started = result {
+                printer.lastSent = .init(source: .library(id: model.id, plate: request.plate), name: model.name)
+            }
+            return result
         } catch {
             printer.show(error)
             return nil

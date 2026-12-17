@@ -24,6 +24,15 @@ final class PrinterModel {
     /// Name of the command in flight, to disable buttons and show a spinner.
     private(set) var pending: String?
 
+    /// The file this app last started, so the dashboard can follow the
+    /// print layer by layer in 3D. Cleared when that print ends.
+    struct SentJob: Identifiable {
+        let source: ModelPreview.Source
+        let name: String
+        var id: String { source.key }
+    }
+    var lastSent: SentJob?
+
     private var session: PrinterSession?
     private var observer: ObserverBridge?
     private var camera: CameraBridge?
@@ -156,6 +165,7 @@ final class PrinterModel {
         guard snapshot != status else { return }
         let previous = status
         status = snapshot
+        if previous?.jobActive == true, !snapshot.jobActive { lastSent = nil }
         PrintHistory.shared.observe(previous: previous, current: snapshot)
         onStatusChange?()
     }
@@ -202,7 +212,9 @@ final class PrinterModel {
             let fraction = total == 0 ? 0 : Double(sent) / Double(total)
             Task { @MainActor in progress(fraction) }
         }
-        return try await session.printFile(bytes: data, fileName: fileName, request: request, progress: bridge)
+        let result = try await session.printFile(bytes: data, fileName: fileName, request: request, progress: bridge)
+        lastSent = SentJob(source: .file(name: fileName, data: data, plate: request.plate), name: fileName)
+        return result
     }
 
     func listFiles() async throws -> [SdFile] {
@@ -218,7 +230,9 @@ final class PrinterModel {
     /// Print a file that is already on the SD card, without uploading it again.
     func printSdFile(_ data: Data, sdName: String, request: PrintRequest) async throws -> CommandResult {
         guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
-        return try await session.printSdFile(bytes: data, sdName: sdName, request: request)
+        let result = try await session.printSdFile(bytes: data, sdName: sdName, request: request)
+        lastSent = SentJob(source: .file(name: sdName, data: data, plate: request.plate), name: sdName)
+        return result
     }
 
     func deleteFile(_ name: String) async throws {

@@ -219,6 +219,21 @@ impl PrintLibrary {
         crate::shape::read("model.gcode.3mf", &bytes, plate)
     }
 
+    /// The print path of a saved model's plate, for the layer-by-layer
+    /// view. `None` when the model isn't sliced.
+    pub fn print_path(&self, id: String, plate: u32) -> Result<Option<crate::print_path::PrintPath>, P1sError> {
+        let bytes = self.lock().model_bytes(&id)?;
+        crate::print_path::read("model.gcode.3mf", &bytes, plate)
+    }
+
+    /// Whether a saved model's plate has a print path to show.
+    pub fn has_print_path(&self, id: String, plate: u32) -> bool {
+        match self.lock().model_bytes(&id) {
+            Ok(bytes) => toolpath::has_print_path("model.gcode.3mf", &bytes, plate),
+            Err(_) => false,
+        }
+    }
+
     pub fn thumbnail(&self, id: String) -> Option<Vec<u8>> {
         self.lock().thumbnail(&id)
     }

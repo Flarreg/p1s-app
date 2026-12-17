@@ -46,15 +46,31 @@ struct ModelPreview: View {
     var height: CGFloat = 360
     /// False inside the full-screen view, which has its own close button.
     var allowsFullScreen = true
+    /// Opens on this view instead of the one chosen in Settings, so full
+    /// screen keeps what was showing.
+    var initialMode: ViewerStartMode?
+    /// The layer the printer is on, when this file is printing now.
+    var liveLayer: UInt32?
 
     @Environment(LibraryModel.self) private var library
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(PrefKey.viewerHintSeen) private var hintSeen = false
     @AppStorage(PrefKey.lowPowerEffects) private var lowPowerEffects = true
+    @AppStorage(PrefKey.viewerStartMode) private var startMode = ViewerStartMode.model
     @State private var state: LoadState = .loading
+    @State private var pathState: PathState = .idle
+    @State private var hasPath = false
+    @State private var mode = ViewerStartMode.model
     @State private var command = ViewerCommand()
     @State private var fullScreen = false
     @State private var showHint = false
+    @State private var snapshotID = 0
+    @State private var snapshot: Snapshot?
+
+    struct Snapshot: Identifiable {
+        let id = UUID()
+        let image: UIImage
+    }
 
     private enum LoadState {
         case loading
@@ -63,6 +79,16 @@ struct ModelPreview: View {
         case failed(String)
     }
 
+    private enum PathState {
+        case idle
+        case loading
+        case path(PrintPath)
+        case none
+        case failed(String)
+    }
+
+    private var lowPower: Bool { lowPowerEffects && PowerState.shared.lowPower }
+
     var body: some View {
         content
             .frame(maxWidth: .infinity)
@@ -70,22 +96,70 @@ struct ModelPreview: View {
             .background(Color.primary.opacity(0.04), in: DS.tile)
             .clipShape(DS.tile)
             .task(id: source.key) { await load() }
+            .onChange(of: mode) { _, new in
+                if new == .layers { Task { await loadPath() } }
+            }
+            .sheet(item: $snapshot) { shot in
+                SnapshotSheet(image: shot.image, name: name)
+            }
             .fullScreenCover(isPresented: $fullScreen) {
-                FullScreenPreview(source: source, name: name, picture: picture)
+                FullScreenPreview(source: source, name: name, picture: picture, mode: mode)
             }
     }
 
     @ViewBuilder private var content: some View {
+        ZStack {
+            if mode == .layers && hasPath {
+                layers
+            } else {
+                model
+            }
+            VStack {
+                HStack(alignment: .top, spacing: 8) {
+                    if hasPath, hasShape {
+                        modePicker
+                    }
+                    if showHint {
+                        Label("Drag to turn · Pinch to zoom", systemImage: "hand.draw")
+                            .font(.footnote.weight(.medium))
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .glassSurface(in: Capsule())
+                            .transition(.opacity)
+                    }
+                    Spacer()
+                    if showsViewer {
+                        controls
+                    }
+                }
+                Spacer()
+            }
+            .padding(12)
+        }
+    }
+
+    private var hasShape: Bool {
+        if case .shape = state { return true }
+        return false
+    }
+
+    /// Whether a 3D view (model or layers) is on screen, so the camera
+    /// controls apply.
+    private var showsViewer: Bool {
+        if mode == .layers && hasPath {
+            if case .path = pathState { return true }
+            return false
+        }
+        return hasShape
+    }
+
+    @ViewBuilder private var model: some View {
         switch state {
         case .loading:
-            VStack(spacing: 10) {
-                ProgressView()
-                Text("Reading the model").font(.footnote).foregroundStyle(.secondary)
-            }
+            loading("Reading the model")
         case .shape(let shape):
             ZStack {
                 ModelViewer(shape: shape, color: Self.color(shape, scheme: colorScheme), command: command,
-                            lowPower: lowPowerEffects && PowerState.shared.lowPower)
+                            lowPower: lowPower, snapshotID: snapshotID) { snapshot = Snapshot(image: $0) }
                     .accessibilityLabel("3D preview of \(name.isEmpty ? "the model" : name)")
                     .accessibilityValue(Self.sizeText(shape))
                     .accessibilityHint("Drag to turn, pinch to zoom, double-tap to reset.")
@@ -98,19 +172,58 @@ struct ModelPreview: View {
         }
     }
 
+    @ViewBuilder private var layers: some View {
+        switch pathState {
+        case .idle, .loading:
+            loading("Reading the print path")
+        case .path(let path):
+            LayerPreview(path: path, name: name, command: command, lowPower: lowPower, roomy: height >= 480,
+                         liveLayer: liveLayer, snapshotID: snapshotID) { snapshot = Snapshot(image: $0) }
+                .id(source.key)
+        case .none:
+            fallback(message: "This plate isn't sliced, so there's no print path to show.")
+        case .failed(let message):
+            fallback(message: message)
+        }
+    }
+
+    private func loading(_ text: String) -> some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text(text).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var modePicker: some View {
+        HStack(spacing: 2) {
+            ForEach(ViewerStartMode.allCases) { m in
+                Button {
+                    withAnimation(.dsSpring) { mode = m }
+                } label: {
+                    Label(m == .model ? "Model" : "Layers", systemImage: m == .model ? "cube" : "square.stack.3d.up")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background {
+                            if mode == m {
+                                Capsule().fill(Color.accentColor.opacity(0.22))
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(mode == m ? Color.accentColor : Color.primary)
+                .accessibilityAddTraits(mode == m ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .glassSurface(in: Capsule(), interactive: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Show")
+    }
+
     private func overlay(_ shape: ModelShape) -> some View {
         VStack {
-            HStack(alignment: .top) {
-                if showHint {
-                    Label("Drag to turn · Pinch to zoom", systemImage: "hand.draw")
-                        .font(.footnote.weight(.medium))
-                        .padding(.horizontal, 12).frame(height: 32)
-                        .glassSurface(in: Capsule())
-                        .transition(.opacity)
-                }
-                Spacer()
-                controls
-            }
             Spacer()
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -154,6 +267,10 @@ struct ModelPreview: View {
                 Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44)
             }
             .accessibilityLabel("Reset view")
+            Button { snapshotID += 1 } label: {
+                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Share a picture of this view")
             if allowsFullScreen {
                 Button { fullScreen = true } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 44, height: 44)
@@ -182,14 +299,27 @@ struct ModelPreview: View {
 
     @MainActor private func load() async {
         let key = source.key
+        pathState = .idle
+        let source = source
+        let lib = library.printLibrary
+        // Reading the zip's directory is quick; ask before the shape so the
+        // mode picker is right from the start.
+        hasPath = await Task.detached(priority: .userInitiated) { () -> Bool in
+            switch source {
+            case .library(let id, let plate): return lib?.hasPrintPath(id: id, plate: plate) ?? false
+            case .file(let name, let data, let plate): return modelHasPrintPath(fileName: name, bytes: data, plate: plate)
+            }
+        }.value
+        guard !Task.isCancelled else { return }
+        mode = hasPath ? (initialMode ?? startMode) : .model
+        if mode == .layers { Task { await loadPath() } }
+
         if let hit = ShapeCache.shared.shape(for: key) {
             state = .shape(hit)
             startHint()
             return
         }
         state = .loading
-        let source = source
-        let lib = library.printLibrary
         // Big files take a moment to read; keep it off the main thread.
         let result = await Task.detached(priority: .userInitiated) { () -> Result<ModelShape?, Error> in
             Result {
@@ -207,8 +337,44 @@ struct ModelPreview: View {
             startHint()
         case .success(nil):
             state = .noShape
+            // Only print instructions: the print path is the only view.
+            if hasPath { mode = .layers }
         case .failure(let error):
             state = .failed("Couldn't read the model's shape. \(describe(error))")
+        }
+    }
+
+    @MainActor private func loadPath() async {
+        switch pathState {
+        case .idle, .failed: break
+        default: return
+        }
+        let key = source.key
+        if let hit = PathCache.shared.path(for: key) {
+            pathState = .path(hit)
+            return
+        }
+        pathState = .loading
+        let source = source
+        let lib = library.printLibrary
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<PrintPath?, Error> in
+            Result {
+                switch source {
+                case .library(let id, let plate): return try lib?.printPath(id: id, plate: plate)
+                case .file(let name, let data, let plate): return try modelPrintPath(fileName: name, bytes: data, plate: plate)
+                }
+            }
+        }.value
+        guard key == self.source.key else { return }
+        switch result {
+        case .success(let path?):
+            PathCache.shared.insert(path, for: key)
+            pathState = .path(path)
+            startHint()
+        case .success(nil):
+            pathState = .none
+        case .failure(let error):
+            pathState = .failed("Couldn't read the print path. \(describe(error))")
         }
     }
 
@@ -253,13 +419,14 @@ private struct FullScreenPreview: View {
     let source: ModelPreview.Source
     let name: String
     let picture: UIImage?
+    let mode: ViewerStartMode
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
                 ModelPreview(source: source, name: name, picture: picture,
-                             height: geo.size.height, allowsFullScreen: false)
+                             height: geo.size.height, allowsFullScreen: false, initialMode: mode)
             }
             .padding()
             .screenBackground()
@@ -267,5 +434,35 @@ private struct FullScreenPreview: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
+    }
+}
+
+/// A picture of the 3D view, ready to share or save.
+private struct SnapshotSheet: View {
+    let image: UIImage
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var title: String { name.isEmpty ? "3D preview" : name }
+
+    var body: some View {
+        NavigationStack {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .clipShape(DS.tile)
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .screenBackground()
+                .navigationTitle("Picture")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        ShareLink(item: Image(uiImage: image), preview: SharePreview(title, image: Image(uiImage: image)))
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

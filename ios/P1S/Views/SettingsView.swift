@@ -537,6 +537,10 @@ private struct PrintingSettings: View {
     @AppStorage(PrefKey.printLayerInspect) private var layerInspect = PrintingSettings.base.layerInspect
     @AppStorage(PrefKey.confirmExplorePrint) private var askExplore = false
     @AppStorage(PrefKey.previewBeforePrint) private var previewExplore = true
+    @AppStorage(PrefKey.viewerStartMode) private var startMode = ViewerStartMode.model
+    @AppStorage(PrefKey.pathColoring) private var coloring = PathColoring.features
+    @AppStorage(PrefKey.pathSingleLayer) private var singleLayer = false
+    @AppStorage(PrefKey.pathSpeed) private var speed = PathPlaySpeed.normal
 
     var body: some View {
         Form {
@@ -560,6 +564,23 @@ private struct PrintingSettings: View {
                 Text("Explore")
             } footer: {
                 Text("With the 3D model on, Print downloads and slices the model, then shows it on the plate with its size, time and filament, and starts it when you tap Print. Turn both off for one tap: Print downloads, slices and starts the model right away.")
+            }
+
+            Section {
+                Picker("Sliced files open on", selection: $startMode) {
+                    ForEach(ViewerStartMode.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Colour the print path by", selection: $coloring) {
+                    ForEach(PathColoring.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Show only the current layer", isOn: $singleLayer)
+                Picker("Play speed", selection: $speed) {
+                    ForEach(PathPlaySpeed.allCases) { Text($0.title).tag($0) }
+                }
+            } header: {
+                Text("3D preview")
+            } footer: {
+                Text("The print path is what the nozzle will do, layer by layer, read from the file's G-code. Files with only print instructions always open on it. Changes here also apply to a preview that's already open.")
             }
 
             Section {

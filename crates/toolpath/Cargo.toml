@@ -1,0 +1,15 @@
+[package]
+name = "toolpath"
+description = "Read the print path out of sliced G-code (plain or inside a Bambu 3MF) into colour-coded line segments by layer, simplified for drawing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+threemf.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

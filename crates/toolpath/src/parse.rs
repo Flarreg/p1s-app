@@ -1,0 +1,457 @@
+//! A streaming G-code reader that keeps only what the preview draws: the
+//! extruding moves, as polylines tagged with their feature, filament and
+//! layer.
+
+use std::io::BufRead;
+
+use crate::feature::Feature;
+
+/// Arcs are cut into steps no longer than this, and no wider than
+/// `ARC_MAX_STEP_RAD`.
+const ARC_STEP_MM: f32 = 0.4;
+const ARC_MAX_STEP_RAD: f32 = 12.0 * std::f32::consts::PI / 180.0;
+/// Paths are simplified this much while reading: well under a line width,
+/// so nothing visible changes, but arcs written as many short moves shrink.
+pub(crate) const READ_TOLERANCE_MM: f32 = 0.015;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Path {
+    pub start: u32,
+    pub len: u32,
+    pub feature: Feature,
+    pub tool: u8,
+    pub layer: u32,
+}
+
+/// Everything read from one G-code file.
+#[derive(Debug, Default)]
+pub(crate) struct Parsed {
+    pub points: Vec<[f32; 3]>,
+    pub paths: Vec<Path>,
+    /// Z of each layer, by layer number from 0.
+    pub layer_z: Vec<f32>,
+    /// Estimated seconds from the start when each layer ends, from move
+    /// lengths and feed rates (no acceleration, so it runs short; callers
+    /// scale it to the slicer's total when they have one).
+    pub layer_end_s: Vec<f64>,
+    pub total_s: f64,
+    pub moves: u64,
+    pub filament_mm: f64,
+}
+
+struct Reader {
+    out: Parsed,
+    absolute: bool,
+    absolute_e: bool,
+    pos: [f32; 3],
+    e: f32,
+    feed_mm_s: f32,
+    feature: Feature,
+    tool: u8,
+    /// A layer marker was seen and the next extrusion starts a new layer.
+    layer_pending: bool,
+    /// Whether the file marks its layers with comments. Until the first
+    /// marker, layers come from rises in Z.
+    has_markers: bool,
+    layer: Option<u32>,
+    /// The path being read, simplified when it ends.
+    current: Vec<[f32; 3]>,
+    current_key: Option<(Feature, u8, u32)>,
+    scratch: Vec<[f32; 3]>,
+}
+
+pub(crate) fn read<R: BufRead>(mut input: R) -> std::io::Result<Parsed> {
+    let mut r = Reader {
+        out: Parsed::default(),
+        absolute: true,
+        absolute_e: true,
+        pos: [0.0; 3],
+        e: 0.0,
+        feed_mm_s: 50.0,
+        feature: Feature::Other,
+        tool: 0,
+        layer_pending: false,
+        has_markers: false,
+        layer: None,
+        current: Vec::with_capacity(4096),
+        current_key: None,
+        scratch: Vec::with_capacity(4096),
+    };
+    let mut line = Vec::with_capacity(256);
+    loop {
+        line.clear();
+        if input.read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        r.line(&line);
+    }
+    r.end_path();
+    if let Some(l) = r.layer {
+        r.out.layer_end_s[l as usize] = r.out.total_s;
+    }
+    Ok(r.out)
+}
+
+impl Reader {
+    fn line(&mut self, raw: &[u8]) {
+        let (code, comment) = match raw.iter().position(|&b| b == b';') {
+            Some(i) => (&raw[..i], Some(&raw[i + 1..])),
+            None => (raw, None),
+        };
+        if let Some(c) = comment {
+            if code.iter().all(u8::is_ascii_whitespace) {
+                self.comment(c);
+            }
+        }
+        let code = trim(code);
+        if code.is_empty() {
+            return;
+        }
+        let mut words = code.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty());
+        let Some(cmd) = words.next() else { return };
+        let letter = cmd[0].to_ascii_uppercase();
+        let num = parse_u32(&cmd[1..]);
+        match (letter, num) {
+            (b'G', Some(0 | 1)) => self.linear(words),
+            (b'G', Some(2)) => self.arc(words, true),
+            (b'G', Some(3)) => self.arc(words, false),
+            (b'G', Some(28)) => {
+                self.end_path();
+                self.pos = [0.0; 3];
+            }
+            (b'G', Some(90)) => self.absolute = true,
+            (b'G', Some(91)) => self.absolute = false,
+            (b'G', Some(92)) => {
+                for w in words {
+                    let v = parse_f32(&w[1..]);
+                    match (w[0].to_ascii_uppercase(), v) {
+                        (b'E', Some(v)) => self.e = v,
+                        (b'X', Some(v)) => self.pos[0] = v,
+                        (b'Y', Some(v)) => self.pos[1] = v,
+                        (b'Z', Some(v)) => self.pos[2] = v,
+                        _ => {}
+                    }
+                }
+            }
+            (b'M', Some(82)) => self.absolute_e = true,
+            (b'M', Some(83)) => self.absolute_e = false,
+            // Filament changes. Bambu also uses T255 and T1000 in its start
+            // G-code for other things; real slots are 0 to 15.
+            (b'T', Some(t)) if t < 16 && self.tool != t as u8 => {
+                self.end_path();
+                self.tool = t as u8;
+            }
+            _ => {}
+        }
+    }
+
+    fn comment(&mut self, c: &[u8]) {
+        let c = trim(c);
+        let text = std::str::from_utf8(c).unwrap_or("");
+        let upper_starts = |p: &str| text.len() >= p.len() && text[..p.len()].eq_ignore_ascii_case(p);
+        if upper_starts("FEATURE:") {
+            self.feature = Feature::from_comment(&text[8..]);
+        } else if upper_starts("TYPE:") {
+            self.feature = Feature::from_comment(&text[5..]);
+        } else if text.eq_ignore_ascii_case("CHANGE_LAYER")
+            || text.eq_ignore_ascii_case("LAYER_CHANGE")
+            || upper_starts("LAYER:")
+        {
+            if !self.has_markers {
+                // Everything before the first marker is the printer's start
+                // routine (purge lines, nozzle wipes): leave it out.
+                self.has_markers = true;
+                self.current.clear();
+                self.current_key = None;
+                self.out.points.clear();
+                self.out.paths.clear();
+                self.out.layer_z.clear();
+                self.out.layer_end_s.clear();
+                self.layer = None;
+            }
+            self.layer_pending = true;
+        }
+    }
+
+    fn words<'a>(&self, words: impl Iterator<Item = &'a [u8]>) -> Move {
+        let mut m = Move::default();
+        for w in words {
+            let Some(v) = parse_f32(&w[1..]) else { continue };
+            match w[0].to_ascii_uppercase() {
+                b'X' => m.x = Some(v),
+                b'Y' => m.y = Some(v),
+                b'Z' => m.z = Some(v),
+                b'E' => m.e = Some(v),
+                b'F' => m.f = Some(v),
+                b'I' => m.i = v,
+                b'J' => m.j = v,
+                _ => {}
+            }
+        }
+        m
+    }
+
+    /// Where a move ends, and how much filament it pushes.
+    fn target(&mut self, m: &Move) -> ([f32; 3], f32) {
+        let mut to = self.pos;
+        for (axis, v) in [m.x, m.y, m.z].into_iter().enumerate() {
+            if let Some(v) = v {
+                to[axis] = if self.absolute { v } else { self.pos[axis] + v };
+            }
+        }
+        let de = match m.e {
+            Some(v) if self.absolute_e => {
+                let d = v - self.e;
+                self.e = v;
+                d
+            }
+            Some(v) => v,
+            None => 0.0,
+        };
+        if let Some(f) = m.f {
+            if f > 0.0 {
+                self.feed_mm_s = f / 60.0;
+            }
+        }
+        (to, de)
+    }
+
+    fn linear<'a>(&mut self, words: impl Iterator<Item = &'a [u8]>) {
+        let m = self.words(words);
+        let (to, de) = self.target(&m);
+        self.out.moves += 1;
+        self.step(to, de > 1e-5);
+        if de > 0.0 {
+            self.out.filament_mm += de as f64;
+        }
+    }
+
+    fn arc<'a>(&mut self, words: impl Iterator<Item = &'a [u8]>, clockwise: bool) {
+        let m = self.words(words);
+        let from = self.pos;
+        let (to, de) = self.target(&m);
+        self.out.moves += 1;
+        let extruding = de > 1e-5;
+        if de > 0.0 {
+            self.out.filament_mm += de as f64;
+        }
+        let c = [from[0] + m.i, from[1] + m.j];
+        let r = ((from[0] - c[0]).powi(2) + (from[1] - c[1]).powi(2)).sqrt();
+        if r.is_nan() || r <= 1e-4 || !r.is_finite() {
+            self.step(to, extruding);
+            return;
+        }
+        let a0 = (from[1] - c[1]).atan2(from[0] - c[0]);
+        let a1 = (to[1] - c[1]).atan2(to[0] - c[0]);
+        let tau = std::f32::consts::TAU;
+        let mut sweep = a1 - a0;
+        if clockwise {
+            if sweep >= -1e-6 {
+                sweep -= tau;
+            }
+        } else if sweep <= 1e-6 {
+            sweep += tau;
+        }
+        let n = ((sweep.abs() * r / ARC_STEP_MM)
+            .max(sweep.abs() / ARC_MAX_STEP_RAD)
+            .ceil() as usize)
+            .clamp(1, 720);
+        for k in 1..=n {
+            let t = k as f32 / n as f32;
+            let p = if k == n {
+                to
+            } else {
+                let a = a0 + sweep * t;
+                [c[0] + r * a.cos(), c[1] + r * a.sin(), from[2] + (to[2] - from[2]) * t]
+            };
+            self.step(p, extruding);
+        }
+    }
+
+    /// Move the nozzle to `to`, drawing if it extrudes.
+    fn step(&mut self, to: [f32; 3], extruding: bool) {
+        let from = self.pos;
+        let dist = dist(from, to);
+        self.pos = to;
+        if dist <= 0.0 {
+            return;
+        }
+        self.out.total_s += (dist / self.feed_mm_s.max(1.0)) as f64;
+        if let Some(l) = self.layer {
+            self.out.layer_end_s[l as usize] = self.out.total_s;
+        }
+        let xy = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
+        if !extruding || xy < 1e-4 {
+            // Travel, wipes (moves with a retraction) and Z hops break the path.
+            self.end_path();
+            return;
+        }
+        self.enter_layer(to[2]);
+        let key = (self.feature, self.tool, self.layer.unwrap_or(0));
+        if self.current_key != Some(key) {
+            self.end_path();
+            self.current_key = Some(key);
+            self.current.push(from);
+        }
+        self.current.push(to);
+    }
+
+    fn enter_layer(&mut self, z: f32) {
+        let new = match self.layer {
+            None => true,
+            Some(l) => self.layer_pending || (!self.has_markers && z > self.out.layer_z[l as usize] + 0.01),
+        };
+        if new {
+            self.end_path();
+            let l = self.layer.map_or(0, |l| l + 1);
+            self.layer = Some(l);
+            self.out.layer_z.push(z);
+            self.out.layer_end_s.push(self.out.total_s);
+            self.layer_pending = false;
+        }
+    }
+
+    fn end_path(&mut self) {
+        let Some((feature, tool, layer)) = self.current_key.take() else {
+            self.current.clear();
+            return;
+        };
+        if self.current.len() >= 2 {
+            self.scratch.clear();
+            simplify_into(&self.current, READ_TOLERANCE_MM, &mut self.scratch);
+            let start = self.out.points.len() as u32;
+            self.out.points.extend_from_slice(&self.scratch);
+            self.out.paths.push(Path {
+                start,
+                len: self.scratch.len() as u32,
+                feature,
+                tool,
+                layer,
+            });
+        }
+        self.current.clear();
+    }
+}
+
+#[derive(Default)]
+struct Move {
+    x: Option<f32>,
+    y: Option<f32>,
+    z: Option<f32>,
+    e: Option<f32>,
+    f: Option<f32>,
+    i: f32,
+    j: f32,
+}
+
+fn trim(b: &[u8]) -> &[u8] {
+    let start = b.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(b.len());
+    let end = b
+        .iter()
+        .rposition(|c| !c.is_ascii_whitespace())
+        .map_or(start, |e| e + 1);
+    &b[start..end]
+}
+
+fn parse_u32(b: &[u8]) -> Option<u32> {
+    if b.is_empty() || b.len() > 9 {
+        return None;
+    }
+    let mut v = 0u32;
+    for &c in b {
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        v = v * 10 + (c - b'0') as u32;
+    }
+    Some(v)
+}
+
+fn parse_f32(b: &[u8]) -> Option<f32> {
+    std::str::from_utf8(b)
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|v: &f32| v.is_finite())
+}
+
+fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Squared distance from `p` to the segment `a`-`b`.
+fn seg_dist2(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
+    let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+    let t = if len2 > 0.0 {
+        ((ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let d = [ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t];
+    d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+}
+
+/// Drop points that lie within `tol` of the line that replaces them. Each
+/// kept stretch is checked against every point it replaces (at most 32), so
+/// a gentle curve can't drift into a chord.
+pub(crate) fn simplify_into(pts: &[[f32; 3]], tol: f32, out: &mut Vec<[f32; 3]>) {
+    if pts.len() <= 2 || tol <= 0.0 {
+        out.extend_from_slice(pts);
+        return;
+    }
+    let tol2 = tol * tol;
+    out.push(pts[0]);
+    let mut anchor = 0;
+    let mut j = 2;
+    while j < pts.len() {
+        let ok = j - anchor <= 33 && (anchor + 1..j).all(|k| seg_dist2(pts[k], pts[anchor], pts[j]) <= tol2);
+        if ok {
+            j += 1;
+        } else {
+            anchor = j - 1;
+            out.push(pts[anchor]);
+            j = anchor + 2;
+        }
+    }
+    out.push(pts[pts.len() - 1]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simplify_keeps_corners_and_drops_straight_runs() {
+        let pts: Vec<[f32; 3]> = (0..=10)
+            .map(|i| [i as f32, 0.0, 0.2])
+            .chain((1..=10).map(|i| [10.0, i as f32, 0.2]))
+            .collect();
+        let mut out = Vec::new();
+        simplify_into(&pts, 0.01, &mut out);
+        assert_eq!(out, vec![[0.0, 0.0, 0.2], [10.0, 0.0, 0.2], [10.0, 10.0, 0.2]]);
+    }
+
+    #[test]
+    fn simplify_keeps_a_circle_round() {
+        let n = 400;
+        let pts: Vec<[f32; 3]> = (0..=n)
+            .map(|i| {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                [10.0 * a.cos(), 10.0 * a.sin(), 0.2]
+            })
+            .collect();
+        let mut out = Vec::new();
+        simplify_into(&pts, 0.05, &mut out);
+        assert!(out.len() < pts.len() / 3, "{}", out.len());
+        // Every original point stays within the tolerance of the result.
+        for p in &pts {
+            let d = out
+                .windows(2)
+                .map(|w| seg_dist2(*p, w[0], w[1]))
+                .fold(f32::MAX, f32::min);
+            assert!(d.sqrt() <= 0.0501, "{d}");
+        }
+    }
+}

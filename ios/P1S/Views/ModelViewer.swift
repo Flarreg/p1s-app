@@ -57,6 +57,9 @@ struct ModelViewer: UIViewRepresentable {
     let command: ViewerCommand
     /// Lighter anti-aliasing, for Low Power Mode.
     let lowPower: Bool
+    /// A new value takes a picture and passes it to `onSnapshot`.
+    var snapshotID = 0
+    var onSnapshot: ((UIImage) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -64,12 +67,14 @@ struct ModelViewer: UIViewRepresentable {
         let view = SCNView(frame: .zero)
         context.coordinator.build(in: view, shape: shape, color: color, lowPower: lowPower)
         context.coordinator.lastCommand = command
+        context.coordinator.lastSnapshot = snapshotID
         return view
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator
         view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        c.snapshotIfNeeded(snapshotID, deliver: onSnapshot)
         if c.lastCommand != command {
             c.lastCommand = command
             c.move(to: command.angle, animated: true)
@@ -81,55 +86,9 @@ struct ModelViewer: UIViewRepresentable {
         view.scene = nil
     }
 
-    final class Coordinator: NSObject {
-        var lastCommand = ViewerCommand()
-        private weak var view: SCNView?
-        private let camera = SCNNode()
-        private var target = SCNVector3Zero
-        private var distance: Float = 200
-
-        /// The plate's top, a 256 mm square with a line every 32 mm, drawn once.
-        private static let plateTexture: UIImage = {
-            let size = CGSize(width: 512, height: 512)
-            return UIGraphicsImageRenderer(size: size).image { ctx in
-                UIColor(white: 0.17, alpha: 1).setFill()
-                ctx.fill(CGRect(origin: .zero, size: size))
-                UIColor(white: 0.25, alpha: 1).setStroke()
-                let path = UIBezierPath()
-                for i in 1..<8 {
-                    let p = CGFloat(i) * 64
-                    path.move(to: CGPoint(x: p, y: 0)); path.addLine(to: CGPoint(x: p, y: 512))
-                    path.move(to: CGPoint(x: 0, y: p)); path.addLine(to: CGPoint(x: 512, y: p))
-                }
-                path.lineWidth = 1.5
-                path.stroke()
-                UIColor(white: 0.32, alpha: 1).setStroke()
-                let edge = UIBezierPath(rect: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2))
-                edge.lineWidth = 4
-                edge.stroke()
-            }
-        }()
-
+    final class Coordinator: PlateStage {
         func build(in view: SCNView, shape: ModelShape, color: UIColor, lowPower: Bool) {
-            self.view = view
-            let scene = SCNScene()
-            scene.background.contents = UIColor.clear
-            view.backgroundColor = .clear
-            view.scene = scene
-            view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
-            view.preferredFramesPerSecond = 60
-            view.rendersContinuously = false
-            view.isJitteringEnabled = false
-
-            // The file is Z up in millimetres; SceneKit is Y up.
-            let world = SCNNode()
-            world.eulerAngles.x = -Float.pi / 2
-            scene.rootNode.addChildNode(world)
-
-            let plate = SCNNode(geometry: Self.plateGeometry())
-            plate.position = SCNVector3(Float(128), Float(128), Float(-1))
-            world.addChildNode(plate)
-
+            setUp(in: view, lowPower: lowPower)
             let model = SCNNode(geometry: Self.geometry(shape, color: color))
             // Keep the model where the file puts it when it lies on a P1S
             // plate; files with another origin (often centred on 0) go in
@@ -140,88 +99,7 @@ struct ModelViewer: UIViewRepresentable {
             let y: Float = onPlate ? shape.centerYMm : 128
             model.position = SCNVector3(x, y, Float(0))
             world.addChildNode(model)
-
-            // Camera: a narrow lens keeps parts from looking stretched.
-            let cam = SCNCamera()
-            cam.fieldOfView = 30
-            cam.zNear = 1
-            cam.zFar = 10_000
-            camera.camera = cam
-            scene.rootNode.addChildNode(camera)
-            view.pointOfView = camera
-
-            // A key light that follows the camera, a fill from below the far
-            // side, and soft ambient light so shadowed sides keep their shape.
-            let key = SCNNode()
-            key.light = Self.light(.directional, intensity: 780)
-            key.eulerAngles = SCNVector3(Float(-0.35), Float(-0.45), Float(0))
-            camera.addChildNode(key)
-            let fill = SCNNode()
-            fill.light = Self.light(.directional, intensity: 260)
-            fill.eulerAngles = SCNVector3(Float(0.5), Float.pi * 0.8, Float(0))
-            scene.rootNode.addChildNode(fill)
-            let ambient = SCNNode()
-            ambient.light = Self.light(.ambient, intensity: 330)
-            scene.rootNode.addChildNode(ambient)
-
-            // In SceneKit's Y-up space the model's centre is (x, height/2, -y).
-            target = SCNVector3(x, shape.heightMm / 2, -y)
-            let radius = 0.5 * (shape.widthMm * shape.widthMm + shape.depthMm * shape.depthMm
-                                + shape.heightMm * shape.heightMm).squareRoot()
-            distance = max(radius, 5) / sin(Float(cam.fieldOfView) / 2 * Float.pi / 180) * 1.12
-
-            view.allowsCameraControl = true
-            let controller = view.defaultCameraController
-            controller.interactionMode = .orbitTurntable
-            controller.inertiaEnabled = true
-            controller.maximumVerticalAngle = 89
-            controller.minimumVerticalAngle = -80
-            move(to: .standard, animated: false)
-
-            let doubleTap = UITapGestureRecognizer(target: self, action: #selector(reset))
-            doubleTap.numberOfTapsRequired = 2
-            view.addGestureRecognizer(doubleTap)
-        }
-
-        @objc private func reset() { move(to: .standard, animated: true) }
-
-        func move(to angle: ViewerAngle, animated: Bool) {
-            guard let view else { return }
-            let (az, el) = angle.angles
-            let a = az * Float.pi / 180, e = el * Float.pi / 180
-            let offset = SCNVector3(distance * cos(e) * sin(a), distance * sin(e), distance * cos(e) * cos(a))
-            let position = SCNVector3(target.x + offset.x, target.y + offset.y, target.z + offset.z)
-            view.defaultCameraController.stopInertia()
-            SCNTransaction.begin()
-            SCNTransaction.animationDuration = animated && !UIAccessibility.isReduceMotionEnabled ? 0.45 : 0
-            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            camera.position = position
-            camera.look(at: target, up: SCNVector3(Float(0), Float(1), Float(0)), localFront: SCNVector3(Float(0), Float(0), Float(-1)))
-            SCNTransaction.commit()
-            view.defaultCameraController.target = target
-        }
-
-        private static func light(_ type: SCNLight.LightType, intensity: CGFloat) -> SCNLight {
-            let light = SCNLight()
-            light.type = type
-            light.intensity = intensity
-            light.color = UIColor.white
-            return light
-        }
-
-        private static func plateGeometry() -> SCNGeometry {
-            let box = SCNBox(width: 256, height: 256, length: 2, chamferRadius: 0)
-            let top = SCNMaterial()
-            top.lightingModel = .lambert
-            top.diffuse.contents = plateTexture
-            top.diffuse.mipFilter = .linear
-            let side = SCNMaterial()
-            side.lightingModel = .lambert
-            side.diffuse.contents = UIColor(white: 0.12, alpha: 1)
-            // SCNBox faces: front, right, back, left, top, bottom. Our box is
-            // turned Z up, so the plate's top is the box's front.
-            box.materials = [top, side, side, side, side, side]
-            return box
+            frame(centerX: x, centerY: y, width: shape.widthMm, depth: shape.depthMm, height: shape.heightMm)
         }
 
         static func geometry(_ shape: ModelShape, color: UIColor) -> SCNGeometry {
@@ -250,5 +128,168 @@ struct ModelViewer: UIViewRepresentable {
             geometry.firstMaterial = m
             return geometry
         }
+    }
+}
+
+/// What both 3D views share: the 256 mm plate, a camera that orbits a
+/// target, lights, gestures and the camera moves. Subclasses add what sits
+/// on the plate to `world`, in the file's Z-up millimetres, then call
+/// `frame`.
+class PlateStage: NSObject {
+    var lastCommand = ViewerCommand()
+    var lastSnapshot = 0
+    private(set) weak var view: SCNView?
+    let camera = SCNNode()
+    /// Z up, millimetres, plate corner at the origin.
+    let world = SCNNode()
+    private var target = SCNVector3Zero
+    private var distance: Float = 200
+
+    /// The plate's top, a 256 mm square with a line every 32 mm, drawn once.
+    private static let plateTexture: UIImage = {
+        let size = CGSize(width: 512, height: 512)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor(white: 0.17, alpha: 1).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            UIColor(white: 0.25, alpha: 1).setStroke()
+            let path = UIBezierPath()
+            for i in 1..<8 {
+                let p = CGFloat(i) * 64
+                path.move(to: CGPoint(x: p, y: 0)); path.addLine(to: CGPoint(x: p, y: 512))
+                path.move(to: CGPoint(x: 0, y: p)); path.addLine(to: CGPoint(x: 512, y: p))
+            }
+            path.lineWidth = 1.5
+            path.stroke()
+            UIColor(white: 0.32, alpha: 1).setStroke()
+            let edge = UIBezierPath(rect: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2))
+            edge.lineWidth = 4
+            edge.stroke()
+        }
+    }()
+
+    func setUp(in view: SCNView, lowPower: Bool) {
+        self.view = view
+        let scene = SCNScene()
+        scene.background.contents = UIColor.clear
+        view.backgroundColor = .clear
+        view.scene = scene
+        view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        view.preferredFramesPerSecond = 60
+        view.rendersContinuously = false
+        view.isJitteringEnabled = false
+
+        // The file is Z up in millimetres; SceneKit is Y up.
+        world.eulerAngles.x = -Float.pi / 2
+        scene.rootNode.addChildNode(world)
+
+        let plate = SCNNode(geometry: Self.plateGeometry())
+        plate.position = SCNVector3(Float(128), Float(128), Float(-1))
+        world.addChildNode(plate)
+
+        // Camera: a narrow lens keeps parts from looking stretched.
+        let cam = SCNCamera()
+        cam.fieldOfView = 30
+        cam.zNear = 1
+        cam.zFar = 10_000
+        camera.camera = cam
+        scene.rootNode.addChildNode(camera)
+        view.pointOfView = camera
+
+        // A key light that follows the camera, a fill from below the far
+        // side, and soft ambient light so shadowed sides keep their shape.
+        let key = SCNNode()
+        key.light = Self.light(.directional, intensity: 780)
+        key.eulerAngles = SCNVector3(Float(-0.35), Float(-0.45), Float(0))
+        camera.addChildNode(key)
+        let fill = SCNNode()
+        fill.light = Self.light(.directional, intensity: 260)
+        fill.eulerAngles = SCNVector3(Float(0.5), Float.pi * 0.8, Float(0))
+        scene.rootNode.addChildNode(fill)
+        let ambient = SCNNode()
+        ambient.light = Self.light(.ambient, intensity: 330)
+        scene.rootNode.addChildNode(ambient)
+
+        view.allowsCameraControl = true
+        let controller = view.defaultCameraController
+        controller.interactionMode = .orbitTurntable
+        controller.inertiaEnabled = true
+        controller.maximumVerticalAngle = 89
+        controller.minimumVerticalAngle = -80
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(reset))
+        doubleTap.numberOfTapsRequired = 2
+        view.addGestureRecognizer(doubleTap)
+    }
+
+    /// Point the camera at a box standing on the plate, its footprint
+    /// centred on (`centerX`, `centerY`) in plate millimetres.
+    func frame(centerX: Float, centerY: Float, width: Float, depth: Float, height: Float) {
+        // In SceneKit's Y-up space the box's centre is (x, height/2, -y).
+        target = SCNVector3(centerX, height / 2, -centerY)
+        let radius = 0.5 * (width * width + depth * depth + height * height).squareRoot()
+        let fov = Float(camera.camera?.fieldOfView ?? 30)
+        distance = max(radius, 5) / sin(fov / 2 * Float.pi / 180) * 1.12
+        move(to: .standard, animated: false)
+    }
+
+    @objc private func reset() { move(to: .standard, animated: true) }
+
+    /// Take a picture when `id` is new, on a solid background so it reads
+    /// anywhere it's shared, and hand it over on the next turn of the run
+    /// loop (SwiftUI state can't change during an update).
+    func snapshotIfNeeded(_ id: Int, deliver: ((UIImage) -> Void)?) {
+        guard id != lastSnapshot else { return }
+        lastSnapshot = id
+        guard id > 0, let view, let deliver else { return }
+        let shot = view.snapshot()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = shot.scale
+        format.opaque = true
+        let dark = view.traitCollection.userInterfaceStyle == .dark
+        let image = UIGraphicsImageRenderer(size: shot.size, format: format).image { ctx in
+            UIColor(white: dark ? 0.08 : 0.94, alpha: 1).setFill()
+            ctx.fill(CGRect(origin: .zero, size: shot.size))
+            shot.draw(at: .zero)
+        }
+        DispatchQueue.main.async { deliver(image) }
+    }
+
+    func move(to angle: ViewerAngle, animated: Bool) {
+        guard let view else { return }
+        let (az, el) = angle.angles
+        let a = az * Float.pi / 180, e = el * Float.pi / 180
+        let offset = SCNVector3(distance * cos(e) * sin(a), distance * sin(e), distance * cos(e) * cos(a))
+        let position = SCNVector3(target.x + offset.x, target.y + offset.y, target.z + offset.z)
+        view.defaultCameraController.stopInertia()
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = animated && !UIAccessibility.isReduceMotionEnabled ? 0.45 : 0
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        camera.position = position
+        camera.look(at: target, up: SCNVector3(Float(0), Float(1), Float(0)), localFront: SCNVector3(Float(0), Float(0), Float(-1)))
+        SCNTransaction.commit()
+        view.defaultCameraController.target = target
+    }
+
+    private static func light(_ type: SCNLight.LightType, intensity: CGFloat) -> SCNLight {
+        let light = SCNLight()
+        light.type = type
+        light.intensity = intensity
+        light.color = UIColor.white
+        return light
+    }
+
+    private static func plateGeometry() -> SCNGeometry {
+        let box = SCNBox(width: 256, height: 256, length: 2, chamferRadius: 0)
+        let top = SCNMaterial()
+        top.lightingModel = .lambert
+        top.diffuse.contents = plateTexture
+        top.diffuse.mipFilter = .linear
+        let side = SCNMaterial()
+        side.lightingModel = .lambert
+        side.diffuse.contents = UIColor(white: 0.12, alpha: 1)
+        // SCNBox faces: front, right, back, left, top, bottom. Our box is
+        // turned Z up, so the plate's top is the box's front.
+        box.materials = [top, side, side, side, side, side]
+        return box
     }
 }

@@ -157,3 +157,39 @@ fn shapes_for_the_3d_preview() {
 
     assert!(model_shape("notes.txt".into(), b"hello".to_vec(), 1).is_err());
 }
+
+#[test]
+fn print_paths_for_the_layer_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = PrintLibrary::open(dir.path().to_string_lossy().into_owned()).unwrap();
+    // The test file's G-code only homes the printer: nothing to draw.
+    let model = lib.add_model(sliced_3mf(), "Homing only".into(), None, None).unwrap();
+    assert!(lib.print_path(model.id.clone(), 1).unwrap().is_none());
+    assert!(lib.has_print_path(model.id.clone(), 1));
+    assert!(!lib.has_print_path(model.id.clone(), 2));
+
+    let gcode =
+        "M83\n; CHANGE_LAYER\n; FEATURE: Outer wall\nG1 X10 Y10 Z.2 F9000\nG1 X30 Y10 E1 F3000\nG1 X30 Y30 E1\n\
+                 ; CHANGE_LAYER\n; FEATURE: Sparse infill\nG1 X10 Y30 Z.4 F9000\nG1 X30 Y10 E1\n";
+    let p = model_print_path("part.gcode".into(), gcode.as_bytes().to_vec(), 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!((p.vertex_count, p.segment_count), (5, 3));
+    assert_eq!(p.positions.len(), 5 * 12);
+    assert_eq!(p.feature_colors.len(), 5 * 4);
+    assert_eq!(p.filament_colors.len(), 5 * 4);
+    assert_eq!(p.indices.len(), 3 * 8);
+    assert_eq!(p.layers.len(), 2);
+    assert_eq!((p.layers[0].end_segment, p.layers[1].end_segment), (2, 3));
+    assert_eq!((p.min_x_mm, p.max_x_mm, p.max_z_mm), (10.0, 30.0, 0.4));
+    assert_eq!(p.features[0].name, "Outer wall");
+    assert_eq!(p.features[0].color_hex, "E8743B");
+    assert_eq!(p.features[1].segments, 1);
+    // A mesh file has no print path.
+    let stl = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
+    assert!(model_print_path("t.stl".into(), stl.as_bytes().to_vec(), 1)
+        .unwrap()
+        .is_none());
+    assert!(!model_has_print_path("t.stl".into(), stl.as_bytes().to_vec(), 1));
+    assert!(model_has_print_path("part.gcode".into(), gcode.as_bytes().to_vec(), 1));
+}

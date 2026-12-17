@@ -199,7 +199,9 @@ fn attr(e: &BytesStart, key: &str) -> Option<String> {
         .and_then(|a| a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
 }
 
-fn parse_slice_info(xml: &str) -> Result<Project, Error> {
+/// Read `Metadata/slice_info.config` on its own. Plates come without
+/// thumbnails, and `sliced` is left false.
+pub fn parse_slice_info(xml: &str) -> Result<Project, Error> {
     let mut reader = Reader::from_str(xml);
     let mut project = Project::default();
     let mut current: Option<Plate> = None;

@@ -24,6 +24,7 @@ real P1S**. The iPad app is in progress.
 | `p1s-library` | Saved models, favorites and a print queue that waits for you to clear the plate between prints. |
 | `p1s-explore` | The Explore tab's core: model sites, Thingiverse API search, picking and unpacking the right file, sending unsliced files to the slice server. No networking of its own: the app does the HTTP. |
 | `meshconv` | Converts PLY, OFF, AMF, glTF and GLB models to binary STL on the iPad, with unit and axis fixes, so the slicer can read them; draws plate pictures for sliced meshes; reads 3MF and every other format into a simplified shape for the 3D preview. |
+| `toolpath` | Reads the print path out of sliced G-code (plain, or inside a Bambu 3MF) for the layer view: walls, infill, supports and the rest by colour, by layer, simplified to fit the iPad. |
 | `p1s-slicer` | A small slice server for your PC or Steam Deck. It runs OrcaSlicer or Bambu Studio so the iPad can print STL and unsliced 3MF files. |
 | `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, `p1s-library` and `p1s-explore`, used by the iPad app. |
 | `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, Explore, library, queue, print history, SD card, controls. |
@@ -234,6 +235,67 @@ How it's built:
   at 60 fps with 4× multisampling, 2× in Low Power Mode. The model is drawn
   in its filament colour when the 3MF names one.
 
+### Layer view
+
+A sliced file also holds the print path: every move the nozzle will make.
+The **Model / Layers** switch at the top left of the 3D preview shows it on
+the plate as coloured lines, one colour per kind of line (outer wall, inner
+wall, overhang, sparse and solid infill, top and bottom surface, bridge, gap
+fill, support, support interface, skirt and brim, prime tower, ironing), or
+one colour per filament. Files with only print instructions, which have no
+3D shape, open straight on it.
+
+- **Play** runs through the layers (6, 12 or 30 a second, in Settings); the
+  slider and the arrow buttons pick a layer, and the second slider runs the
+  nozzle through that layer, with a bead where it has got to. Layers under
+  the current one are drawn dimmer; **Only this layer** hides them. Space
+  plays and pauses, and the up and down arrows change layer, with a
+  keyboard.
+- The line under the slider gives the layer number, its height and the time
+  into the print, from the slicer's own estimate when the 3MF has one.
+  On a full-screen or Ready to print preview, a strip of bars above the
+  slider shows how long each stretch of layers takes, so slow layers (big
+  top surfaces, supports) stand out; drag along it to jump.
+- The colour key lists what's in the file and how much of it, and switches
+  between line type and filament colours. Under it: metres of filament, and
+  how much the drawing was simplified.
+- **Follow in 3D** on the dashboard's job card opens the layer view of the
+  file this app started and keeps it on the layer the printer reports, with
+  that layer half drawn. Moving the slider stops following; **Live** goes
+  back.
+- The share button in either view saves or shares a picture of it.
+- Settings › Print defaults › 3D preview picks whether sliced files open on
+  the model or the print path, the colours, Only this layer and the speed.
+
+How it's built:
+
+- `toolpath` streams the G-code (straight out of the zip for a 3MF, without
+  unpacking it first) line by line and keeps only moves that push filament.
+  It follows G90/G91, M82/M83, G92, arcs (G2/G3 with I and J, cut into
+  steps of 0.4 mm or 12° at most), filament changes (T0 to T15) and the
+  feature comments of Bambu Studio, OrcaSlicer (`; FEATURE:`), PrusaSlicer
+  and Cura (`;TYPE:`). Layers come from `; CHANGE_LAYER`, `;LAYER_CHANGE` or
+  `;LAYER:` comments, or from Z when a file has none. Everything before the
+  first layer comment is the printer's start routine (purge line, nozzle
+  wipe) and is left out. Travel, retraction and wipe moves are not drawn.
+- Each run of lines is simplified as it's read, dropping points within
+  0.015 mm of the line that replaces them (each replacement is checked
+  against every point it drops, so curves stay round). Prints over 700,000
+  segments are simplified further, 0.03 mm up to 2 mm, until they fit, and
+  only past that is every second (third, ...) layer drawn. A 10 MB,
+  300,000-move file reads in 45 ms on a desktop CPU; PrusaSlicer's own output
+  for the test parts (50,000 and 108,000 segments, with supports) reads in 6
+  and 17 ms.
+- Rust returns corners (`f32`), two colour buffers (RGBA8, by feature and by
+  filament, with alternate layers a shade darker so they stand apart from
+  the side), line segments in print order (`u32` pairs) and where each layer
+  ends (`PrintPathViewer.swift`). The GPU gets them once. Choosing a layer
+  only changes which run of segments two `SCNGeometryElement`s draw
+  (`primitiveRange`): one for the layers below, one for the current layer up
+  to the nozzle. So scrubbing and playing never touch the buffers.
+- The lines are unlit (constant colour), drawn only for a moment after each
+  change. The last two paths (up to 96 MB) stay cached.
+
 ### Slicing
 
 A P1S can only print sliced `.gcode.3mf` files, and most models online are
@@ -295,6 +357,7 @@ The app is tuned for the A14 Bionic with 4 GB of memory, the slowest iPad it tar
 - **Pictures.** Library tiles decode at 400 px, the print sheet's plate render at 120 pt, Explore cards at the drawn size. All go through one `NSCache` (48 MB, 400 images) that iOS empties on a memory warning. Explore no longer uses `AsyncImage`, which kept no cache and decoded full size on every scroll back.
 - **Effects.** Glass gives way to solid fills when Reduce Transparency is on, and, unless turned off in Settings › Performance, in Low Power Mode, which also stops looping animations and slows the camera to 5 fps.
 - **3D preview.** At most 600,000 triangles, no normal buffer (flat normals come from the shader), drawn only while it moves, 2× multisampling in Low Power Mode. SceneKit's buffers are freed as soon as the preview closes.
+- **Layer view.** At most 700,000 line segments (about 20 MB of buffers for a big print), sent to the GPU once; moving through layers changes only the range drawn. The G-code is streamed out of the 3MF, not unpacked into memory first.
 - **Restrained motion.** Movement only where something changes: numbers roll when they update, progress fills, fan icons turn while the fan runs, and the live camera dot pulses. No decorative loops, and Reduce Motion (or Settings › Appearance › Motion) turns the rest off.
 
 ### Design rules
@@ -335,6 +398,7 @@ Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: 
 | Print defaults | AMS, bed levelling, flow and vibration calibration, timelapse, first-layer inspection | starting options for every print (`preferredPrintRequest`) |
 | | Ask before downloading from Explore | a confirmation before Explore downloads a model |
 | | Show the 3D model before printing | the Ready to print screen with the 3D preview; off prints straight away (`Prefs.previewBeforePrint`) |
+| | 3D preview: sliced files open on the model or the print path; colour by line type or filament; only the current layer; play speed | `ModelPreview`, `LayerPreview` |
 | Camera | Start when opening Camera | whether `CameraView` connects on appear |
 | | Frame rate: Full, 15 fps, 5 fps | frames dropped before decoding in `CameraBridge` |
 | Alerts and banners | Duration: 2, 3 or 6 s (errors twice as long) | `PrinterModel.show` |
@@ -390,5 +454,13 @@ cargo clippy --workspace --all-targets
   and with 3MF files written by trimesh, not yet with files saved by Bambu
   Studio itself. The SceneKit view and its shader haven't been seen on a
   device yet.
+- The layer view is tested with hand-written Bambu, Orca, Prusa and Cura
+  style G-code and with files sliced by PrusaSlicer 2.7, not yet with a
+  `.gcode.3mf` from Bambu Studio. Its SceneKit side (RGBA8 vertex colours,
+  line primitives and changing `primitiveRange` while shown) hasn't run on a
+  device; if a changed range doesn't redraw, the fallback is to rebuild the
+  `SCNGeometry` around the same buffers. Times per layer come from move
+  lengths and feed rates scaled to the slicer's total, so a single layer's
+  time is an estimate.
 - The Swift code for Explore hasn't been compiled yet (no Mac here); the iPad
   workflow on GitHub Actions is its first build.

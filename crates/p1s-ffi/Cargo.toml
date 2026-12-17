@@ -19,6 +19,7 @@ p1s-core.workspace = true
 p1s-library.workspace = true
 p1s-explore.workspace = true
 meshconv.workspace = true
+toolpath.workspace = true
 threemf.workspace = true
 bambu-proto.workspace = true
 tokio.workspace = true

@@ -36,6 +36,10 @@ enum PrefKey {
     static let previewBeforePrint = "pref.print.previewExplore"
     // 3D preview
     static let viewerHintSeen = "pref.viewer.hintSeen"
+    static let viewerStartMode = "pref.viewer.startMode"
+    static let pathColoring = "pref.viewer.pathColoring"
+    static let pathSingleLayer = "pref.viewer.singleLayer"
+    static let pathSpeed = "pref.viewer.playSpeed"
     // Camera
     static let cameraAutoStart = "pref.camera.autoStart"
     static let cameraFrameRate = "pref.camera.frameRate"
@@ -57,13 +61,34 @@ enum PrefKey {
         theme, accent, background, surface, motion, haptics, density,
         dashCamera, dashAMS, dashFans, dashDetails, keepAwake, temperatureUnit,
         printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
-        printLayerInspect, confirmExplorePrint, previewBeforePrint, viewerHintSeen, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
+        printLayerInspect, confirmExplorePrint, previewBeforePrint, viewerHintSeen,
+        viewerStartMode, pathColoring, pathSingleLayer, pathSpeed, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
         bannerDuration, successBanners, notifyWhenDue,
         startScreen, sidebarOrder, sidebarHidden,
     ]
 }
 
 // MARK: - Choices
+
+/// What the 3D preview shows first for a sliced file.
+enum ViewerStartMode: String, CaseIterable, Identifiable {
+    case model, layers
+    var id: String { rawValue }
+    var title: String { self == .model ? "The model" : "The print path" }
+}
+
+/// How fast the layer view plays through the layers.
+enum PathPlaySpeed: Int, CaseIterable, Identifiable {
+    case slow = 6, normal = 12, fast = 30
+    var id: Int { rawValue }
+    var title: String {
+        switch self {
+        case .slow: "Slow (6 layers a second)"
+        case .normal: "Normal (12 layers a second)"
+        case .fast: "Fast (30 layers a second)"
+        }
+    }
+}
 
 enum AppTheme: String, CaseIterable, Identifiable {
     case system, light, dark

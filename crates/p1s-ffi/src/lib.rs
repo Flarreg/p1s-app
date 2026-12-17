@@ -937,9 +937,11 @@ impl PrinterSession {
 
 mod explore;
 mod library;
+mod print_path;
 mod shape;
 pub use explore::*;
 pub use library::*;
+pub use print_path::*;
 pub use shape::*;
 
 /// SD card names: keep it short, ASCII and free of path separators.

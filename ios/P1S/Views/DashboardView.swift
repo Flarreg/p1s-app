@@ -108,8 +108,16 @@ private struct JobCard: View {
     @Environment(PrinterModel.self) private var model
     let status: StatusSnapshot
     @Binding var confirmStop: Bool
+    @State private var following: PrinterModel.SentJob?
 
     var body: some View {
+        card
+            .sheet(item: $following) { job in
+                FollowPrintView(job: job)
+            }
+    }
+
+    private var card: some View {
         Card {
             HStack(alignment: .center, spacing: 24) {
                 ProgressRing(fraction: Double(status.percent ?? 0) / 100, tint: status.state.tint)
@@ -179,6 +187,15 @@ private struct JobCard: View {
                     }
                     .secondaryActionStyle()
                     .tint(.red)
+                    if let job = model.lastSent {
+                        Button {
+                            following = job
+                        } label: {
+                            Label("Follow in 3D", systemImage: "square.stack.3d.up").frame(maxWidth: .infinity)
+                        }
+                        .secondaryActionStyle()
+                        .accessibilityHint("Shows the print path up to the layer the printer is on.")
+                    }
                 }
                 .controlSize(.large)
                 .disabled(model.pending != nil)
@@ -186,6 +203,40 @@ private struct JobCard: View {
                 .animation(.dsSpring, value: status.state)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+}
+
+/// The print path of the file printing now, following the printer's layer.
+private struct FollowPrintView: View {
+    let job: PrinterModel.SentJob
+    @Environment(PrinterModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geo in
+                ModelPreview(source: job.source, name: job.name, height: geo.size.height,
+                             allowsFullScreen: false, initialMode: .layers, liveLayer: model.status?.layer)
+            }
+            .padding()
+            .screenBackground()
+            .navigationTitle(job.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text(job.name).font(.headline).lineLimit(1)
+                        if let layer = model.status?.layer, let total = model.status?.totalLayers, total > 0 {
+                            Text("Printing layer \(layer) of \(total)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .contentTransition(.numericText(value: Double(layer)))
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
     }
