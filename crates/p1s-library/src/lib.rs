@@ -621,7 +621,7 @@ fn job_matches(status: &PrinterStatus, sd_name: &str) -> bool {
         .trim_end_matches(".3mf")
         .trim_end_matches(".gcode");
     let names = [status.gcode_file.as_deref(), status.job_name.as_deref()];
-    if names.iter().all(|n| n.map_or(true, str::is_empty)) {
+    if names.iter().all(|n| n.is_none_or(str::is_empty)) {
         return true;
     }
     names.iter().flatten().any(|n| n.contains(stem))

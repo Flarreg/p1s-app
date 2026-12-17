@@ -18,7 +18,7 @@ use p1s_explore::files::FileKind;
 use p1s_explore::slicer::{Health, HEALTH_PATH, SLICE_PATH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// Printer, process and filament settings for slicing meshes. Each file must
 /// be a complete preset (no `inherits`), as the slicer's CLI requires.
@@ -175,6 +175,7 @@ fn reason(status: u16) -> &'static str {
         400 => "Bad Request",
         401 => "Unauthorized",
         404 => "Not Found",
+        408 => "Request Timeout",
         405 => "Method Not Allowed",
         411 => "Length Required",
         413 => "Payload Too Large",
@@ -190,7 +191,15 @@ fn reason(status: u16) -> &'static str {
 const MAX_HEADER: usize = 16 * 1024;
 
 /// Read one request. `Err` carries the response to send instead.
-async fn read_request(stream: &mut TcpStream, max_body: usize) -> Result<HttpRequest, HttpResponse> {
+///
+/// `before_body` sees the request line and headers before any of the body is
+/// read, so a wrong token or a busy server is answered at once instead of
+/// after a 100 MB upload.
+async fn read_request<T>(
+    stream: &mut TcpStream,
+    max_body: usize,
+    before_body: impl FnOnce(&HttpRequest) -> Result<T, HttpResponse>,
+) -> Result<(HttpRequest, T), HttpResponse> {
     let mut buf = Vec::with_capacity(4096);
     let header_end = loop {
         let mut chunk = [0u8; 4096];
@@ -242,6 +251,7 @@ async fn read_request(stream: &mut TcpStream, max_body: usize) -> Result<HttpReq
             format!("the file is bigger than {} MB", max_body / 1024 / 1024),
         ));
     }
+    let gate = before_body(&req)?;
     let mut body = buf[header_end + 4..].to_vec();
     if body.len() < len {
         body.reserve(len - body.len());
@@ -255,7 +265,7 @@ async fn read_request(stream: &mut TcpStream, max_body: usize) -> Result<HttpReq
     }
     body.truncate(len);
     req.body = body;
-    Ok(req)
+    Ok((req, gate))
 }
 
 fn parse_query(q: &str) -> Vec<(String, String)> {
@@ -327,15 +337,29 @@ impl Server {
     }
 
     async fn connection(&self, mut stream: TcpStream) -> std::io::Result<()> {
+        // Check the token, and that no other slice is running, before the
+        // upload is read. The permit is held until this slice is done.
+        let gate = |req: &HttpRequest| -> Result<Option<SemaphorePermit<'_>>, HttpResponse> {
+            if !token_ok(req.header("authorization"), &self.config.token) {
+                return Err(error(401, "wrong or missing token"));
+            }
+            if req.method == "POST" && req.path == SLICE_PATH {
+                return match self.one_at_a_time.try_acquire() {
+                    Ok(p) => Ok(Some(p)),
+                    Err(_) => Err(error(503, "already slicing another file. Try again when it's done")),
+                };
+            }
+            Ok(None)
+        };
         let response = match tokio::time::timeout(
             Duration::from_secs(120),
-            read_request(&mut stream, self.config.max_body),
+            read_request(&mut stream, self.config.max_body, gate),
         )
         .await
         {
-            Err(_) => error(400, "the upload was too slow"),
+            Err(_) => error(408, "the upload was too slow"),
             Ok(Err(r)) => r,
-            Ok(Ok(req)) => self.handle(req).await,
+            Ok(Ok((req, _permit))) => self.handle(req).await,
         };
         let head = format!(
             "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -349,10 +373,9 @@ impl Server {
         stream.shutdown().await
     }
 
+    /// Answer a request whose token was already checked, holding the slice
+    /// permit if it is a slice.
     async fn handle(&self, req: HttpRequest) -> HttpResponse {
-        if !token_ok(req.header("authorization"), &self.config.token) {
-            return error(401, "wrong or missing token");
-        }
         match (req.method.as_str(), req.path.as_str()) {
             ("GET", HEALTH_PATH) => {
                 let h = Health {
@@ -370,9 +393,6 @@ impl Server {
                     .find(|(k, _)| k == "name")
                     .map(|(_, v)| v.clone())
                     .unwrap_or_else(|| "model.stl".into());
-                let Ok(_permit) = self.one_at_a_time.try_acquire() else {
-                    return error(503, "already slicing another file. Try again when it's done");
-                };
                 self.slice(&name, req.body).await
             }
             (_, HEALTH_PATH | SLICE_PATH) => error(405, "wrong method"),

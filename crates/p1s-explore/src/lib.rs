@@ -173,7 +173,8 @@ impl<'a> Explore<'a> {
         let name = r
             .file_name()
             .filter(|n| FileKind::from_name(n) != FileKind::Other)
-            .unwrap_or_else(|| file.name.clone());
+            .or_else(|| http::safe_file_name(&file.name))
+            .unwrap_or_else(|| "model.stl".into());
         Ok((name, r.body))
     }
 
@@ -210,8 +211,9 @@ impl<'a> Explore<'a> {
         if bytes.len() > MAX_DOWNLOAD {
             return Err(Error::NotPrintable(format!("{name} is too big for the iPad")));
         }
+        let name = http::safe_file_name(name).unwrap_or_else(|| "model".into());
         let slicer = self.slicer();
-        prepare::prepare(name, bytes, slicer.as_ref(), stage)
+        prepare::prepare(&name, bytes, slicer.as_ref(), stage)
     }
 
     /// Is the slice server reachable, and does it take meshes?

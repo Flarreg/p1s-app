@@ -16,7 +16,7 @@ struct PrintView: View {
     @State private var preview: PrintPreview?
     @State private var plate: UInt32 = 1
     @State private var trayChoice: [UInt32: Int32] = [:]   // filament → tray index, -1 = none
-    @State private var options = defaultPrintRequest(plate: 1)
+    @State private var options = preferredPrintRequest(plate: 1)
     @State private var uploadProgress: Double?
     @State private var confirm = false
     @State private var error: String?
@@ -136,7 +136,7 @@ struct PrintView: View {
             file = LoadedFile(name: name, data: data)
             preview = p
             plate = p.plate
-            options = defaultPrintRequest(plate: p.plate)
+            options = preferredPrintRequest(plate: p.plate)
             applyAutoTrays(p)
             error = nil
         } catch {
@@ -381,7 +381,8 @@ struct PrintView: View {
 
 /// The empty-state cube: floats gently and turns a little (static with Reduce Motion).
 private struct FloatingCube: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var motion = MotionPreference()
+    private var reduceMotion: Bool { motion.reduced }
 
     var body: some View {
         Image(systemName: "cube.transparent")

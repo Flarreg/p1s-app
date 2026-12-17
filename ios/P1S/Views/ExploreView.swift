@@ -6,6 +6,8 @@ struct ExploreView: View {
     @Environment(LibraryModel.self) private var library
     @State private var showSettings = false
     @State private var browsing: BrowseTarget?
+    @State private var confirming: RemoteModel?
+    @AppStorage(PrefKey.confirmExplorePrint) private var askFirst = false
 
     struct BrowseTarget: Identifiable {
         let source: ExploreSource
@@ -46,7 +48,15 @@ struct ExploreView: View {
                 Task { await explore.importAndPrint(data, fileName: name, pageURL: page) }
             }
         }
-        .sensoryFeedback(.success, trigger: explore.justSent.count) { old, new in new > old }
+        .dsHaptic(.success, trigger: explore.justSent.count) { old, new in new > old }
+        .confirmationDialog("Print this model?", isPresented: Binding(
+            get: { confirming != nil }, set: { if !$0 { confirming = nil } }
+        ), titleVisibility: .visible, presenting: confirming) { model in
+            Button("Download and print") { Task { await explore.print(model) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { model in
+            Text("\(model.name) is downloaded, sliced if needed and sent to the printer.")
+        }
         .alert("Sliced for another printer", isPresented: Binding(
             get: { explore.pendingWarning != nil }, set: { if !$0 { explore.pendingWarning = nil } }
         ), presenting: explore.pendingWarning) { warning in
@@ -132,7 +142,7 @@ struct ExploreView: View {
                     ForEach(explore.results, id: \.id) { model in
                         ModelCard(model: model, stage: explore.stages[model.id],
                                   sent: explore.justSent.contains(model.id)) {
-                            Task { await explore.print(model) }
+                            if askFirst { confirming = model } else { Task { await explore.print(model) } }
                         }
                         .scrollReveal()
                         .onAppear {

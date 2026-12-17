@@ -47,7 +47,8 @@ struct P1SApp: App {
 @MainActor
 @Observable
 final class Router {
-    var section: Section? = .dashboard
+    /// Opens on the start screen chosen in Settings › Sidebar.
+    var section: Section? = Prefs.startScreen
     var incomingFile: URL?
     /// A file handed over from the library to print with full settings.
     var incomingData: PendingPrint?
@@ -71,7 +72,7 @@ final class Router {
             case .queue: "Print queue"
             case .files: "SD card"
             case .controls: "Controls"
-            case .settings: "Printer"
+            case .settings: "Settings"
             }
         }
 

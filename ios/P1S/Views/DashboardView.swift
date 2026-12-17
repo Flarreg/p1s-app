@@ -3,8 +3,17 @@ import SwiftUI
 struct DashboardView: View {
     @Environment(PrinterModel.self) private var model
     @State private var confirmStop = false
+    @AppStorage(PrefKey.density) private var density = Density.comfortable
+    @AppStorage(PrefKey.dashCamera) private var showCamera = true
+    @AppStorage(PrefKey.dashAMS) private var showAMS = true
+    @AppStorage(PrefKey.dashFans) private var showFans = true
+    @AppStorage(PrefKey.dashDetails) private var showDetails = true
+    // Read so the tiles redraw at once when the unit changes in Settings.
+    @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.celsius
 
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: density.tileWidth), spacing: density.gap)]
+    }
 
     var body: some View {
         ScrollView {
@@ -15,25 +24,28 @@ struct DashboardView: View {
                         AlertsCard(status: s)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    GlassGroup(spacing: 12) {
-                        LazyVGrid(columns: columns, spacing: 12) {
+                    GlassGroup(spacing: density.gap) {
+                        LazyVGrid(columns: columns, spacing: density.gap) {
                             TempTile(title: "Nozzle", icon: "flame", value: s.nozzleTemp, target: s.nozzleTarget)
                             TempTile(title: "Bed", icon: "square.stack.3d.down.forward", value: s.bedTemp, target: s.bedTarget)
                             TempTile(title: "Chamber", icon: "thermometer.medium", value: s.chamberTemp, target: nil)
-                            FanTile(title: "Part fan", icon: "fan", percent: s.partFanPercent)
-                            FanTile(title: "Aux fan", icon: "fan", percent: s.auxFanPercent)
-                            FanTile(title: "Chamber fan", icon: "wind", percent: s.chamberFanPercent)
+                            if showFans {
+                                FanTile(title: "Part fan", icon: "fan", percent: s.partFanPercent)
+                                FanTile(title: "Aux fan", icon: "fan", percent: s.auxFanPercent)
+                                FanTile(title: "Chamber fan", icon: "wind", percent: s.chamberFanPercent)
+                            }
                             StatTile(title: "Speed", icon: "speedometer",
                                      value: s.speed.map(Format.speed) ?? "–",
                                      detail: s.speedPercent.map { "\($0)%" })
                             LightTile(on: s.chamberLight)
                         }
                     }
-                    AmsCard(status: s)
-                    CameraCard()
-                    DetailsCard(status: s)
+                    if showAMS { AmsCard(status: s) }
+                    if showCamera { CameraCard() }
+                    if showDetails { DetailsCard(status: s) }
                 }
                 .padding()
+                .id(unit)
                 .frame(maxWidth: 1100)
                 .frame(maxWidth: .infinity)
                 .animation(.dsSpring, value: s.alerts.count + (s.errorCode == nil ? 0 : 1))
@@ -41,8 +53,8 @@ struct DashboardView: View {
                 WaitingView()
             }
         }
-        .screenBackground(tint: model.status?.state.tint ?? .accentColor)
-        .sensoryFeedback(trigger: model.status?.state) { old, new in
+        .screenBackground(tint: model.status?.state.activeTint)
+        .dsHaptic(trigger: model.status?.state) { old, new in
             switch new {
             case .finished?: .success
             case .failed?: .error
@@ -189,7 +201,8 @@ struct ProgressRing: View {
     var tint: Color
     var active = false
     var lineWidth: CGFloat = 13
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var motion = MotionPreference()
+    private var reduceMotion: Bool { motion.reduced }
 
     private var clamped: Double { max(0, min(1, fraction)) }
 
@@ -241,8 +254,9 @@ private struct TempTile: View {
 
     var body: some View {
         StatTile(title: title, icon: icon, value: Format.temp(value),
-                 detail: target.flatMap { $0 > 0 ? "Target \(Int($0.rounded()))°" : "Off" },
-                 numeric: value.map(Double.init), tint: changing ? .orange : nil, symbolActive: changing)
+                 detail: target.flatMap { $0 > 0 ? "Target \(Format.temp($0))" : "Off" },
+                 numeric: value.map { Double(Format.display($0)) }, tint: changing ? .orange : nil,
+                 symbolActive: changing)
     }
 }
 
@@ -256,6 +270,7 @@ struct StatTile: View {
     var tint: Color? = nil
     var symbolActive = false
     var spinning = false
+    var layout = DensityPreference()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -276,7 +291,7 @@ struct StatTile: View {
             Text(detail ?? " ").font(.caption).foregroundStyle(.secondary)
                 .contentTransition(.interpolate)
         }
-        .padding(16)
+        .padding(layout.value == .compact ? 12 : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassSurface(in: DS.tile, tint: tint.map { $0.opacity(0.2) })
         .animation(.dsSpring, value: tint)
@@ -309,7 +324,7 @@ private struct LightTile: View {
                 .symbolEffect(.bounce, value: on)
         }
         .buttonStyle(.pressable)
-        .sensoryFeedback(.selection, trigger: on)
+        .dsHaptic(.selection, trigger: on)
     }
 }
 

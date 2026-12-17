@@ -1,15 +1,24 @@
 import SwiftUI
 
 enum Format {
+    /// A printer temperature (always Celsius) in the unit chosen in Settings.
     static func temp(_ value: Float?) -> String {
         guard let value else { return "–" }
-        return "\(Int(value.rounded()))°"
+        return "\(Int(display(value).rounded()))°"
     }
 
     static func tempWithTarget(_ value: Float?, _ target: Float?) -> String {
         guard let target, target > 0 else { return temp(value) }
-        return "\(temp(value)) / \(Int(target.rounded()))°"
+        return "\(temp(value)) / \(Int(display(target).rounded()))°"
     }
+
+    /// Celsius → the chosen unit, as a number (for rolling digits).
+    static func display(_ celsius: Float) -> Float {
+        Prefs.temperatureUnit == .fahrenheit ? celsius * 9 / 5 + 32 : celsius
+    }
+
+    /// "°C" or "°F", for labels next to a setpoint.
+    static var unitSymbol: String { Prefs.temperatureUnit == .fahrenheit ? "°F" : "°C" }
 
     static func duration(minutes: UInt32?) -> String {
         guard let minutes else { return "–" }
@@ -79,6 +88,14 @@ extension JobState {
         case .idle, .unknown: .secondary
         }
     }
+
+    /// The backdrop colour for this state: `nil` (the accent colour) when idle.
+    var activeTint: Color? {
+        switch self {
+        case .idle, .unknown: nil
+        default: tint
+        }
+    }
 }
 
 /// A glass card used across the app.
@@ -86,10 +103,19 @@ struct Card<Content: View>: View {
     var title: String?
     var systemImage: String?
     var tint: Color?
-    @ViewBuilder var content: Content
+    var content: Content
+    @AppStorage(PrefKey.density) private var density = Density.comfortable
+
+    init(title: String? = nil, systemImage: String? = nil, tint: Color? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.systemImage = systemImage
+        self.tint = tint
+        self.content = content()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: density == .compact ? 10 : 14) {
             if let title {
                 Label(title, systemImage: systemImage ?? "circle")
                     .font(.subheadline.weight(.semibold))
@@ -99,7 +125,7 @@ struct Card<Content: View>: View {
             }
             content
         }
-        .padding(18)
+        .padding(density.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassSurface(in: DS.card, tint: tint.map { $0.opacity(0.25) })
         .scrollReveal()

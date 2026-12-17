@@ -15,6 +15,14 @@ struct SiteBrowserView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var state = BrowserState()
 
+    // Written out because a private @State with a default value makes the
+    // synthesized memberwise initializer private, and ExploreView calls this.
+    init(source: ExploreSource, start: URL, onDownload: @escaping (Data, String, String?) -> Void) {
+        self.source = source
+        self.start = start
+        self.onDownload = onDownload
+    }
+
     var body: some View {
         NavigationStack {
             WebView(start: start, state: state, onDownload: onDownload)
@@ -92,6 +100,8 @@ private struct WebView: UIViewRepresentable {
             let page: String?
         }
         private var files: [ObjectIdentifier: Pending] = [:]
+        /// Same limit as the Rust side (`MAX_DOWNLOAD`, 500 MB).
+        static let maxBytes: Int64 = 500 * 1024 * 1024
 
         init(state: BrowserState, onDownload: @escaping (Data, String, String?) -> Void) {
             self.state = state
@@ -147,8 +157,15 @@ private struct WebView: UIViewRepresentable {
                       suggestedFilename: String) async -> URL? {
             let name = suggestedFilename.isEmpty ? "model" : suggestedFilename
             guard exploreIsModelDownload(fileName: name, mimeType: response.mimeType) else {
+                files[ObjectIdentifier(download)] = nil
                 state.downloading = false
                 state.note = "\(name) isn't a model this app can print"
+                return nil
+            }
+            if response.expectedContentLength > Self.maxBytes {
+                files[ObjectIdentifier(download)] = nil
+                state.downloading = false
+                state.note = "\(name) is too big to print from the iPad"
                 return nil
             }
             let folder = FileManager.default.temporaryDirectory
@@ -164,7 +181,13 @@ private struct WebView: UIViewRepresentable {
             state.downloading = false
             guard let file = files.removeValue(forKey: ObjectIdentifier(download)), let url = file.url else { return }
             defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-            guard let data = try? Data(contentsOf: url) else {
+            // The server may not have sent a length; check what actually arrived.
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard Int64(size) <= Self.maxBytes else {
+                state.note = "\(file.name) is too big to print from the iPad"
+                return
+            }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
                 state.note = "Couldn't read the download"
                 return
             }
@@ -174,7 +197,9 @@ private struct WebView: UIViewRepresentable {
 
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
             state.downloading = false
-            files[ObjectIdentifier(download)] = nil
+            if let url = files.removeValue(forKey: ObjectIdentifier(download))?.url {
+                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+            }
             state.note = "Download failed: \(error.localizedDescription)"
         }
     }

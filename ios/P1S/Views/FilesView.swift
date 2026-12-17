@@ -116,7 +116,7 @@ struct FilesView: View {
             let data = try await model.downloadFile(file.name)
             let preview = try model.preview(data, plate: nil)
             let result = try await model.printSdFile(data, sdName: file.name,
-                                                     request: defaultPrintRequest(plate: preview.plate))
+                                                     request: preferredPrintRequest(plate: preview.plate))
             model.show(text: result == .confirmed ? "Print started" : "Print sent, waiting for the printer",
                        isError: false)
             router.section = .dashboard

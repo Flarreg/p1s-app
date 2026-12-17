@@ -75,7 +75,7 @@ struct QueueView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassSurface(in: DS.card, tint: headerTint)
             .animation(.dsSpring, value: library.uploadProgress == nil)
-            .sensoryFeedback(.warning, trigger: isClearPlate) { _, new in new }
+            .dsHaptic(.warning, trigger: isClearPlate) { _, new in new }
     }
 
     private var isClearPlate: Bool {

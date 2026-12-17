@@ -181,3 +181,25 @@ async fn reports_slicer_failures() {
     let (status, _) = call(addr, "POST", "/v1/slice?name=a.stl", TOKEN, STL).await;
     assert_eq!(status, 502);
 }
+
+/// A wrong token is answered from the headers alone: the server doesn't wait
+/// for (or read) the upload, so nobody can make it take in a big file.
+#[tokio::test]
+async fn rejects_a_wrong_token_before_the_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    let addr = start(dir.path(), &sliced_3mf(), true).await;
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    // Declares 60 KB (under the limit) but sends none of it.
+    s.write_all(
+        b"POST /v1/slice?name=a.stl HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer nope\r\nContent-Length: 61440\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut out))
+        .await
+        .expect("answered without waiting for the body")
+        .unwrap();
+    assert_eq!(&out[9..12], b"401");
+    assert!(!dir.path().join("args.log").exists());
+}

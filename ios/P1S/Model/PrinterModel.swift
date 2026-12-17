@@ -253,11 +253,15 @@ final class PrinterModel {
         show(text: describe(error), isError: true)
     }
 
-    func show(text: String, isError: Bool) {
+    /// Show a banner. Confirmations can be turned off in Settings › Alerts;
+    /// errors always show. How long they stay is set there too.
+    func show(text: String, isError: Bool, force: Bool = false) {
+        if !isError && !force && !Prefs.successBanners { return }
         let banner = Banner(text: text, isError: isError)
         self.banner = banner
+        let seconds = Prefs.bannerDuration.seconds(isError: isError)
         Task {
-            try? await Task.sleep(for: .seconds(isError ? 6 : 3))
+            try? await Task.sleep(for: .seconds(seconds))
             if self.banner == banner { self.banner = nil }
         }
     }

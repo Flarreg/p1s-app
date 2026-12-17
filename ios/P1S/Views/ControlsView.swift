@@ -103,12 +103,13 @@ private struct TemperatureRow: View {
             }
             HStack {
                 Stepper(value: $value, in: range, step: 5) {
-                    Text("\(value)°").font(.system(.title3, design: .rounded).weight(.semibold).monospacedDigit())
+                    // Setpoints go to the printer in Celsius; shown in the chosen unit.
+                    Text(Format.temp(Float(value))).font(.system(.title3, design: .rounded).weight(.semibold).monospacedDigit())
                         .contentTransition(.numericText(value: Double(value)))
                         .animation(.dsPop, value: value)
                 }
                 .onChange(of: value) { _, _ in edited = true }
-                .sensoryFeedback(.selection, trigger: value)
+                .dsHaptic(.selection, trigger: value)
                 Button("Set") {
                     apply(UInt16(value))
                     edited = false
@@ -216,7 +217,7 @@ private struct JogPad: View {
         .disabled(disabled)
         .padding(.vertical, 6)
         // One light tap each time a move or home starts.
-        .sensoryFeedback(.impact(weight: .light), trigger: model.pending) { _, new in new != nil }
+        .dsHaptic(.impact(weight: .light), trigger: model.pending) { _, new in new != nil }
     }
 
     private func jog(_ icon: String, _ label: String, _ delta: @escaping () -> (Float, Float, Float)) -> some View {

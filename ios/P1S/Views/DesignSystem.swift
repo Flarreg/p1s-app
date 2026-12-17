@@ -41,19 +41,57 @@ private func makeGlass(tint: Color?, interactive: Bool) -> Glass {
 }
 #endif
 
-extension View {
-    /// A Liquid Glass surface in `shape`, or a material with a light edge before iOS 26.
+/// The surface behind cards and tiles, following Settings › Appearance › Surfaces.
+private struct SurfaceModifier<S: Shape>: ViewModifier {
+    let shape: S
+    let tint: Color?
+    let interactive: Bool
+    @AppStorage(PrefKey.surface) private var style = SurfaceStyle.glass
+
+    init(shape: S, tint: Color?, interactive: Bool) {
+        self.shape = shape
+        self.tint = tint
+        self.interactive = interactive
+    }
+
+    func body(content: Content) -> some View {
+        if style == .solid {
+            content.solidSurface(in: shape, tint: tint)
+        } else {
+            glass(content)
+        }
+    }
+
     @ViewBuilder
-    func glassSurface<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+    private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            glassEffect(makeGlass(tint: tint, interactive: interactive), in: shape)
+            content.glassEffect(makeGlass(tint: tint, interactive: interactive), in: shape)
         } else {
-            materialSurface(in: shape, tint: tint)
+            content.materialSurface(in: shape, tint: tint)
         }
         #else
-        materialSurface(in: shape, tint: tint)
+        content.materialSurface(in: shape, tint: tint)
         #endif
+    }
+}
+
+extension View {
+    /// A Liquid Glass surface in `shape` (a material with a light edge before
+    /// iOS 26), or an opaque one when Settings asks for solid surfaces.
+    func glassSurface<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
+        modifier(SurfaceModifier(shape: shape, tint: tint, interactive: interactive))
+    }
+
+    /// Opaque grouped-background fill with a hairline: easier to read, no blur.
+    func solidSurface<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+        background {
+            ZStack {
+                shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                if let tint { shape.fill(tint.opacity(0.08)) }
+            }
+        }
+        .overlay { shape.stroke(Color.primary.opacity(0.08), lineWidth: 1).allowsHitTesting(false) }
     }
 
     /// The pre-iOS 26 surface: regular material, a faint tint, a hairline highlight and a soft shadow.
@@ -101,21 +139,28 @@ extension View {
         #endif
     }
 
-    /// The moving tinted backdrop behind a screen. Glass needs something
-    /// behind it to bend; a flat background makes it look grey.
-    func screenBackground(tint: Color = .accentColor) -> some View {
+    /// The tinted backdrop behind a screen (Settings › Appearance ›
+    /// Background). Glass needs something behind it to bend; a flat
+    /// background makes it look grey. `nil` uses the chosen accent colour.
+    func screenBackground(tint: Color? = nil) -> some View {
         scrollContentBackground(.hidden)
             .background { AmbientBackground(tint: tint) }
     }
 
-    /// Cards ease in and settle as they scroll into view.
+    /// Cards ease in and settle as they scroll into view, unless motion is reduced.
     func scrollReveal() -> some View {
-        scrollTransition(.interactive, axis: .vertical) { content, phase in
-            content
-                .scaleEffect(phase.isIdentity ? 1 : 0.94)
-                .opacity(phase.isIdentity ? 1 : 0.5)
-                .blur(radius: phase.isIdentity ? 0 : 2)
-        }
+        modifier(ScrollReveal())
+    }
+
+    /// Haptic feedback that honours Settings › Appearance › Haptics.
+    func dsHaptic<T: Equatable>(_ feedback: SensoryFeedback, trigger: T,
+                                when condition: @escaping (T, T) -> Bool = { _, _ in true }) -> some View {
+        modifier(HapticModifier(trigger: trigger) { old, new in condition(old, new) ? feedback : nil })
+    }
+
+    /// Haptic feedback chosen per change, honouring the Haptics setting.
+    func dsHaptic<T: Equatable>(trigger: T, _ feedback: @escaping (T, T) -> SensoryFeedback?) -> some View {
+        modifier(HapticModifier(trigger: trigger, feedback: feedback))
     }
 
     /// A light sweep across placeholders while content loads.
@@ -123,24 +168,14 @@ extension View {
         modifier(Shimmer(active: active))
     }
 
-    /// Rotates an SF Symbol while `active` (iOS 18+); no motion before that.
-    @ViewBuilder
+    /// Rotates an SF Symbol while `active` (iOS 18+); still when motion is reduced.
     func spinningSymbol(_ active: Bool) -> some View {
-        if #available(iOS 18.0, *) {
-            symbolEffect(.rotate, isActive: active)
-        } else {
-            self
-        }
+        modifier(SymbolLoop(kind: .spin, active: active))
     }
 
     /// A slow "breathing" symbol while `active`: breathe on iOS 18, pulse on 17.
-    @ViewBuilder
     func breathingSymbol(_ active: Bool) -> some View {
-        if #available(iOS 18.0, *) {
-            symbolEffect(.breathe, isActive: active)
-        } else {
-            symbolEffect(.pulse, isActive: active)
-        }
+        modifier(SymbolLoop(kind: .breathe, active: active))
     }
 
     /// Zoom from a tapped tile into the sheet it opens (iOS 18+).
@@ -159,6 +194,81 @@ extension View {
             navigationTransition(.zoom(sourceID: id, in: namespace))
         } else {
             self
+        }
+    }
+}
+
+/// True when the system's Reduce Motion is on or Settings › Appearance ›
+/// Motion is Reduced. Every looping animation checks this.
+struct MotionPreference: DynamicProperty {
+    @Environment(\.accessibilityReduceMotion) private var system
+    @AppStorage(PrefKey.motion) private var level = MotionLevel.full
+    var reduced: Bool { system || level == .reduced }
+}
+
+/// Settings › Appearance › Density, for views constructed from other files
+/// (a private @AppStorage there would make their memberwise init private).
+struct DensityPreference: DynamicProperty {
+    @AppStorage(PrefKey.density) private var stored = Density.comfortable
+    var value: Density { stored }
+}
+
+private struct ScrollReveal: ViewModifier {
+    var motion = MotionPreference()
+
+    func body(content: Content) -> some View {
+        if motion.reduced {
+            content
+        } else {
+            content.scrollTransition(.interactive, axis: .vertical) { view, phase in
+                view
+                    .scaleEffect(phase.isIdentity ? 1 : 0.94)
+                    .opacity(phase.isIdentity ? 1 : 0.5)
+                    .blur(radius: phase.isIdentity ? 0 : 2)
+            }
+        }
+    }
+}
+
+private struct SymbolLoop: ViewModifier {
+    enum Kind { case spin, breathe }
+    let kind: Kind
+    let active: Bool
+    var motion = MotionPreference()
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let on = active && !motion.reduced
+        switch kind {
+        case .spin:
+            if #available(iOS 18.0, *) {
+                content.symbolEffect(.rotate, isActive: on)
+            } else {
+                content
+            }
+        case .breathe:
+            if #available(iOS 18.0, *) {
+                content.symbolEffect(.breathe, isActive: on)
+            } else {
+                content.symbolEffect(.pulse, isActive: on)
+            }
+        }
+    }
+}
+
+private struct HapticModifier<T: Equatable>: ViewModifier {
+    let trigger: T
+    let feedback: (T, T) -> SensoryFeedback?
+    @AppStorage(PrefKey.haptics) private var enabled = true
+
+    init(trigger: T, feedback: @escaping (T, T) -> SensoryFeedback?) {
+        self.trigger = trigger
+        self.feedback = feedback
+    }
+
+    func body(content: Content) -> some View {
+        content.sensoryFeedback(trigger: trigger) { old, new in
+            enabled ? feedback(old, new) : nil
         }
     }
 }
@@ -195,38 +305,51 @@ extension ButtonStyle where Self == PressableStyle {
     static var pressable: PressableStyle { PressableStyle() }
 }
 
-/// A slowly drifting mesh of the accent colour behind each screen.
+/// A slowly drifting mesh of the accent colour behind each screen, still or
+/// plain if Settings › Appearance › Background says so.
 struct AmbientBackground: View {
-    var tint: Color = .accentColor
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// `nil`: the accent colour from Settings.
+    var tint: Color?
+    var motion = MotionPreference()
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(PrefKey.background) private var style = BackgroundStyle.animated
+    @AppStorage(PrefKey.accent) private var accentChoice = AccentChoice.blue
+
+    init(tint: Color? = nil) {
+        self.tint = tint
+    }
+
+    private var color: Color { tint ?? accentChoice.color }
+    private var still: Bool { motion.reduced || style == .still }
 
     var body: some View {
         ZStack {
             Color(uiColor: .systemGroupedBackground)
-            if #available(iOS 18.0, *) {
-                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: reduceMotion)) { context in
+            if style == .plain {
+                EmptyView()
+            } else if #available(iOS 18.0, *) {
+                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: still)) { context in
                     let t = Float(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
-                    MeshGradient(width: 3, height: 3, points: Self.points(at: reduceMotion ? 0 : t), colors: colors)
+                    MeshGradient(width: 3, height: 3, points: Self.points(at: still ? 0 : t), colors: colors)
                 }
             } else {
-                RadialGradient(colors: [tint.opacity(strength), .clear], center: .topLeading,
+                RadialGradient(colors: [color.opacity(strength), .clear], center: .topLeading,
                                startRadius: 0, endRadius: 650)
                 RadialGradient(colors: [Color.indigo.opacity(strength * 0.6), .clear], center: .bottomTrailing,
                                startRadius: 0, endRadius: 750)
             }
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.8), value: tint)
+        .animation(.easeInOut(duration: 0.8), value: color)
     }
 
     private var strength: Double { scheme == .dark ? 0.32 : 0.2 }
 
     private var colors: [Color] {
         let a = strength
-        return [tint.opacity(a), .clear, Color.cyan.opacity(a * 0.5),
-                .clear, tint.opacity(a * 0.45), .clear,
-                Color.indigo.opacity(a * 0.6), .clear, tint.opacity(a * 0.75)]
+        return [color.opacity(a), .clear, Color.cyan.opacity(a * 0.5),
+                .clear, color.opacity(a * 0.45), .clear,
+                Color.indigo.opacity(a * 0.6), .clear, color.opacity(a * 0.75)]
     }
 
     private static func points(at t: Float) -> [SIMD2<Float>] {
@@ -242,7 +365,12 @@ struct AmbientBackground: View {
 private struct Shimmer: ViewModifier {
     var active: Bool
     @State private var phase: CGFloat = -1
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var motion = MotionPreference()
+    private var reduceMotion: Bool { motion.reduced }
+
+    init(active: Bool) {
+        self.active = active
+    }
 
     func body(content: Content) -> some View {
         content.overlay {
@@ -253,7 +381,7 @@ private struct Shimmer: ViewModifier {
                         .frame(width: geo.size.width * 0.5)
                         .offset(x: phase * geo.size.width * 1.5)
                 }
-                .mask(content)
+                .mask { content }
                 .allowsHitTesting(false)
                 .onAppear {
                     phase = -1
@@ -269,7 +397,8 @@ struct PulsingDot: View {
     let color: Color
     var active = true
     var size: CGFloat = 8
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var motion = MotionPreference()
+    private var reduceMotion: Bool { motion.reduced }
 
     var body: some View {
         Circle()

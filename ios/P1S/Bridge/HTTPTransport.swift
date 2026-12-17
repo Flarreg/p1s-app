@@ -62,7 +62,10 @@ final class URLSessionTransport: NSObject, HttpTransport, URLSessionTaskDelegate
                     newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
         var next = request
-        if task.originalRequest?.url?.host != request.url?.host {
+        let from = task.originalRequest?.url
+        let movedHost = from?.host?.lowercased() != request.url?.host?.lowercased()
+        let downgraded = from?.scheme == "https" && request.url?.scheme != "https"
+        if movedHost || downgraded {
             next.setValue(nil, forHTTPHeaderField: "Authorization")
         }
         completionHandler(next)

@@ -140,7 +140,7 @@ private struct ModelTile: View {
                 }
                 .buttonStyle(.plain)
                 .padding(8)
-                .sensoryFeedback(.impact(weight: .light), trigger: model.favorite)
+                .dsHaptic(.impact(weight: .light), trigger: model.favorite)
                 .accessibilityLabel(model.favorite ? "Remove from favorites" : "Add to favorites")
             }
             Text(model.name).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
@@ -171,7 +171,7 @@ private struct ModelDetail: View {
 
     @State private var plate: UInt32 = 1
     @State private var copies = 1
-    @State private var request = defaultPrintRequest(plate: 1)
+    @State private var request = preferredPrintRequest(plate: 1)
 
     var body: some View {
         Form {
@@ -248,7 +248,7 @@ private struct ModelDetail: View {
         .toolbar { Button("Done") { dismiss() } }
         .onAppear {
             plate = model.plates.first?.index ?? 1
-            request = defaultPrintRequest(plate: plate)
+            request = preferredPrintRequest(plate: plate)
         }
     }
 }

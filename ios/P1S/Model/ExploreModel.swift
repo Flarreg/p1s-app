@@ -170,7 +170,7 @@ final class ExploreModel {
 
     /// Sends a saved model to the printer, or puts it first in the queue.
     func send(_ model: SavedModel) async {
-        let request = defaultPrintRequest(plate: model.plates.first?.index ?? 1)
+        let request = preferredPrintRequest(plate: model.plates.first?.index ?? 1)
         guard let result = await library.printNow(model, request: request) else { return }
         switch result {
         case .started(_, let command):

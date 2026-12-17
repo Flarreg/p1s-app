@@ -58,7 +58,7 @@ impl Report {
                     out.push(Report::Ack(Ack {
                         command: c.to_string(),
                         sequence_id: json::string(&body, "sequence_id").and_then(|s| s.parse().ok()),
-                        success: result.as_deref().map_or(true, |r| r.eq_ignore_ascii_case("success")),
+                        success: result.as_deref().is_none_or(|r| r.eq_ignore_ascii_case("success")),
                         reason: json::string(&body, "reason").filter(|r| !r.is_empty() && r != "success"),
                     }));
                 }

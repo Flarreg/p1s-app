@@ -342,7 +342,13 @@ impl PrintLibrary {
                 item_id,
                 reason: "the printer is busy; it starts after the current print".into(),
             }),
-            _ => Ok(PrintNowResult::Queued {
+            NextStep::Ready { .. } => Ok(PrintNowResult::Queued {
+                ahead: ahead(&self.lock()),
+                item_id,
+                reason: "another queued print is ready to start first".into(),
+            }),
+            // Can't happen right after adding an item; answer sensibly anyway.
+            NextStep::PrinterUnknown | NextStep::Empty => Ok(PrintNowResult::Queued {
                 ahead: ahead(&self.lock()),
                 item_id,
                 reason: "the printer isn't reporting yet; it's first in the queue".into(),

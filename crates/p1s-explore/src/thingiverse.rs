@@ -19,6 +19,8 @@ use crate::http::{escape, Request, Response, Transport};
 use crate::{Error, RemoteFile, RemoteModel, Result};
 
 pub const API: &str = "https://api.thingiverse.com";
+/// A big model on a slow connection can take minutes; searches take seconds.
+pub const DOWNLOAD_TIMEOUT_SECONDS: u32 = 10 * 60;
 const SOURCE: &str = crate::sources::THINGIVERSE;
 
 pub struct Thingiverse<'a> {
@@ -66,12 +68,16 @@ struct File {
 
 impl Thingiverse<'_> {
     fn get(&self, url: String) -> Result<Response> {
+        self.get_with_timeout(url, Request::get("").timeout_seconds)
+    }
+
+    fn get_with_timeout(&self, url: String, timeout_seconds: u32) -> Result<Response> {
         if self.token.trim().is_empty() {
             return Err(Error::NeedsKey(SOURCE.into()));
         }
         let response = self
             .transport
-            .send(&Request::get(url).bearer(self.token.trim()))
+            .send(&Request::get(url).bearer(self.token.trim()).timeout(timeout_seconds))
             .map_err(Error::Transport)?;
         match response.status {
             200..=299 => Ok(response),
@@ -152,7 +158,7 @@ impl Thingiverse<'_> {
         if !file.download_url.starts_with(&format!("{}/", self.base)) {
             return Err(Error::Invalid("that file isn't on Thingiverse's API".into()));
         }
-        let mut r = self.get(file.download_url.clone())?;
+        let mut r = self.get_with_timeout(file.download_url.clone(), DOWNLOAD_TIMEOUT_SECONDS)?;
         r.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("set-cookie"));
         Ok(r)
     }

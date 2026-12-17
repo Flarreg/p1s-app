@@ -203,10 +203,38 @@ the body, both with `Authorization: Bearer <token>`. Errors come back as
 The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`:
 
 - **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and still runs on iPadOS 17 and 18, where the same views fall back to a material card with a soft edge and shadow. Glass only shows in builds made with Xcode 26; CI picks the newest Xcode 26 on the runner when there is one.
-- **Motion.** Spring animations for layout changes, numbers that roll as they change, a progress ring with a moving highlight, pulsing live dots, fans that spin while running, a slowly moving mesh background (iPadOS 18), zoom transitions into a model's details (iPadOS 18), skeleton cards while things load, and haptics for print start, finish, errors and taps. Everything that loops respects Reduce Motion.
+- **Motion.** Spring animations for layout changes, numbers that roll as they change, a progress ring with a moving highlight, pulsing live dots, fans that spin while running, a slowly moving mesh background (iPadOS 18), zoom transitions into a model's details (iPadOS 18), skeleton cards while things load, and haptics for print start, finish, errors and taps. Everything that loops respects Reduce Motion and the Motion setting.
 - **States.** Every screen has a loading, empty and error state with a retry button.
 
 None of the Swift was compiled while this was written, so the first Xcode build may need small fixes. The likeliest spots are the iOS 26 glass calls, since those are the newest APIs.
+
+## Settings
+
+Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: a searchable list of pages with coloured icons, each page a grouped form. Every option is saved in UserDefaults under a `pref.` key (`ios/P1S/Model/Preferences.swift`) and read with `@AppStorage` by the screen it changes, so a change shows at once and survives relaunches.
+
+| Page | Option | What it changes |
+| --- | --- | --- |
+| Printer connection | address, serial, access code | `SetupView`; reconnects |
+| Appearance | Theme: Automatic, Light, Dark | `preferredColorScheme` on the whole app (`RootView`) |
+| | Accent colour (8) | app tint, progress, sidebar selection, background tint |
+| | Background: moving, still, plain | `AmbientBackground`; plain also stops its timer |
+| | Surfaces: Glass, Solid | every card, tile and banner (`glassSurface` in `DesignSystem.swift`) |
+| | Density: Comfortable, Compact | card and tile padding, grid gap and tile width on the dashboard |
+| | Motion: Full, Reduced | looping animations; system Reduce Motion always wins |
+| | Haptics | every `dsHaptic` tap (print start, finish, errors, selection) |
+| Sidebar | Open on | the first screen at launch (`Router`) |
+| | Show / hide, drag to reorder | the sidebar list; Dashboard and Settings can't be hidden |
+| Dashboard | Fan tiles, AMS, camera, details | which cards `DashboardView` shows |
+| | Keep the screen on: never, while printing, always | `isIdleTimerDisabled` |
+| Units | Celsius or Fahrenheit | every temperature through `Format.temp`; setpoints still go to the printer in Celsius |
+| Print defaults | AMS, bed levelling, flow and vibration calibration, timelapse, first-layer inspection | starting options for every print (`preferredPrintRequest`) |
+| | Ask before printing from Explore | a confirmation before Explore's one-tap print |
+| Camera | Start when opening Camera | whether `CameraView` connects on appear |
+| Alerts and banners | Duration: 2, 3 or 6 s (errors twice as long) | `PrinterModel.show` |
+| | Confirmations | hides success banners; errors always show |
+| Explore and slicer | Thingiverse token, slicer server | `ExploreSettingsView` |
+| Storage | clear model pictures, clear temporary files, reset all settings | `URLCache`, the temp folder, every `pref.` key |
+| About | version, build, iPadOS, Liquid Glass status | read-only |
 
 ## How it talks to the printer
 

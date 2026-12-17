@@ -86,9 +86,10 @@ impl Response {
         (200..300).contains(&self.status)
     }
 
-    /// File name from `Content-Disposition`, if the server sent one.
+    /// File name from `Content-Disposition`, if the server sent one, cut to
+    /// its last path part so a server can't name a file `../../x.stl`.
     pub fn file_name(&self) -> Option<String> {
-        content_disposition_name(self.header("content-disposition")?)
+        safe_file_name(&content_disposition_name(self.header("content-disposition")?)?)
     }
 }
 
@@ -103,6 +104,18 @@ pub fn escape(s: &str) -> String {
     use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
     const SET: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
     utf8_percent_encode(s, SET).to_string()
+}
+
+/// The last path part of `name`, without control characters or leading dots,
+/// at most 120 characters. `None` if nothing usable is left.
+pub fn safe_file_name(name: &str) -> Option<String> {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let clean: String = last.chars().filter(|c| !c.is_control()).collect();
+    let clean = clean.trim().trim_start_matches('.').trim();
+    if clean.is_empty() {
+        return None;
+    }
+    Some(clean.chars().take(120).collect())
 }
 
 fn content_disposition_name(value: &str) -> Option<String> {
@@ -156,5 +169,28 @@ mod tests {
             Some("Würfel.3mf")
         );
         assert_eq!(r("inline").file_name(), None);
+        assert_eq!(
+            r(r#"attachment; filename="../../etc/passwd.stl""#)
+                .file_name()
+                .as_deref(),
+            Some("passwd.stl")
+        );
+        assert_eq!(
+            r(r#"attachment; filename="C:\\Users\\x\\part.3mf""#)
+                .file_name()
+                .as_deref(),
+            Some("part.3mf")
+        );
+        assert_eq!(r(r#"attachment; filename="..""#).file_name(), None);
+        assert_eq!(
+            r("attachment; filename=\"a\tb.stl\"").file_name().as_deref(),
+            Some("ab.stl")
+        );
+    }
+
+    #[test]
+    fn caps_long_names() {
+        let long = format!("{}.stl", "x".repeat(300));
+        assert_eq!(safe_file_name(&long).unwrap().chars().count(), 120);
     }
 }

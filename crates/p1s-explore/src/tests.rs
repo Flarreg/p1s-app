@@ -226,7 +226,11 @@ fn stl_without_a_slice_server_says_what_to_do() {
     );
     assert_eq!(stages, vec![Stage::Downloading]);
     // The file without a link was ignored, README not downloaded.
-    assert_eq!(t.seen().len(), 2);
+    let seen = t.seen();
+    assert_eq!(seen.len(), 2);
+    // Listing is quick; the download gets minutes.
+    assert_eq!(seen[0].timeout_seconds, 30);
+    assert_eq!(seen[1].timeout_seconds, crate::thingiverse::DOWNLOAD_TIMEOUT_SECONDS);
 }
 
 #[test]
@@ -411,4 +415,35 @@ fn download_uses_the_servers_file_name() {
     };
     let (name, _) = explore(&t, &c).download(&file).unwrap();
     assert_eq!(name, "Clip v2.3mf");
+}
+
+#[test]
+fn file_names_from_servers_and_apis_lose_their_paths() {
+    let t = Fake::default().on_file(
+        "https://tv.test/files/6/download",
+        "../../../Library/evil.3mf",
+        three_mf(true, Some("C12")),
+    );
+    let c = config(false);
+    let file = RemoteFile {
+        source_id: "thingiverse".into(),
+        id: "6".into(),
+        name: "x".into(),
+        size: None,
+        download_url: "https://tv.test/files/6/download".into(),
+        kind: FileKind::Other,
+    };
+    let (name, _) = explore(&t, &c).download(&file).unwrap();
+    assert_eq!(name, "evil.3mf");
+
+    // No server name: the API's name is cleaned the same way.
+    let t = Fake::default().on("https://tv.test/files/7/download", 200, STL);
+    let file = RemoteFile {
+        id: "7".into(),
+        name: "parts/../clip.stl".into(),
+        download_url: "https://tv.test/files/7/download".into(),
+        ..file
+    };
+    let (name, _) = explore(&t, &c).download(&file).unwrap();
+    assert_eq!(name, "clip.stl");
 }

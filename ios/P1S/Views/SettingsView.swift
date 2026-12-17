@@ -1,0 +1,768 @@
+import SwiftUI
+
+// Settings, laid out like iPadOS Settings: a searchable list of pages with
+// coloured icons, each page a grouped form. Every control here is stored in
+// UserDefaults (see Preferences.swift) and read by the screen it changes.
+
+struct SettingsView: View {
+    @Environment(PrinterModel.self) private var model
+    @State private var query = ""
+    @State private var showExplore = false
+
+    var body: some View {
+        Form {
+            if query.isEmpty {
+                Section { PrinterHeader() }
+                ForEach(SettingsPage.Category.allCases, id: \.self) { category in
+                    Section(category.title) {
+                        ForEach(SettingsPage.allCases.filter { $0.category == category }) { row($0) }
+                    }
+                }
+            } else {
+                let hits = SettingsPage.allCases.filter { $0.matches(query) }
+                if hits.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    Section("Results") { ForEach(hits) { row($0) } }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Settings")
+        .searchable(text: $query, prompt: "Search settings")
+        .navigationDestination(for: SettingsPage.self) { $0.destination }
+        .sheet(isPresented: $showExplore) { ExploreSettingsView() }
+    }
+
+    @ViewBuilder
+    private func row(_ page: SettingsPage) -> some View {
+        if page == .explore {
+            // Explore's settings save through their own sheet.
+            Button { showExplore = true } label: {
+                HStack {
+                    SettingsRowLabel(page: page)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: page) { SettingsRowLabel(page: page) }
+        }
+    }
+}
+
+/// The pages of Settings, with what search matches for each.
+enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
+    case printer, appearance, sidebar, dashboard, units, printing, camera, alerts, explore, storage, about
+
+    var id: String { rawValue }
+
+    enum Category: CaseIterable {
+        case general, printing, data
+        var title: String {
+            switch self {
+            case .general: "General"
+            case .printing: "Printing"
+            case .data: "Data"
+            }
+        }
+    }
+
+    var category: Category {
+        switch self {
+        case .appearance, .sidebar, .dashboard, .units: .general
+        case .printer, .printing, .camera, .alerts, .explore: .printing
+        case .storage, .about: .data
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .printer: "Printer connection"
+        case .appearance: "Appearance"
+        case .sidebar: "Sidebar"
+        case .dashboard: "Dashboard"
+        case .units: "Units"
+        case .printing: "Print defaults"
+        case .camera: "Camera"
+        case .alerts: "Alerts and banners"
+        case .explore: "Explore and slicer"
+        case .storage: "Storage"
+        case .about: "About"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .printer: "printer.fill"
+        case .appearance: "paintbrush.fill"
+        case .sidebar: "sidebar.left"
+        case .dashboard: "square.grid.2x2.fill"
+        case .units: "thermometer.medium"
+        case .printing: "slider.horizontal.3"
+        case .camera: "video.fill"
+        case .alerts: "bell.badge.fill"
+        case .explore: "safari.fill"
+        case .storage: "internaldrive.fill"
+        case .about: "info.circle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .printer: .green
+        case .appearance: .blue
+        case .sidebar: .indigo
+        case .dashboard: .teal
+        case .units: .orange
+        case .printing: .gray
+        case .camera: .pink
+        case .alerts: .red
+        case .explore: .cyan
+        case .storage: Color(uiColor: .systemGray2)
+        case .about: Color(uiColor: .systemGray)
+        }
+    }
+
+    /// Words a search should find this page by.
+    private var keywords: String {
+        switch self {
+        case .printer: "ip address host serial access code lan certificate ports"
+        case .appearance: "theme dark light accent colour color background glass liquid solid density compact motion animation haptics vibration"
+        case .sidebar: "start screen order hide show sections customize"
+        case .dashboard: "tiles fans ams filament camera details keep screen awake on sleep"
+        case .units: "celsius fahrenheit temperature degrees"
+        case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
+        case .camera: "video live stream start automatically"
+        case .alerts: "banner notification duration confirmation messages"
+        case .explore: "thingiverse token slicer orca bambu studio server"
+        case .storage: "cache thumbnails temporary files clear reset"
+        case .about: "version build liquid glass ipados"
+        }
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return true }
+        return "\(title) \(keywords)".lowercased().contains(q)
+    }
+
+    @MainActor @ViewBuilder
+    var destination: some View {
+        switch self {
+        case .printer: SetupView(isFirstRun: false)
+        case .appearance: AppearanceSettings()
+        case .sidebar: SidebarSettings()
+        case .dashboard: DashboardSettings()
+        case .units: UnitsSettings()
+        case .printing: PrintingSettings()
+        case .camera: CameraSettings()
+        case .alerts: AlertSettings()
+        case .explore: EmptyView()
+        case .storage: StorageSettings()
+        case .about: AboutSettings()
+        }
+    }
+}
+
+// MARK: - Building blocks
+
+/// A white symbol on a coloured rounded square, as in iPadOS Settings.
+struct SettingsIcon: View {
+    let systemName: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 29, height: 29)
+            .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SettingsRowLabel: View {
+    let page: SettingsPage
+
+    var body: some View {
+        Label {
+            Text(page.title)
+        } icon: {
+            SettingsIcon(systemName: page.icon, color: page.color)
+        }
+    }
+}
+
+/// The printer at the top of Settings, with its connection.
+private struct PrinterHeader: View {
+    @Environment(PrinterModel.self) private var model
+
+    var body: some View {
+        NavigationLink(value: SettingsPage.printer) {
+            HStack(spacing: 14) {
+                Image(systemName: "printer.fill")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(Color.green.gradient, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(.title3.weight(.semibold))
+                    HStack(spacing: 6) {
+                        PulsingDot(color: model.isConnected ? .green : .orange, active: model.isConnected, size: 7)
+                        Text(Format.connection(model.connection))
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    if let host = model.settings?.host, !host.isEmpty {
+                        Text("Bambu Lab P1S · \(host)").font(.caption).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var name: String {
+        guard let n = model.settings?.name, !n.isEmpty else { return "P1S" }
+        return n
+    }
+}
+
+// MARK: - Appearance
+
+private struct AppearanceSettings: View {
+    @AppStorage(PrefKey.theme) private var theme = AppTheme.system
+    @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
+    @AppStorage(PrefKey.background) private var background = BackgroundStyle.animated
+    @AppStorage(PrefKey.surface) private var surface = SurfaceStyle.glass
+    @AppStorage(PrefKey.density) private var density = Density.comfortable
+    @AppStorage(PrefKey.motion) private var motion = MotionLevel.full
+    @AppStorage(PrefKey.haptics) private var haptics = true
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    var body: some View {
+        Form {
+            Section {
+                AppearancePreview()
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+
+            Section("Theme") {
+                Picker("Theme", selection: $theme) {
+                    ForEach(AppTheme.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            Section {
+                AccentPicker(selection: $accent)
+            } header: {
+                Text("Accent colour")
+            } footer: {
+                Text("Used for buttons, progress, the sidebar selection and the background tint.")
+            }
+
+            Section {
+                Picker("Background", selection: $background) {
+                    ForEach(BackgroundStyle.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Surfaces", selection: $surface) {
+                    ForEach(SurfaceStyle.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Density", selection: $density) {
+                    ForEach(Density.allCases) { Text($0.title).tag($0) }
+                }
+            } header: {
+                Text("Layout")
+            } footer: {
+                Text(surfaceFooter)
+            }
+
+            Section {
+                Picker("Motion", selection: $motion) {
+                    ForEach(MotionLevel.allCases) { Text($0.title).tag($0) }
+                }
+                .disabled(systemReduceMotion)
+                Toggle("Haptics", isOn: $haptics)
+            } header: {
+                Text("Motion and feedback")
+            } footer: {
+                Text(systemReduceMotion
+                     ? "Reduce Motion is on in iPadOS Settings, so looping animations are already off."
+                     : "Reduced stops looping animations: the moving background, spinning fans, pulsing dots and shimmer. Haptics are the taps you feel when a print starts, finishes or fails.")
+            }
+
+            Section {
+                Button("Restore appearance defaults") {
+                    for key in [PrefKey.theme, PrefKey.accent, PrefKey.background, PrefKey.surface,
+                                PrefKey.density, PrefKey.motion, PrefKey.haptics] {
+                        UserDefaults.standard.removeObject(forKey: key)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Appearance")
+        .animation(.dsSpring, value: accent)
+        .animation(.dsSpring, value: surface)
+        .animation(.dsSpring, value: density)
+    }
+
+    private var surfaceFooter: String {
+        let glass = DS.hasLiquidGlass
+            ? "Glass uses Liquid Glass."
+            : "Glass uses a frosted material here; Liquid Glass needs iPadOS 26 and a build made with Xcode 26."
+        return "\(glass) Solid is opaque and easier to read in bright light. Compact fits more tiles on the dashboard."
+    }
+}
+
+/// A small live sample of the dashboard in the current appearance.
+private struct AppearancePreview: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                StatTile(title: "Nozzle", icon: "flame", value: Format.temp(220), detail: "Target \(Format.temp(220))")
+                StatTile(title: "Progress", icon: "percent", value: "64%", detail: "1 h 12 min left")
+            }
+            HStack {
+                StatusBadge(text: "Printing", tint: .accentColor, live: true)
+                Spacer()
+                Button("Pause") {}.secondaryActionStyle()
+                Button("Print") {}.primaryActionStyle()
+            }
+            .allowsHitTesting(false)
+        }
+        .padding(16)
+        .background {
+            AmbientBackground()
+                .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Preview of the current appearance")
+    }
+}
+
+private struct AccentPicker: View {
+    @Binding var selection: AccentChoice
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 14)], spacing: 14) {
+            ForEach(AccentChoice.allCases) { choice in
+                Button {
+                    selection = choice
+                } label: {
+                    Circle()
+                        .fill(choice.color.gradient)
+                        .frame(width: 34, height: 34)
+                        .overlay {
+                            if selection == choice {
+                                Image(systemName: "checkmark")
+                                    .font(.footnote.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                        .padding(4)
+                        .overlay {
+                            Circle().strokeBorder(choice.color.opacity(selection == choice ? 0.6 : 0), lineWidth: 2)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(selection == choice ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 6)
+        .dsHaptic(.selection, trigger: selection)
+    }
+}
+
+// MARK: - Sidebar
+
+private struct SidebarSettings: View {
+    @AppStorage(PrefKey.startScreen) private var start = Router.Section.dashboard
+    @AppStorage(PrefKey.sidebarOrder) private var orderRaw = ""
+    @AppStorage(PrefKey.sidebarHidden) private var hiddenRaw = ""
+
+    private var order: [Router.Section] { Prefs.sectionOrder(orderRaw) }
+    private var hidden: Set<Router.Section> { Prefs.hiddenSections(hiddenRaw) }
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Open on", selection: $start) {
+                    ForEach(order.filter { !hidden.contains($0) }) { Label($0.title, systemImage: $0.icon).tag($0) }
+                }
+            } footer: {
+                Text("The screen the app shows when it starts.")
+            }
+
+            Section {
+                ForEach(order) { section in
+                    Toggle(isOn: visibility(section)) {
+                        Label(section.title, systemImage: section.icon)
+                    }
+                    .disabled(Router.Section.alwaysShown.contains(section))
+                }
+                .onMove { from, to in
+                    var list = order
+                    list.move(fromOffsets: from, toOffset: to)
+                    orderRaw = list.map(\.rawValue).joined(separator: ",")
+                }
+            } header: {
+                Text("Sections")
+            } footer: {
+                Text("Drag to reorder. Dashboard and Settings always stay in the sidebar.")
+            }
+
+            Section {
+                Button("Restore sidebar defaults") {
+                    orderRaw = ""
+                    hiddenRaw = ""
+                    start = .dashboard
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .environment(\.editMode, .constant(.active))
+        .screenBackground()
+        .navigationTitle("Sidebar")
+        .onChange(of: hiddenRaw) { _, _ in
+            if hidden.contains(start) { start = .dashboard }
+        }
+    }
+
+    private func visibility(_ section: Router.Section) -> Binding<Bool> {
+        Binding {
+            !hidden.contains(section)
+        } set: { show in
+            var set = hidden
+            if show { set.remove(section) } else { set.insert(section) }
+            hiddenRaw = Router.Section.allCases.filter { set.contains($0) }.map(\.rawValue).joined(separator: ",")
+        }
+    }
+}
+
+// MARK: - Dashboard
+
+private struct DashboardSettings: View {
+    @AppStorage(PrefKey.dashCamera) private var camera = true
+    @AppStorage(PrefKey.dashAMS) private var ams = true
+    @AppStorage(PrefKey.dashFans) private var fans = true
+    @AppStorage(PrefKey.dashDetails) private var details = true
+    @AppStorage(PrefKey.keepAwake) private var keepAwake = KeepAwake.whilePrinting
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: $fans) { Label("Fan tiles", systemImage: "fan") }
+                Toggle(isOn: $ams) { Label("Filament (AMS)", systemImage: "circle.grid.2x2") }
+                Toggle(isOn: $camera) { Label("Camera", systemImage: "video") }
+                Toggle(isOn: $details) { Label("Printer details", systemImage: "info.circle") }
+            } header: {
+                Text("Show on the dashboard")
+            } footer: {
+                Text("Temperatures, speed, the light and the current job always show.")
+            }
+
+            Section {
+                Picker("Keep the screen on", selection: $keepAwake) {
+                    ForEach(KeepAwake.allCases) { Text($0.title).tag($0) }
+                }
+            } footer: {
+                Text("Stops the iPad from locking while the app is open, so you can watch a print. Uses more battery.")
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Dashboard")
+    }
+}
+
+// MARK: - Units
+
+private struct UnitsSettings: View {
+    @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.celsius
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Temperature", selection: $unit) {
+                    ForEach(TemperatureUnit.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } header: {
+                Text("Temperature")
+            } footer: {
+                // Format reads the same setting, so this sample follows the choice.
+                Text("A 220° nozzle shows as \(Format.temp(220)). The printer itself always works in Celsius; targets you set are converted.")
+                    .id(unit)
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Units")
+    }
+}
+
+// MARK: - Print defaults
+
+private struct PrintingSettings: View {
+    private static let base = defaultPrintRequest(plate: 1)
+    @AppStorage(PrefKey.printUseAMS) private var useAMS = PrintingSettings.base.useAms
+    @AppStorage(PrefKey.printBedLeveling) private var bedLeveling = PrintingSettings.base.bedLeveling
+    @AppStorage(PrefKey.printFlowCalibration) private var flow = PrintingSettings.base.flowCalibration
+    @AppStorage(PrefKey.printVibration) private var vibration = PrintingSettings.base.vibrationCalibration
+    @AppStorage(PrefKey.printTimelapse) private var timelapse = PrintingSettings.base.timelapse
+    @AppStorage(PrefKey.printLayerInspect) private var layerInspect = PrintingSettings.base.layerInspect
+    @AppStorage(PrefKey.confirmExplorePrint) private var askExplore = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Use the AMS", isOn: $useAMS)
+                Toggle("Bed levelling", isOn: $bedLeveling)
+                Toggle("Flow calibration", isOn: $flow)
+                Toggle("Vibration calibration", isOn: $vibration)
+                Toggle("Timelapse", isOn: $timelapse)
+                Toggle("First-layer inspection", isOn: $layerInspect)
+            } header: {
+                Text("Start every print with")
+            } footer: {
+                Text("These are the starting choices in Print a file, the Library, the SD card and Explore. You can still change them for one print on the print screen.")
+            }
+
+            Section {
+                Toggle("Ask before printing from Explore", isOn: $askExplore)
+            } footer: {
+                Text("Off keeps Explore to one tap: Print downloads, slices and starts the model right away.")
+            }
+
+            Section {
+                Button("Restore the printer's defaults") {
+                    for key in [PrefKey.printUseAMS, PrefKey.printBedLeveling, PrefKey.printFlowCalibration,
+                                PrefKey.printVibration, PrefKey.printTimelapse, PrefKey.printLayerInspect] {
+                        UserDefaults.standard.removeObject(forKey: key)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Print defaults")
+    }
+}
+
+// MARK: - Camera
+
+private struct CameraSettings: View {
+    @AppStorage(PrefKey.cameraAutoStart) private var autoStart = true
+    @AppStorage(PrefKey.dashCamera) private var onDashboard = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Start when opening Camera", isOn: $autoStart)
+                Toggle("Show on the dashboard", isOn: $onDashboard)
+            } footer: {
+                Text("The P1S camera allows one viewer at a time, so turning off automatic start leaves it free for Bambu Handy. The camera always stops when the app goes to the background.")
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Camera")
+    }
+}
+
+// MARK: - Alerts
+
+private struct AlertSettings: View {
+    @Environment(PrinterModel.self) private var model
+    @AppStorage(PrefKey.bannerDuration) private var duration = BannerDuration.normal
+    @AppStorage(PrefKey.successBanners) private var confirmations = true
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Show banners for", selection: $duration) {
+                    ForEach(BannerDuration.allCases) { d in
+                        Text("\(d.title) (\(Int(d.seconds(isError: false))) s)").tag(d)
+                    }
+                }
+                Toggle("Confirmations", isOn: $confirmations)
+            } footer: {
+                Text("Confirmations are messages like “Print started” and “Light on”. Errors always show, and stay twice as long.")
+            }
+
+            Section {
+                Button("Show a sample banner") {
+                    model.show(text: "This is how banners look", isError: false, force: true)
+                }
+                Button("Show a sample error") {
+                    model.show(text: "This is how errors look", isError: true)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Alerts and banners")
+    }
+}
+
+// MARK: - Storage
+
+private struct StorageSettings: View {
+    @State private var imageCache: Int64 = 0
+    @State private var tempFiles: Int64 = 0
+    @State private var confirmReset = false
+    @State private var done: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Model pictures", value: format(imageCache))
+                Button("Clear model pictures") {
+                    URLCache.shared.removeAllCachedResponses()
+                    finish("Model pictures cleared")
+                }
+                .disabled(imageCache == 0)
+            } footer: {
+                Text("Thumbnails from Explore and the Library. They download again when shown.")
+            }
+
+            Section {
+                LabeledContent("Temporary files", value: format(tempFiles))
+                Button("Clear temporary files") {
+                    Self.clearTemporary()
+                    finish("Temporary files cleared")
+                }
+                .disabled(tempFiles == 0)
+            } footer: {
+                Text("Downloads and slices left over from earlier prints. Your library, queue and printer settings are kept.")
+            }
+
+            Section {
+                Button("Reset all settings", role: .destructive) { confirmReset = true }
+            } footer: {
+                Text("Puts every option in Settings back to its default. Your printer, library, queue and Explore tokens are kept.")
+            }
+
+            if let done {
+                Section {
+                    Label(done, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                .transition(.opacity)
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Storage")
+        .task { measure() }
+        .confirmationDialog("Reset all settings?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Reset all settings", role: .destructive) {
+                Prefs.resetAll()
+                finish("Settings reset")
+            }
+        } message: {
+            Text("Appearance, sidebar, dashboard, units, print defaults, camera and banner options go back to their defaults.")
+        }
+        .animation(.dsSpring, value: done)
+    }
+
+    private func finish(_ message: String) {
+        done = message
+        measure()
+    }
+
+    private func measure() {
+        imageCache = Int64(URLCache.shared.currentDiskUsage + URLCache.shared.currentMemoryUsage)
+        tempFiles = Self.temporarySize()
+    }
+
+    private func format(_ bytes: Int64) -> String {
+        bytes == 0 ? "None" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private static func temporaryItems() -> [URL] {
+        let dir = FileManager.default.temporaryDirectory
+        return (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+    }
+
+    private static func temporarySize() -> Int64 {
+        var total: Int64 = 0
+        for item in temporaryItems() {
+            let enumerator = FileManager.default.enumerator(at: item, includingPropertiesForKeys: [.fileSizeKey])
+            let size = (try? item.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            total += Int64(size)
+            while let file = enumerator?.nextObject() as? URL {
+                total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            }
+        }
+        return total
+    }
+
+    private static func clearTemporary() {
+        for item in temporaryItems() {
+            try? FileManager.default.removeItem(at: item)
+        }
+    }
+}
+
+// MARK: - About
+
+private struct AboutSettings: View {
+    @AppStorage(PrefKey.surface) private var surface = SurfaceStyle.glass
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 10) {
+                    SettingsIcon(systemName: "printer.fill", color: .accentColor)
+                        .scaleEffect(2)
+                        .frame(width: 64, height: 64)
+                    Text("P1S").font(.title2.weight(.bold))
+                    Text("Control and print for the Bambu Lab P1S, over your own network.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            }
+
+            Section("App") {
+                LabeledContent("Version", value: info("CFBundleShortVersionString"))
+                LabeledContent("Build", value: info("CFBundleVersion"))
+                LabeledContent("iPadOS", value: UIDevice.current.systemVersion)
+            }
+
+            Section {
+                LabeledContent("Liquid Glass", value: glassStatus)
+            } footer: {
+                Text("Liquid Glass needs iPadOS 26 and a build made with Xcode 26. Otherwise the app uses a frosted material that looks close to it.")
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("About")
+    }
+
+    private var glassStatus: String {
+        if surface == .solid { return "Off (solid surfaces chosen)" }
+        return DS.hasLiquidGlass ? "On" : "Not available on this build"
+    }
+
+    private func info(_ key: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "–"
+    }
+}

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CameraView: View {
     @Environment(PrinterModel.self) private var model
+    @AppStorage(PrefKey.cameraAutoStart) private var autoStart = true
 
     var body: some View {
         VStack(spacing: 16) {
@@ -69,7 +70,7 @@ struct CameraView: View {
             }
             .accessibilityLabel("Chamber light")
         }
-        .onAppear { model.startCamera() }
+        .onAppear { if autoStart { model.startCamera() } }
         .onDisappear { model.stopCamera() }
     }
 

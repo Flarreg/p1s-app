@@ -3,13 +3,31 @@ import SwiftUI
 struct RootView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
+    @AppStorage(PrefKey.theme) private var theme = AppTheme.system
+    @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
+    @AppStorage(PrefKey.keepAwake) private var keepAwake = KeepAwake.whilePrinting
+    @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
+    @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
+
+    private var sections: [Router.Section] {
+        Router.Section.visible(order: sidebarOrder, hidden: sidebarHidden)
+    }
+
+    /// Keep the screen on while printing, or always, as chosen in Settings.
+    private var screenStaysOn: Bool {
+        switch keepAwake {
+        case .never: false
+        case .always: true
+        case .whilePrinting: model.status?.jobActive ?? false
+        }
+    }
 
     var body: some View {
         @Bindable var router = router
         Group {
             if model.isConfigured {
                 NavigationSplitView {
-                    List(Router.Section.allCases, selection: $router.section) { section in
+                    List(sections, selection: $router.section) { section in
                         NavigationLink(value: section) {
                             Label {
                                 Text(section.title)
@@ -19,7 +37,7 @@ struct RootView: View {
                             }
                         }
                     }
-                    .sensoryFeedback(.selection, trigger: router.section)
+                    .dsHaptic(.selection, trigger: router.section)
                     .navigationTitle(model.settings?.name.isEmpty == false ? model.settings!.name : "P1S")
                     .safeAreaInset(edge: .bottom) { ConnectionFooter().padding() }
                 } detail: {
@@ -39,6 +57,15 @@ struct RootView: View {
         }
         .animation(.dsSpring, value: model.isConfigured)
         .overlay(alignment: .top) { BannerView() }
+        .tint(accent.color)
+        .preferredColorScheme(theme.colorScheme)
+        .onChange(of: screenStaysOn, initial: true) { _, on in
+            UIApplication.shared.isIdleTimerDisabled = on
+        }
+        .onChange(of: sections) { _, now in
+            // A section hidden in Settings can't stay on screen.
+            if let current = router.section, !now.contains(current) { router.section = .settings }
+        }
     }
 
     @ViewBuilder
@@ -52,7 +79,7 @@ struct RootView: View {
         case .queue: QueueView()
         case .files: FilesView()
         case .controls: ControlsView()
-        case .settings: SetupView(isFirstRun: false)
+        case .settings: SettingsView()
         }
     }
 }
@@ -144,7 +171,7 @@ struct BannerView: View {
                                         removal: .opacity.combined(with: .scale(scale: 0.95))))
                 .onTapGesture { model.banner = nil }
                 .accessibilityAddTraits(.isStaticText)
-                .sensoryFeedback(banner.isError ? .error : .success, trigger: banner.id)
+                .dsHaptic(banner.isError ? .error : .success, trigger: banner.id)
             }
         }
         .animation(.dsPop, value: model.banner?.id)

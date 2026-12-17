@@ -3,6 +3,12 @@ import SwiftUI
 /// First-run setup and the printer settings screen.
 struct SetupView: View {
     var isFirstRun: Bool
+
+    // Written out: the private @State properties below would otherwise make
+    // the memberwise initializer private, and RootView and Settings call it.
+    init(isFirstRun: Bool) {
+        self.isFirstRun = isFirstRun
+    }
     @Environment(PrinterModel.self) private var model
 
     @State private var name = ""
@@ -103,7 +109,7 @@ struct SetupView: View {
             }
         }
         .screenBackground()
-        .navigationTitle(isFirstRun ? "Welcome" : "Printer")
+        .navigationTitle(isFirstRun ? "Welcome" : "Printer connection")
         .onAppear(perform: load)
         .confirmationDialog("Remove this printer from the app?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { model.removePrinter() }

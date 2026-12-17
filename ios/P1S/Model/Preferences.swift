@@ -1,0 +1,250 @@
+import SwiftUI
+import UIKit
+
+// App preferences.
+//
+// Every preference lives in UserDefaults under a `pref.` key. Views read them
+// with `@AppStorage(PrefKey.x)`, so a change in Settings redraws every screen
+// that uses it at once and survives relaunches. Code that isn't a view
+// (formatting, print defaults, banners) reads the same keys through `Prefs`.
+
+enum PrefKey {
+    // Appearance
+    static let theme = "pref.theme"
+    static let accent = "pref.accent"
+    static let background = "pref.background"
+    static let surface = "pref.surface"
+    static let motion = "pref.motion"
+    static let haptics = "pref.haptics"
+    static let density = "pref.density"
+    // Dashboard
+    static let dashCamera = "pref.dashboard.camera"
+    static let dashAMS = "pref.dashboard.ams"
+    static let dashFans = "pref.dashboard.fans"
+    static let dashDetails = "pref.dashboard.details"
+    static let keepAwake = "pref.keepAwake"
+    // Units
+    static let temperatureUnit = "pref.temperatureUnit"
+    // Printing defaults
+    static let printUseAMS = "pref.print.useAMS"
+    static let printTimelapse = "pref.print.timelapse"
+    static let printBedLeveling = "pref.print.bedLeveling"
+    static let printFlowCalibration = "pref.print.flowCalibration"
+    static let printVibration = "pref.print.vibration"
+    static let printLayerInspect = "pref.print.layerInspect"
+    static let confirmExplorePrint = "pref.print.confirmExplore"
+    // Camera
+    static let cameraAutoStart = "pref.camera.autoStart"
+    // Banners
+    static let bannerDuration = "pref.banner.duration"
+    static let successBanners = "pref.banner.success"
+    // Sidebar
+    static let startScreen = "pref.sidebar.start"
+    static let sidebarOrder = "pref.sidebar.order"
+    static let sidebarHidden = "pref.sidebar.hidden"
+
+    /// Every key above, for "Reset all settings".
+    static let all = [
+        theme, accent, background, surface, motion, haptics, density,
+        dashCamera, dashAMS, dashFans, dashDetails, keepAwake, temperatureUnit,
+        printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
+        printLayerInspect, confirmExplorePrint, cameraAutoStart, bannerDuration, successBanners,
+        startScreen, sidebarOrder, sidebarHidden,
+    ]
+}
+
+// MARK: - Choices
+
+enum AppTheme: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: "Automatic"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+enum AccentChoice: String, CaseIterable, Identifiable {
+    case blue, teal, green, orange, red, pink, purple, graphite
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var color: Color {
+        switch self {
+        case .blue: .blue
+        case .teal: .teal
+        case .green: .green
+        case .orange: .orange
+        case .red: .red
+        case .pink: .pink
+        case .purple: .purple
+        case .graphite: Color(uiColor: .systemGray)
+        }
+    }
+}
+
+enum BackgroundStyle: String, CaseIterable, Identifiable {
+    case animated, still, plain
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .animated: "Moving colour"
+        case .still: "Still colour"
+        case .plain: "Plain"
+        }
+    }
+}
+
+enum SurfaceStyle: String, CaseIterable, Identifiable {
+    case glass, solid
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .glass: "Glass"
+        case .solid: "Solid"
+        }
+    }
+}
+
+enum MotionLevel: String, CaseIterable, Identifiable {
+    case full, reduced
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .full: "Full"
+        case .reduced: "Reduced"
+        }
+    }
+}
+
+enum Density: String, CaseIterable, Identifiable {
+    case comfortable, compact
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    /// Padding inside tiles and cards.
+    var padding: CGFloat { self == .compact ? 12 : 18 }
+    /// Gap between tiles.
+    var gap: CGFloat { self == .compact ? 8 : 12 }
+    /// Narrowest a dashboard tile may get.
+    var tileWidth: CGFloat { self == .compact ? 124 : 150 }
+}
+
+enum KeepAwake: String, CaseIterable, Identifiable {
+    case never, whilePrinting, always
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .never: "Never"
+        case .whilePrinting: "While printing"
+        case .always: "Always"
+        }
+    }
+}
+
+enum TemperatureUnit: String, CaseIterable, Identifiable {
+    case celsius, fahrenheit
+    var id: String { rawValue }
+    var title: String { self == .celsius ? "Celsius (°C)" : "Fahrenheit (°F)" }
+}
+
+enum BannerDuration: String, CaseIterable, Identifiable {
+    case short, normal, long
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    /// Seconds a banner stays up. Errors stay twice as long.
+    func seconds(isError: Bool) -> Double {
+        let base: Double = switch self {
+        case .short: 2
+        case .normal: 3
+        case .long: 6
+        }
+        return isError ? base * 2 : base
+    }
+}
+
+// MARK: - Reading preferences outside views
+
+/// Preference values for code that isn't a view. Safe from any thread:
+/// UserDefaults is thread-safe and these only read.
+enum Prefs {
+    private static var d: UserDefaults { .standard }
+
+    private static func bool(_ key: String, _ fallback: Bool) -> Bool {
+        d.object(forKey: key) as? Bool ?? fallback
+    }
+
+    private static func choice<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
+        d.string(forKey: key).flatMap(T.init(rawValue:)) ?? fallback
+    }
+
+    static var temperatureUnit: TemperatureUnit { choice(PrefKey.temperatureUnit, .celsius) }
+    static var bannerDuration: BannerDuration { choice(PrefKey.bannerDuration, .normal) }
+    static var successBanners: Bool { bool(PrefKey.successBanners, true) }
+    static var startScreen: Router.Section {
+        let s: Router.Section = choice(PrefKey.startScreen, .dashboard)
+        return Router.Section.visible().contains(s) ? s : .dashboard
+    }
+
+    /// Hidden sidebar sections, as stored ("camera,files").
+    static func hiddenSections(_ raw: String) -> Set<Router.Section> {
+        Set(raw.split(separator: ",").compactMap { Router.Section(rawValue: String($0)) })
+            .subtracting(Router.Section.alwaysShown)
+    }
+
+    /// Sidebar order, as stored, with any section the stored list misses
+    /// (for example one added in an update) at its default place.
+    static func sectionOrder(_ raw: String) -> [Router.Section] {
+        var seen = Set<Router.Section>()
+        var out = raw.split(separator: ",").compactMap { Router.Section(rawValue: String($0)) }
+            .filter { seen.insert($0).inserted }
+        for s in Router.Section.allCases where !seen.contains(s) {
+            let at = Router.Section.allCases.firstIndex(of: s) ?? out.count
+            out.insert(s, at: min(at, out.count))
+        }
+        return out
+    }
+
+    /// Forget every preference, back to the defaults.
+    static func resetAll() {
+        for key in PrefKey.all { d.removeObject(forKey: key) }
+    }
+}
+
+extension Router.Section {
+    /// Sections that can't be hidden, so Settings is always reachable.
+    static let alwaysShown: Set<Router.Section> = [.dashboard, .settings]
+
+    /// The sidebar as the person arranged it.
+    static func visible(order: String? = nil, hidden: String? = nil) -> [Router.Section] {
+        let d = UserDefaults.standard
+        let order = order ?? d.string(forKey: PrefKey.sidebarOrder) ?? ""
+        let hidden = Prefs.hiddenSections(hidden ?? d.string(forKey: PrefKey.sidebarHidden) ?? "")
+        return Prefs.sectionOrder(order).filter { !hidden.contains($0) }
+    }
+}
+
+/// The print options to start from: the printer's defaults with the
+/// person's choices in Settings › Printing on top.
+func preferredPrintRequest(plate: UInt32) -> PrintRequest {
+    var r = defaultPrintRequest(plate: plate)
+    let d = UserDefaults.standard
+    func pick(_ key: String, _ value: inout Bool) {
+        if let v = d.object(forKey: key) as? Bool { value = v }
+    }
+    pick(PrefKey.printUseAMS, &r.useAms)
+    pick(PrefKey.printTimelapse, &r.timelapse)
+    pick(PrefKey.printBedLeveling, &r.bedLeveling)
+    pick(PrefKey.printFlowCalibration, &r.flowCalibration)
+    pick(PrefKey.printVibration, &r.vibrationCalibration)
+    pick(PrefKey.printLayerInspect, &r.layerInspect)
+    return r
+}
