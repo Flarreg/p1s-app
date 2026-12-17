@@ -61,13 +61,21 @@ struct ExploreView: View {
         } message: { model in
             Text("\(model.name) is downloaded, sliced if needed and sent to the printer.")
         }
-        .alert("Sliced for another printer", isPresented: Binding(
+        .alert("Check before printing", isPresented: Binding(
             get: { explore.pendingWarning != nil }, set: { if !$0 { explore.pendingWarning = nil } }
         ), presenting: explore.pendingWarning) { warning in
             Button("Print anyway") { Task { await explore.send(warning.model) } }
             Button("Keep in library", role: .cancel) {}
         } message: { warning in
             Text(warning.text + "\n\n\(warning.model.name) is saved in your library.")
+        }
+        .alert("This file needs slicing", isPresented: Binding(
+            get: { explore.needsSlicer != nil }, set: { if !$0 { explore.needsSlicer = nil } }
+        ), presenting: explore.needsSlicer) { _ in
+            Button("Set up slice server") { showSettings = true }
+            Button("Not now", role: .cancel) {}
+        } message: { message in
+            Text(message)
         }
         .alert("Is the build plate clear?", isPresented: Binding(
             get: { explore.pendingClearPlate != nil }, set: { if !$0 { explore.pendingClearPlate = nil } }

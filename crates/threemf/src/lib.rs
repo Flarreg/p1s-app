@@ -137,6 +137,44 @@ impl Project {
     }
 }
 
+/// A copy of a sliced 3MF with `png` as the picture of every sliced plate
+/// (`Metadata/plate_N.png`, and the `_small` one when there is one). Used
+/// when a slicer ran without a screen and wrote blank pictures. Every other
+/// entry, the G-code and its checksum included, is copied byte for byte
+/// without being unpacked.
+pub fn with_plate_pictures(bytes: &[u8], png: &[u8]) -> Result<Vec<u8>, Error> {
+    let project = Project::from_bytes(bytes)?;
+    let plates: Vec<u32> = project.sliced_plates().map(|p| p.index).collect();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))?;
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::with_capacity(bytes.len() + png.len() * 2)));
+    let mut smalls = Vec::new();
+    for i in 0..zip.len() {
+        let f = zip.by_index_raw(i)?;
+        let name = f.name().unwrap_or_default().to_string();
+        let picture = plate_number(&name, ".png")
+            .map(|n| (n, false))
+            .or_else(|| plate_number(&name, "_small.png").map(|n| (n, true)));
+        match picture {
+            Some((n, small)) if plates.contains(&n) => {
+                if small {
+                    smalls.push(n);
+                }
+            }
+            _ => out.raw_copy_file(f)?,
+        }
+    }
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for n in plates {
+        out.start_file(format!("Metadata/plate_{n}.png"), stored)?;
+        std::io::Write::write_all(&mut out, png)?;
+        if smalls.contains(&n) {
+            out.start_file(format!("Metadata/plate_{n}_small.png"), stored)?;
+            std::io::Write::write_all(&mut out, png)?;
+        }
+    }
+    Ok(out.finish()?.into_inner())
+}
+
 /// `Metadata/plate_12.gcode` → 12 (for the given suffix).
 fn plate_number(name: &str, suffix: &str) -> Option<u32> {
     name.strip_prefix("Metadata/plate_")?.strip_suffix(suffix)?.parse().ok()
@@ -454,5 +492,28 @@ mod tests {
             },
         ];
         assert_eq!(auto_ams_mapping(&filaments, &trays).mapping, vec![0, 1]);
+    }
+
+    #[test]
+    fn plate_pictures_are_replaced_and_the_rest_copied() {
+        let bytes = make_3mf(&[
+            ("Metadata/plate_1.gcode", b"G28\n"),
+            ("Metadata/plate_1.gcode.md5", b"abc"),
+            ("Metadata/plate_1.png", b"blank"),
+            ("Metadata/plate_1_small.png", b"blank"),
+            ("Metadata/pick_1.png", b"pick"),
+        ]);
+        let out = with_plate_pictures(&bytes, b"\x89PNG new").unwrap();
+        let p = Project::from_bytes(&out).unwrap();
+        assert_eq!(p.plates[0].thumbnail_png.as_deref(), Some(&b"\x89PNG new"[..]));
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
+        let mut read = |n: &str| {
+            let mut s = Vec::new();
+            z.by_name(n).unwrap().read_to_end(&mut s).unwrap();
+            s
+        };
+        assert_eq!(read("Metadata/plate_1.gcode"), b"G28\n");
+        assert_eq!(read("Metadata/plate_1_small.png"), b"\x89PNG new");
+        assert_eq!(read("Metadata/pick_1.png"), b"pick");
     }
 }

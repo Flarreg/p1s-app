@@ -23,7 +23,7 @@ real P1S**. The iPad app is in progress.
 | `p1s-mock` | A simulated P1S (MQTT, FTPS and camera over TLS) for testing without a printer. |
 | `p1s-library` | Saved models, favorites and a print queue that waits for you to clear the plate between prints. |
 | `p1s-explore` | The Explore tab's core: model sites, Thingiverse API search, picking and unpacking the right file, sending unsliced files to the slice server. No networking of its own: the app does the HTTP. |
-| `meshconv` | Converts PLY, OFF, AMF, glTF and GLB models to binary STL on the iPad, with unit and axis fixes, so the slicer can read them. |
+| `meshconv` | Converts PLY, OFF, AMF, glTF and GLB models to binary STL on the iPad, with unit and axis fixes, so the slicer can read them; draws plate pictures for sliced meshes. |
 | `p1s-slicer` | A small slice server for your PC or Steam Deck. It runs OrcaSlicer or Bambu Studio so the iPad can print STL and unsliced 3MF files. |
 | `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, `p1s-library` and `p1s-explore`, used by the iPad app. |
 | `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, Explore, library, queue, print history, SD card, controls. |
@@ -167,7 +167,7 @@ one dropped onto the app in Split View, and Library › Add a file.
 | `.gcode.3mf` (sliced for a P1S) | Printed as it is. Opened from Files it goes to Print a file, with every print setting. |
 | `.3mf` project (Bambu Studio, OrcaSlicer, PrusaSlicer) | Sliced on the slice server with its own settings. |
 | STL (binary or text), OBJ, STEP/STP | Sent to the slice server as they are. |
-| PLY (text and binary), OFF, AMF (plain or zipped), glTF, GLB | Converted to a binary STL on the iPad by `meshconv`, then sliced. AMF units become millimetres; glTF metres and Y-up become millimetres and Z-up. A model under 2 mm or over 256 mm across gets a warning before printing, since that usually means the wrong unit. |
+| PLY (text and binary), OFF, AMF (plain or zipped), glTF, GLB | Converted to a binary STL on the iPad by `meshconv`, then sliced. AMF units become millimetres; glTF metres and Y-up become millimetres and Z-up; a glTF that would come out over 2 m is taken to be in millimetres already, since many tools write it that way. A model under 2 mm or over 256 mm across gets a warning before printing, since that usually means the wrong unit. |
 | ZIP, TAR, TAR.GZ/TGZ, GZ | Unpacked, the best file inside picked. An archive inside an archive is opened too. A glTF finds its `.bin` next to it. Limits: 512 MB per file, 1 GB in all. |
 | Plain G-code (`.gcode`, `.bgcode`) | Refused on purpose: G-code made for another printer can crash the nozzle or overheat a P1S. |
 | 7-Zip, RAR | Refused with a note to get the ZIP or unpack on a computer (iPadOS has no decoder the app may use). |
@@ -176,6 +176,25 @@ one dropped onto the app in Split View, and Library › Add a file.
 
 Everything except a sliced 3MF needs the slice server, because a slicer
 can't run on the iPad.
+
+**Plate pictures.** A slicer running without a screen writes blank plate
+pictures, so a model sliced on the server would show an empty tile. The app
+puts a picture back into the sliced 3MF before saving it: for an unsliced
+3MF, the project's own plate picture; for a mesh, a drawing made on the iPad
+by `meshconv` (orthographic, from the front right and 30° up, two lights,
+2× supersampled, transparent background, 512 px). A million triangles take
+about 0.1 s on a desktop CPU; meshes over 4 million triangles get no
+drawing. Only the `Metadata/plate_N.png` entries change; the G-code and its
+checksum are copied byte for byte.
+
+To try the converter on your own files on a computer:
+
+```sh
+cargo run --release -p meshconv --example convert -- model.glb part.ply
+```
+
+It writes `model.glb.converted.stl` and `model.glb.preview.png` next to each
+file.
 
 ### Slicing
 
@@ -322,9 +341,10 @@ cargo clippy --workspace --all-targets
   browser sites' search links are best guesses at each site's search page.
 - The P1S printer id in sliced files is taken to be `C12` (P1P `C11`).
 - `p1s-slicer` is tested with a stand-in slicer, not yet with OrcaSlicer or
-  Bambu Studio themselves. Headless slicing gives blank plate thumbnails.
-- `meshconv` is tested with small hand-made files in each format, not yet a
-  large set of real downloads. glTF skins, morph targets and sparse
+  Bambu Studio themselves.
+- `meshconv` is tested with small hand-made files in each format and with
+  files written by trimesh (PLY, OFF, OBJ, STL, glTF, GLB), not yet a large
+  set of real downloads. glTF skins, morph targets and sparse
   accessors are not read (sparse ones give an error).
 - The Swift code for Explore hasn't been compiled yet (no Mac here); the iPad
   workflow on GitHub Actions is its first build.

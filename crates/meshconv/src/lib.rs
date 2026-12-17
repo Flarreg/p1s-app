@@ -13,8 +13,10 @@
 
 mod amf;
 mod gltf;
+mod obj;
 mod off;
 mod ply;
+mod render;
 mod stl;
 
 use std::fmt;
@@ -44,6 +46,8 @@ pub enum Format {
     Amf,
     Gltf,
     Glb,
+    /// Read for previews; the slicer takes OBJ as it is.
+    Obj,
 }
 
 impl fmt::Display for Format {
@@ -55,6 +59,7 @@ impl fmt::Display for Format {
             Format::Amf => "AMF",
             Format::Gltf => "glTF",
             Format::Glb => "GLB",
+            Format::Obj => "OBJ",
         })
     }
 }
@@ -71,6 +76,7 @@ impl Format {
             "amf" => Format::Amf,
             "gltf" => Format::Gltf,
             "glb" => Format::Glb,
+            "obj" => Format::Obj,
             _ => return None,
         })
     }
@@ -216,6 +222,10 @@ fn normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
     }
 }
 
+/// A glTF that comes out bigger than this when read as metres (2 m) was
+/// almost certainly written in millimetres.
+const GLTF_MM_GUESS_ABOVE_MM: f32 = 2000.0;
+
 /// The P1S build volume, in millimetres.
 pub const BUILD_VOLUME_MM: f32 = 256.0;
 
@@ -239,6 +249,7 @@ pub struct Converted {
 pub fn needs_conversion(format: Format, bytes: &[u8]) -> bool {
     match format {
         Format::Stl => !stl::is_binary(bytes),
+        Format::Obj => false,
         _ => true,
     }
 }
@@ -249,23 +260,7 @@ pub fn needs_conversion(format: Format, bytes: &[u8]) -> bool {
 pub fn convert(name: &str, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Converted> {
     let format =
         Format::detect(name, bytes).ok_or_else(|| bad(format!("{name} isn't a model format this app can convert")))?;
-    let mut notes = Vec::new();
-    let mesh = match format {
-        Format::Stl => stl::read(bytes)?,
-        Format::Ply => ply::read(bytes)?,
-        Format::Off => off::read(bytes)?,
-        Format::Amf => {
-            let (mesh, unit) = amf::read(bytes)?;
-            if let Some(plural) = amf::unit_plural(&unit) {
-                notes.push(format!("Converted from {plural} to millimetres."));
-            }
-            mesh
-        }
-        Format::Gltf | Format::Glb => {
-            notes.push("glTF is in metres with Y up; scaled to millimetres and turned Z up.".into());
-            gltf::read(bytes, format == Format::Glb, resolve)?
-        }
-    };
+    let (mesh, notes) = read(format, bytes, resolve)?;
     if mesh.triangles.is_empty() {
         return Err(Error::Empty(name.into()));
     }
@@ -294,6 +289,58 @@ pub fn convert(name: &str, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8
         notes,
         warnings,
     })
+}
+
+/// Read any supported format into one mesh in millimetres, with notes on
+/// what was changed on the way.
+fn read(format: Format, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<(Mesh, Vec<String>)> {
+    let mut notes = Vec::new();
+    let mesh = match format {
+        Format::Stl => stl::read(bytes)?,
+        Format::Obj => obj::read(bytes)?,
+        Format::Ply => ply::read(bytes)?,
+        Format::Off => off::read(bytes)?,
+        Format::Amf => {
+            let (mesh, unit) = amf::read(bytes)?;
+            if let Some(plural) = amf::unit_plural(&unit) {
+                notes.push(format!("Converted from {plural} to millimetres."));
+            }
+            mesh
+        }
+        Format::Gltf | Format::Glb => {
+            let mut mesh = gltf::read(bytes, format == Format::Glb, resolve)?;
+            // glTF is metres by its specification, but many tools write the
+            // millimetre numbers of a print straight in. Read as metres,
+            // those come out tens of metres across; nothing printable is,
+            // so take them as millimetres instead.
+            if mesh.size().iter().cloned().fold(0.0f32, f32::max) > GLTF_MM_GUESS_ABOVE_MM {
+                mesh.scale(0.001);
+                notes.push(
+                    "The glTF's numbers look like millimetres, not the metres glTF uses, so it wasn't scaled. It was turned Z up."
+                        .into(),
+                );
+            } else {
+                notes.push("glTF is in metres with Y up; scaled to millimetres and turned Z up.".into());
+            }
+            mesh
+        }
+    };
+    Ok((mesh, notes))
+}
+
+/// Meshes bigger than this aren't drawn: a thumbnail isn't worth the time
+/// and memory on an iPad.
+pub const MAX_PREVIEW_TRIANGLES: usize = 4_000_000;
+
+/// A square PNG picture of the model, for the library, or `None` when the
+/// file can't be read or is too big to draw quickly.
+pub fn preview_png(name: &str, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8>>, size: u32) -> Option<Vec<u8>> {
+    let format = Format::detect(name, bytes)?;
+    let (mesh, _) = read(format, bytes, resolve).ok()?;
+    if mesh.triangles.len() > MAX_PREVIEW_TRIANGLES {
+        return None;
+    }
+    render::png(&mesh, size)
 }
 
 fn mm(v: f32) -> String {

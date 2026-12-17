@@ -22,6 +22,9 @@ final class ExploreModel {
     private(set) var searchError: String?
     /// True when the Thingiverse token is missing or was refused.
     private(set) var needsKey = false
+    /// Set when a file needs slicing and no slice server is set up: why,
+    /// for an alert that opens Explore settings.
+    var needsSlicer: String?
     /// What each model being prepared is doing, by model id.
     private(set) var stages: [String: PrepareStage] = [:]
     /// A download caught in the site browser, being prepared.
@@ -155,7 +158,7 @@ final class ExploreModel {
                              isError: false)
             }
         } catch {
-            show(error)
+            show(error, alert: print)
         }
     }
 
@@ -217,8 +220,19 @@ final class ExploreModel {
         pendingClearPlate = nil
     }
 
-    private func show(_ error: Error) {
-        if let e = error as? P1sError, case .NeedsKey = e { needsKey = true }
+    /// `alert` false keeps errors in the banner, for imports started away
+    /// from Explore (Library › Add a file), where its alerts don't show.
+    private func show(_ error: Error, alert: Bool = true) {
+        if let e = error as? P1sError {
+            switch e {
+            case .NeedsKey: needsKey = true
+            case .NeedsSlicer(let message) where alert:
+                // An alert with a way to set it up says more than a banner.
+                needsSlicer = message
+                return
+            default: break
+            }
+        }
         printer.show(error)
     }
 }

@@ -318,7 +318,8 @@ fn size_notes_for_tiny_and_huge_models() {
 fn detection_by_name_and_content() {
     assert_eq!(Format::from_name("Scan.PLY"), Some(Format::Ply));
     assert_eq!(Format::from_name("a.glb"), Some(Format::Glb));
-    assert_eq!(Format::from_name("a.obj"), None);
+    assert_eq!(Format::from_name("a.obj"), Some(Format::Obj));
+    assert_eq!(Format::from_name("a.step"), None);
     assert_eq!(Format::sniff(CUBE_PLY_ASCII.as_bytes()), Some(Format::Ply));
     assert_eq!(Format::sniff(AMF.as_bytes()), Some(Format::Amf));
     assert_eq!(Format::sniff(b"OFF\n3 1 0\n"), Some(Format::Off));
@@ -338,4 +339,111 @@ fn empty_and_garbage_inputs_are_errors_not_panics() {
     ] {
         assert!(convert(name, data, &none).is_err(), "{name} should fail");
     }
+}
+
+// ---------------------------------------------------------------- OBJ and previews
+
+const OBJ_CUBE: &[u8] = b"# cube\nv 0 0 0\nv 20 0 0\nv 20 20 0\nv 0 20 0\nv 0 0 20\nv 20 0 20\nv 20 20 20\nv 0 20 20\n\
+f 1/1/1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf -4 -8 -5 -1\n";
+
+#[test]
+fn obj_reads_polygons_and_negative_indices() {
+    let c = convert("cube.obj", OBJ_CUBE, &|_| None).unwrap();
+    assert_eq!(c.triangles, 12);
+    assert_eq!(c.size_mm, [20.0, 20.0, 20.0]);
+    assert!(!needs_conversion(Format::Obj, OBJ_CUBE));
+    assert!(convert("bad.obj", b"v 0 0 0\nf 1 2 3\n", &|_| None).is_err());
+}
+
+#[test]
+fn preview_is_a_png_with_the_model_in_the_middle() {
+    let png = preview_png("cube.obj", OBJ_CUBE, &|_| None, 64).unwrap();
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(&png[12..16], b"IHDR");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 64);
+    assert!(png.ends_with(&[0xae, 0x42, 0x60, 0x82]), "IEND CRC");
+    assert_eq!(crate::render::crc_for_test(b"IEND"), 0xae42_6082);
+
+    let mesh = crate::obj::read(OBJ_CUBE).unwrap();
+    let px = crate::render::draw_for_test(&mesh, 64).unwrap();
+    let at = |x: usize, y: usize| &px[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+    assert_eq!(at(32, 32)[3], 255, "centre covered");
+    assert_eq!(at(0, 0)[3], 0, "corner transparent");
+    // Three faces show, lit differently: the top and the two sides.
+    let mut greys: Vec<u8> = (0..64)
+        .flat_map(|y| (0..64).map(move |x| (x, y)))
+        .filter_map(|(x, y)| {
+            let p = at(x, y);
+            (p[3] == 255).then_some(p[0])
+        })
+        .collect();
+    greys.sort_unstable();
+    greys.dedup();
+    assert!(greys.len() >= 3, "{greys:?}");
+    assert!(preview_png("x.ply", b"ply\n", &|_| None, 64).is_none());
+}
+
+#[test]
+#[ignore = "writes /tmp/meshconv-preview.png to look at"]
+fn write_a_preview_to_look_at() {
+    // A stepped bracket, more shape than a cube.
+    let obj = b"v 0 0 0\nv 40 0 0\nv 40 20 0\nv 0 20 0\nv 0 0 8\nv 40 0 8\nv 40 20 8\nv 0 20 8\n\
+v 0 0 30\nv 10 0 30\nv 10 20 30\nv 0 20 30\nv 10 0 8\nv 10 20 8\n\
+f 1 4 3 2\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\nf 13 6 7 14\n\
+f 5 13 10 9\nf 13 14 11 10\nf 14 8 12 11\nf 8 5 9 12\nf 9 10 11 12\n";
+    let png = preview_png("bracket.obj", obj, &|_| None, 480).unwrap();
+    std::fs::write("/tmp/meshconv-preview.png", png).unwrap();
+}
+
+#[test]
+#[ignore = "timing: cargo test --release -p meshconv -- --ignored preview_speed --nocapture"]
+fn preview_speed() {
+    // A UV sphere of about a million triangles.
+    let (rings, segs) = (500u32, 1000u32);
+    let mut m = Mesh::default();
+    for r in 0..=rings {
+        let t = std::f32::consts::PI * r as f32 / rings as f32;
+        for s in 0..segs {
+            let p = 2.0 * std::f32::consts::PI * s as f32 / segs as f32;
+            m.vertices
+                .push([40.0 * t.sin() * p.cos(), 40.0 * t.sin() * p.sin(), 40.0 * t.cos()]);
+        }
+    }
+    for r in 0..rings {
+        for s in 0..segs {
+            let (a, b) = (r * segs + s, r * segs + (s + 1) % segs);
+            let (c, d) = (a + segs, b + segs);
+            m.triangles.push([a, b, d]);
+            m.triangles.push([a, d, c]);
+        }
+    }
+    let start = std::time::Instant::now();
+    let png = crate::render::png(&m, 512).unwrap();
+    eprintln!(
+        "{} triangles, {} ms, {} KB",
+        m.triangles.len(),
+        start.elapsed().as_millis(),
+        png.len() / 1024
+    );
+}
+
+#[test]
+fn gltf_written_in_millimetres_is_not_scaled_a_thousand_times() {
+    // A 30-unit triangle: 30 m as glTF says, but surely 30 mm.
+    let mut bin = Vec::new();
+    for v in [0f32, 0., 0., 30., 0., 0., 0., 30., 0.] {
+        bin.extend_from_slice(&v.to_le_bytes());
+    }
+    let uri = format!("data:application/octet-stream;base64,{}", b64(&bin));
+    let json = format!(
+        r#"{{"asset":{{"version":"2.0"}},"buffers":[{{"byteLength":36,"uri":"{uri}"}}],
+        "bufferViews":[{{"buffer":0,"byteLength":36}}],
+        "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}}],
+        "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}]}}"#
+    );
+    let c = convert("print.gltf", json.as_bytes(), &|_| None).unwrap();
+    let largest = c.size_mm.iter().cloned().fold(0.0f32, f32::max);
+    assert!((largest - 30.0).abs() < 0.01, "{:?}", c.size_mm);
+    assert!(c.notes[0].contains("look like millimetres"), "{:?}", c.notes);
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
 }

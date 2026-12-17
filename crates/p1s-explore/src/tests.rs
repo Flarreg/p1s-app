@@ -505,7 +505,12 @@ fn ply_in_a_tar_gz_is_converted_then_sliced() {
     assert_eq!(p.picked_file, "bracket.ply");
     assert_eq!(p.name, "bracket");
     assert_eq!(p.converted_from.as_deref(), Some("PLY"));
-    assert_eq!(p.bytes, sliced);
+    // The slicer's blank plate picture is replaced with a drawing of the mesh.
+    let project = threemf::Project::from_bytes(&p.bytes).unwrap();
+    assert!(project.is_sliced());
+    let png = project.plates[0].thumbnail_png.as_deref().unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 512);
     let req = slice_request(&t);
     assert_eq!(req.url, "http://192.168.1.20:8765/v1/slice?name=bracket.stl");
     // A binary STL with one triangle: 80 + 4 + 50 bytes.
@@ -616,4 +621,20 @@ fn archives_and_formats_the_ipad_cant_open_say_what_to_do() {
         .unwrap_err();
     assert!(err.to_string().contains("PLY, OFF, AMF, glTF and GLB"), "{err}");
     assert!(t.seen().is_empty(), "nothing sent to the slice server");
+}
+
+#[test]
+fn an_unsliced_project_keeps_its_own_picture_after_slicing() {
+    let project = zip_of(&[
+        ("3D/3dmodel.model", b"<model/>"),
+        ("Metadata/plate_1.png", b"\x89PNG project"),
+    ]);
+    let t = Fake::default().on("http://192.168.1.20:8765/v1/slice", 200, three_mf(true, Some("C12")));
+    let c = config(true);
+    let p = explore(&t, &c)
+        .prepare_download("vase.3mf", project, &mut |_| {})
+        .unwrap();
+    assert!(p.sliced_by_server);
+    let sliced = threemf::Project::from_bytes(&p.bytes).unwrap();
+    assert_eq!(sliced.plates[0].thumbnail_png.as_deref(), Some(&b"\x89PNG project"[..]));
 }

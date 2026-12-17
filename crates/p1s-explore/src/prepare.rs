@@ -8,6 +8,9 @@ use crate::{Error, Result};
 /// `Metadata/slice_info.config`).
 pub const P1S_MODEL_ID: &str = "C12";
 
+/// Plate pictures drawn for sliced meshes: the size Bambu Studio writes.
+const PICTURE_SIZE: u32 = 512;
+
 /// Bambu printer ids as Bambu Studio writes them, for messages.
 pub fn printer_name(model_id: &str) -> Option<&'static str> {
     Some(match model_id {
@@ -158,10 +161,24 @@ pub fn prepare(
                     },
                 });
             };
+            // A slicer without a screen writes blank plate pictures, so keep
+            // one to put back: the project's own, or a drawing of the mesh.
+            let picture = match kind {
+                FileKind::Mesh => meshconv::preview_png(&send_as, &bytes, &|_| None, PICTURE_SIZE),
+                _ => threemf::Project::from_bytes(&bytes)
+                    .ok()
+                    .and_then(|p| p.plates.into_iter().find_map(|plate| plate.thumbnail_png)),
+            };
             stage(Stage::Slicing);
             bytes = server.slice(&send_as, bytes)?;
             if FileKind::sniff("out.gcode.3mf", &bytes) != FileKind::SlicedProject {
                 return Err(Error::Slicer("the slice server didn't send back a sliced 3MF".into()));
+            }
+            if let Some(png) = picture {
+                // A picture is nice to have, never a reason to fail.
+                if let Ok(with) = threemf::with_plate_pictures(&bytes, &png) {
+                    bytes = with;
+                }
             }
             sliced_by_server = true;
         }
