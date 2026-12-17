@@ -203,7 +203,8 @@ the body, both with `Authorization: Bearer <token>`. Errors come back as
 The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`, and follows native iPadOS patterns first:
 
 - **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and runs on iPadOS 17 and 18, where the same views use a regular material with a hairline edge.
-- **Native structure.** Grouped `Form`s for settings, `ContentUnavailableView` for empty and waiting states, `ProgressView` for loading, system fonts with Dynamic Type, system background colours, sidebar and detail navigation, ⌘1 to ⌘9 for the sidebar, and pointer highlights on tappable tiles.
+- **Native structure.** Grouped `Form`s for settings, `ContentUnavailableView` for empty and waiting states, `ProgressView` for loading, system fonts with Dynamic Type, system background colours, sidebar and detail navigation with live badges (print progress, prints waiting), pointer highlights on tappable tiles, and VoiceOver labels that read each tile as one line.
+- **Keyboard.** ⌘1 to ⌘9 jump to sidebar items; ⌘R refreshes the printer status; ⌘L switches the chamber light; ⇧⌘P pauses or resumes the print.
 - **Restrained motion.** Movement only where something changes: numbers roll when they update, progress fills, fan icons turn while the fan runs, and the live camera dot pulses. No decorative loops, and Reduce Motion (or Settings › Appearance › Motion) turns the rest off.
 
 ### Design rules
@@ -245,6 +246,7 @@ Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: 
 | Camera | Start when opening Camera | whether `CameraView` connects on appear |
 | Alerts and banners | Duration: 2, 3 or 6 s (errors twice as long) | `PrinterModel.show` |
 | | Confirmations | hides success banners; errors always show |
+| | Notify when a print is due to finish | a local notification at the reported finish time when you leave the app mid-print (`PrintNotifier.swift`); cancelled on return |
 | Explore and slicer | Thingiverse token, slicer server | `ExploreSettingsView` |
 | Storage | clear model pictures, clear temporary files, reset all settings | `URLCache`, the temp folder, every `pref.` key |
 | About | version, build, iPadOS, Liquid Glass status | read-only |

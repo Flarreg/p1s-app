@@ -266,6 +266,8 @@ struct StatTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassSurface(in: DS.tile, tint: tint.map { $0.opacity(0.2) })
         .animation(.dsSpring, value: tint)
+        // VoiceOver reads one tile as one line: "Nozzle, 214°C, Target 220°C".
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -271,6 +271,7 @@ private struct ModelCard: View {
                             Label("Print", systemImage: "printer.fill").frame(maxWidth: .infinity)
                         }
                         .primaryActionStyle()
+                        .accessibilityLabel("Print \(model.name)")
                         .transition(.opacity)
                     }
                 }

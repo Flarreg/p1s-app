@@ -38,6 +38,7 @@ enum PrefKey {
     // Banners
     static let bannerDuration = "pref.banner.duration"
     static let successBanners = "pref.banner.success"
+    static let notifyWhenDue = "pref.notify.due"
     // Sidebar
     static let startScreen = "pref.sidebar.start"
     static let sidebarOrder = "pref.sidebar.order"
@@ -48,7 +49,7 @@ enum PrefKey {
         theme, accent, background, surface, motion, haptics, density,
         dashCamera, dashAMS, dashFans, dashDetails, keepAwake, temperatureUnit,
         printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
-        printLayerInspect, confirmExplorePrint, cameraAutoStart, bannerDuration, successBanners,
+        printLayerInspect, confirmExplorePrint, cameraAutoStart, bannerDuration, successBanners, notifyWhenDue,
         startScreen, sidebarOrder, sidebarHidden,
     ]
 }
@@ -188,6 +189,7 @@ enum Prefs {
     static var temperatureUnit: TemperatureUnit { choice(PrefKey.temperatureUnit, .celsius) }
     static var bannerDuration: BannerDuration { choice(PrefKey.bannerDuration, .normal) }
     static var successBanners: Bool { bool(PrefKey.successBanners, true) }
+    static var notifyWhenDue: Bool { bool(PrefKey.notifyWhenDue, false) }
     static var startScreen: Router.Section {
         let s: Router.Section = choice(PrefKey.startScreen, .dashboard)
         return Router.Section.visible().contains(s) ? s : .dashboard

@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
+    @Environment(LibraryModel.self) private var library
     @AppStorage(PrefKey.theme) private var theme = AppTheme.system
     @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
     @AppStorage(PrefKey.keepAwake) private var keepAwake = KeepAwake.whilePrinting
@@ -35,6 +36,7 @@ struct RootView: View {
                                 Image(systemName: section.icon)
                             }
                         }
+                        .badge(badge(for: section))
                     }
                     .dsHaptic(.selection, trigger: router.section)
                     .navigationTitle(model.settings?.name.isEmpty == false ? model.settings!.name : "P1S")
@@ -62,6 +64,20 @@ struct RootView: View {
         .onChange(of: sections) { _, now in
             // A section hidden in Settings can't stay on screen.
             if let current = router.section, !now.contains(current) { router.section = .settings }
+        }
+    }
+
+    /// Live counts beside sidebar items: print progress, and prints waiting.
+    private func badge(for section: Router.Section) -> Text? {
+        switch section {
+        case .dashboard:
+            guard let s = model.status, s.jobActive, let percent = s.percent else { return nil }
+            return Text("\(percent)%").monospacedDigit()
+        case .queue:
+            let waiting = library.queue.filter { $0.state == .waiting }.count
+            return waiting > 0 ? Text("\(waiting)") : nil
+        default:
+            return nil
         }
     }
 

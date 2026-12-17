@@ -31,6 +31,31 @@ struct P1SApp: App {
                 }
         }
         .commands {
+            CommandMenu("Printer") {
+                Button("Refresh status") { Task { await model.refresh() } }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .disabled(!model.isConnected)
+                Button(model.status?.chamberLight == true ? "Turn light off" : "Turn light on") {
+                    let next = !(model.status?.chamberLight ?? false)
+                    model.perform("Light") { try await $0.setLight(on: next) }
+                }
+                .keyboardShortcut("l", modifiers: .command)
+                .disabled(!model.isConnected || model.status?.chamberLight == nil)
+                Divider()
+                if model.status?.state == .paused {
+                    Button("Resume print") {
+                        model.perform("Resume", success: "Resumed") { try await $0.resume() }
+                    }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .disabled(model.pending != nil)
+                } else {
+                    Button("Pause print") {
+                        model.perform("Pause", success: "Paused") { try await $0.pause() }
+                    }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .disabled(!(model.status?.jobActive ?? false) || model.pending != nil)
+                }
+            }
             // ⌘1 to ⌘9 jump to the sidebar items in the order shown there.
             CommandMenu("Go") {
                 ForEach(Array(Router.Section.visible().prefix(9).enumerated()), id: \.element) { index, section in
@@ -42,9 +67,11 @@ struct P1SApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                PrintNotifier.cancel()
                 model.wake()
             case .background:
                 model.stopCamera()
+                PrintNotifier.scheduleIfPrinting(model.status)
             default:
                 break
             }

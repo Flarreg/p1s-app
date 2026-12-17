@@ -139,7 +139,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: "celsius fahrenheit temperature degrees"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
         case .camera: "video live stream start automatically"
-        case .alerts: "banner notification duration confirmation messages"
+        case .alerts: "banner notification notify reminder finish done duration confirmation messages"
         case .explore: "thingiverse token slicer orca bambu studio server"
         case .storage: "cache thumbnails temporary files clear reset"
         case .about: "version build liquid glass ipados"
@@ -590,6 +590,8 @@ private struct AlertSettings: View {
     @Environment(PrinterModel.self) private var model
     @AppStorage(PrefKey.bannerDuration) private var duration = BannerDuration.normal
     @AppStorage(PrefKey.successBanners) private var confirmations = true
+    @AppStorage(PrefKey.notifyWhenDue) private var notifyWhenDue = false
+    @State private var notificationsBlocked = false
 
     var body: some View {
         Form {
@@ -605,6 +607,16 @@ private struct AlertSettings: View {
             }
 
             Section {
+                Toggle("Notify when a print is due to finish", isOn: $notifyWhenDue)
+            } header: {
+                Text("Notifications")
+            } footer: {
+                Text(notificationsBlocked
+                     ? "Notifications for P1S are turned off in iPadOS Settings › Notifications › P1S."
+                     : "iPadOS doesn't let the app watch the printer while it's closed, so this reminds you at the finish time the printer reported when you left. It's an estimate, and it's cancelled when you come back to the app.")
+            }
+
+            Section {
                 Button("Show a sample banner") {
                     model.show(text: "This is how banners look", isError: false, force: true)
                 }
@@ -616,6 +628,22 @@ private struct AlertSettings: View {
         .formStyle(.grouped)
         .screenBackground()
         .navigationTitle("Alerts and banners")
+        .onChange(of: notifyWhenDue) { _, on in
+            guard on else {
+                notificationsBlocked = false
+                PrintNotifier.cancel()
+                return
+            }
+            Task {
+                if !(await PrintNotifier.requestPermission()) {
+                    notifyWhenDue = false
+                    notificationsBlocked = true
+                }
+            }
+        }
+        .task {
+            if notifyWhenDue, !(await PrintNotifier.isAllowed()) { notificationsBlocked = true }
+        }
     }
 }
 
