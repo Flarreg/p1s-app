@@ -206,16 +206,13 @@ private struct ModelDetail: View {
     var body: some View {
         Form {
             Section {
+                ModelPreview(source: .library(id: model.id, plate: plate), name: model.name,
+                             picture: library.thumbnail(for: model), height: 340)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            Section {
                 HStack(spacing: 16) {
-                    Group {
-                        if let image = library.thumbnail(for: model) {
-                            Image(uiImage: image).resizable().scaledToFit()
-                        } else {
-                            Image(systemName: "cube").font(.largeTitle).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: 120, height: 120)
-                    .background(Color.primary.opacity(0.05), in: DS.inner)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.name).font(.headline)
                         if let site = model.sourceSite { Text("From \(site)").font(.caption).foregroundStyle(.secondary) }

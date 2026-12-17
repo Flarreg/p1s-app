@@ -17,7 +17,11 @@ mod obj;
 mod off;
 mod ply;
 mod render;
+mod shape;
 mod stl;
+mod three_mf;
+
+pub use shape::{Shape, PREVIEW_TRIANGLES};
 
 use std::fmt;
 
@@ -341,6 +345,33 @@ pub fn preview_png(name: &str, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Ve
         return None;
     }
     render::png(&mesh, size)
+}
+
+/// Whether to read a file as a 3MF (sliced or not): by name, or a ZIP no
+/// other format claims.
+fn is_3mf(name: &str, bytes: &[u8]) -> bool {
+    name.trim().to_ascii_lowercase().ends_with(".3mf")
+        || (bytes.starts_with(b"PK\x03\x04") && Format::from_name(name).is_none())
+}
+
+/// The model's shape for the 3D preview, simplified to at most `budget`
+/// triangles. Reads every format this crate converts, OBJ, and 3MF, where
+/// `plate` (from 1) picks a Bambu project's plate.
+pub fn shape(
+    name: &str,
+    bytes: &[u8],
+    plate: u32,
+    resolve: &dyn Fn(&str) -> Option<Vec<u8>>,
+    budget: usize,
+) -> Result<Shape> {
+    let mesh = if is_3mf(name, bytes) {
+        three_mf::read(bytes, plate)?
+    } else {
+        let format =
+            Format::detect(name, bytes).ok_or_else(|| bad(format!("{name} isn't a model format this app can show")))?;
+        read(format, bytes, resolve)?.0
+    };
+    shape::prepare(&mesh, budget).ok_or_else(|| Error::Empty(name.into()))
 }
 
 fn mm(v: f32) -> String {

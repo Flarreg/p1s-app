@@ -536,6 +536,7 @@ private struct PrintingSettings: View {
     @AppStorage(PrefKey.printTimelapse) private var timelapse = PrintingSettings.base.timelapse
     @AppStorage(PrefKey.printLayerInspect) private var layerInspect = PrintingSettings.base.layerInspect
     @AppStorage(PrefKey.confirmExplorePrint) private var askExplore = false
+    @AppStorage(PrefKey.previewBeforePrint) private var previewExplore = true
 
     var body: some View {
         Form {
@@ -553,9 +554,12 @@ private struct PrintingSettings: View {
             }
 
             Section {
-                Toggle("Ask before printing from Explore", isOn: $askExplore)
+                Toggle("Ask before downloading from Explore", isOn: $askExplore)
+                Toggle("Show the 3D model before printing", isOn: $previewExplore)
+            } header: {
+                Text("Explore")
             } footer: {
-                Text("Off keeps Explore to one tap: Print downloads, slices and starts the model right away.")
+                Text("With the 3D model on, Print downloads and slices the model, then shows it on the plate with its size, time and filament, and starts it when you tap Print. Turn both off for one tap: Print downloads, slices and starts the model right away.")
             }
 
             Section {

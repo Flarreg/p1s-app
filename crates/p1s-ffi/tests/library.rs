@@ -131,3 +131,29 @@ async fn queue_prints_copies_and_waits_for_a_clear_plate() {
     assert_eq!(lib.queue()[0].copies, 1);
     session.close().await;
 }
+
+#[test]
+fn shapes_for_the_3d_preview() {
+    // A sliced file with only G-code has nothing to show, which isn't an error.
+    let dir = tempfile::tempdir().unwrap();
+    let lib = PrintLibrary::open(dir.path().to_string_lossy().into_owned()).unwrap();
+    let model = lib.add_model(sliced_3mf(), "Gcode only".into(), None, None).unwrap();
+    assert!(lib.shape(model.id.clone(), 1).unwrap().is_none());
+
+    // A 300 mm long triangle: drawn, and too big for the plate.
+    let stl = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 300 0 0\nvertex 0 10 5\nendloop\nendfacet\nendsolid t\n";
+    let s = model_shape("t.stl".into(), stl.as_bytes().to_vec(), 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!((s.vertex_count, s.triangle_count, s.source_triangles), (3, 1, 1));
+    assert_eq!(s.positions.len(), 36);
+    assert_eq!(s.indices.len(), 12);
+    assert_eq!((s.width_mm, s.depth_mm, s.height_mm), (300.0, 10.0, 5.0));
+    assert_eq!((s.center_x_mm, s.center_y_mm), (150.0, 5.0));
+    assert!(!s.fits_build_volume);
+    assert_eq!(s.color_hex, None);
+    let x0 = f32::from_le_bytes(s.positions[0..4].try_into().unwrap());
+    assert_eq!(x0, -150.0, "centred on the footprint");
+
+    assert!(model_shape("notes.txt".into(), b"hello".to_vec(), 1).is_err());
+}

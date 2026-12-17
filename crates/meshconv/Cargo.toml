@@ -1,6 +1,6 @@
 [package]
 name = "meshconv"
-description = "Convert 3D model formats (PLY, OFF, AMF, glTF, GLB, ASCII STL) to binary STL for slicing, and draw thumbnails."
+description = "Convert 3D model formats (PLY, OFF, AMF, glTF, GLB, ASCII STL) to binary STL for slicing, draw thumbnails, and read any of them or a 3MF into a simplified shape for 3D previews."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -447,3 +447,251 @@ fn gltf_written_in_millimetres_is_not_scaled_a_thousand_times() {
     assert!(c.notes[0].contains("look like millimetres"), "{:?}", c.notes);
     assert!(c.warnings.is_empty(), "{:?}", c.warnings);
 }
+
+// ---------------------------------------------------------------- 3D preview
+
+fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        for (name, data) in entries {
+            z.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+/// A `<object>` holding an axis-aligned cube from 0 to `size`.
+fn cube_object(id: u32, size: f32) -> String {
+    let mut s = format!("<object id=\"{id}\" type=\"model\"><mesh><vertices>");
+    for i in 0..8 {
+        let c = |bit: u32| if i & bit != 0 { size } else { 0.0 };
+        s += &format!("<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>", c(1), c(2), c(4));
+    }
+    s += "</vertices><triangles>";
+    for [a, b, c] in [
+        [0, 2, 1],
+        [1, 2, 3],
+        [4, 5, 6],
+        [5, 7, 6],
+        [0, 1, 4],
+        [1, 5, 4],
+        [2, 6, 3],
+        [3, 6, 7],
+        [0, 4, 2],
+        [2, 4, 6],
+        [1, 3, 5],
+        [3, 7, 5],
+    ] {
+        s += &format!("<triangle v1=\"{a}\" v2=\"{b}\" v3=\"{c}\"/>");
+    }
+    s + "</triangles></mesh></object>"
+}
+
+/// A Bambu Studio style project: plate 1 has object 2 (a 20 mm cube from an
+/// object file, plus a modifier that isn't printed), plate 2 has object 4
+/// (a 10 mm cube in the root model).
+fn bambu_project() -> Vec<u8> {
+    let rels = r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"#;
+    let root = format!(
+        r#"<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+<resources>
+<object id="2" type="model"><components>
+<component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>
+<component p:path="/3D/Objects/object_1.model" objectid="3" transform="1 0 0 0 1 0 0 0 1 5 5 5"/>
+</components></object>
+{}
+</resources>
+<build>
+<item objectid="2" transform="1 0 0 0 1 0 0 0 1 100 100 0" printable="1"/>
+<item objectid="4" transform="1 0 0 0 1 0 0 0 1 40 60 0"/>
+</build></model>"#,
+        cube_object(4, 10.0)
+    );
+    let objects = format!(
+        r#"<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>{}{}</resources><build/></model>"#,
+        cube_object(1, 20.0),
+        cube_object(3, 50.0)
+    );
+    let settings = r#"<?xml version="1.0"?><config>
+<object id="2"><metadata key="name" value="Cube"/>
+<part id="1" subtype="normal_part"><metadata key="name" value="Cube"/></part>
+<part id="3" subtype="modifier_part"><metadata key="name" value="Modifier"/></part>
+</object>
+<object id="4"><part id="4" subtype="normal_part"/></object>
+<plate><metadata key="plater_id" value="1"/>
+<model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance></plate>
+<plate><metadata key="plater_id" value="2"/>
+<model_instance><metadata key="object_id" value="4"/><metadata key="instance_id" value="0"/></model_instance></plate>
+</config>"#;
+    zip_of(&[
+        ("[Content_Types].xml", b"<Types/>"),
+        ("_rels/.rels", rels.as_bytes()),
+        ("3D/3dmodel.model", root.as_bytes()),
+        ("3D/Objects/object_1.model", objects.as_bytes()),
+        ("Metadata/model_settings.config", settings.as_bytes()),
+        ("Metadata/plate_1.gcode", b"G28\n"),
+    ])
+}
+
+#[test]
+fn shape_of_a_bambu_project_plate_skips_modifiers_and_keeps_placement() {
+    let bytes = bambu_project();
+    let s = shape("Cube.gcode.3mf", &bytes, 1, &none, PREVIEW_TRIANGLES).unwrap();
+    assert_eq!(s.triangles.len(), 12, "the 50 mm modifier isn't printed");
+    assert_eq!(s.positions.len(), 8);
+    assert_eq!(s.size_mm, [20.0, 20.0, 20.0]);
+    assert_eq!(s.offset_mm, [110.0, 110.0, 0.0]);
+    // Centred on the footprint, sitting on z = 0.
+    for v in &s.positions {
+        assert!(v[0].abs() <= 10.0 && v[1].abs() <= 10.0 && (0.0..=20.0).contains(&v[2]));
+    }
+    assert!(!s.simplified());
+
+    let s2 = shape("Cube.gcode.3mf", &bytes, 2, &none, PREVIEW_TRIANGLES).unwrap();
+    assert_eq!(s2.size_mm, [10.0, 10.0, 10.0]);
+    assert_eq!(s2.offset_mm, [45.0, 65.0, 0.0]);
+
+    // A plate the file doesn't list shows everything.
+    let all = shape("Cube.gcode.3mf", &bytes, 9, &none, PREVIEW_TRIANGLES).unwrap();
+    assert_eq!(all.triangles.len(), 24);
+}
+
+#[test]
+fn shape_of_a_3mf_with_only_gcode_is_empty() {
+    let bytes = zip_of(&[
+        ("3D/3dmodel.model", b"<model><resources/><build/></model>"),
+        ("Metadata/plate_1.gcode", b"G28\n"),
+    ]);
+    assert!(matches!(
+        shape("a.gcode.3mf", &bytes, 1, &none, 1000),
+        Err(Error::Empty(_))
+    ));
+}
+
+#[test]
+fn shape_welds_stl_corners() {
+    let ascii = "solid c\n".to_string()
+        + &[[0, 2, 1], [1, 2, 3]]
+            .iter()
+            .map(|t| {
+                let p = |i: u32| format!("vertex {} {} 0\n", (i & 1) * 10, (i >> 1) * 10);
+                format!(
+                    "facet normal 0 0 1\nouter loop\n{}{}{}endloop\nendfacet\n",
+                    p(t[0]),
+                    p(t[1]),
+                    p(t[2])
+                )
+            })
+            .collect::<String>()
+        + "endsolid c\n";
+    let s = shape("flat.stl", ascii.as_bytes(), 1, &none, 1000).unwrap();
+    assert_eq!(s.triangles.len(), 2);
+    assert_eq!(s.positions.len(), 4, "6 corners, 4 places");
+    assert_eq!(s.position_bytes().len(), 4 * 12);
+    assert_eq!(s.index_bytes().len(), 2 * 12);
+}
+
+/// A bumpy closed box surface with `n` x `n` quads on top and bottom.
+fn dense_mesh(n: u32) -> Mesh {
+    let mut m = Mesh::default();
+    for layer in 0..2 {
+        let z0 = layer as f32 * 30.0;
+        for j in 0..=n {
+            for i in 0..=n {
+                let (x, y) = (i as f32 * 100.0 / n as f32, j as f32 * 100.0 / n as f32);
+                m.vertices.push([x, y, z0 + (x * 0.3).sin() * (y * 0.2).cos()]);
+            }
+        }
+    }
+    let row = n + 1;
+    for layer in 0..2u32 {
+        let base = layer * row * row;
+        for j in 0..n {
+            for i in 0..n {
+                let a = base + j * row + i;
+                m.triangles.push([a, a + 1, a + row]);
+                m.triangles.push([a + 1, a + row + 1, a + row]);
+            }
+        }
+    }
+    m
+}
+
+#[test]
+fn shape_simplifies_big_meshes_to_the_budget_and_keeps_their_size() {
+    let mesh = dense_mesh(200); // 160,000 triangles
+    let s = shape::prepare(&mesh, 10_000).unwrap();
+    assert!(s.triangles.len() <= 10_000, "{} triangles", s.triangles.len());
+    assert!(s.triangles.len() > 2_000, "too coarse: {} triangles", s.triangles.len());
+    assert!(s.simplified());
+    assert_eq!(s.source_triangles, 160_000);
+    let size = s.size_mm;
+    assert!((size[0] - 100.0).abs() < 0.01 && (size[1] - 100.0).abs() < 0.01);
+    for t in &s.triangles {
+        assert!(t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
+        assert!(t.iter().all(|&i| (i as usize) < s.positions.len()));
+    }
+}
+
+/// `cargo test --release -p meshconv shape_speed -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn shape_speed() {
+    let mesh = dense_mesh(1000); // 4,000,000 triangles
+    let t = std::time::Instant::now();
+    let s = shape::prepare(&mesh, PREVIEW_TRIANGLES).unwrap();
+    println!(
+        "{} -> {} triangles in {:?}",
+        mesh.triangles.len(),
+        s.triangles.len(),
+        t.elapsed()
+    );
+
+    // Reading a 3MF is mostly XML: time a 1,000,000 triangle one.
+    let mesh = dense_mesh(500);
+    let mut xml = String::from("<model><resources><object id=\"1\"><mesh><vertices>");
+    for v in &mesh.vertices {
+        xml += &format!("<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>", v[0], v[1], v[2]);
+    }
+    xml += "</vertices><triangles>";
+    for t in &mesh.triangles {
+        xml += &format!("<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>", t[0], t[1], t[2]);
+    }
+    xml += "</triangles></mesh></object></resources><build><item objectid=\"1\"/></build></model>";
+    let bytes = zip_of(&[("3D/3dmodel.model", xml.as_bytes())]);
+    let t = std::time::Instant::now();
+    let s = shape("big.3mf", &bytes, 1, &none, PREVIEW_TRIANGLES).unwrap();
+    println!(
+        "3MF of {} MB, {} triangles -> {} in {:?}",
+        xml.len() / 1_000_000,
+        mesh.triangles.len(),
+        s.triangles.len(),
+        t.elapsed()
+    );
+}
+
+#[test]
+fn shape_of_a_3mf_applies_component_then_item_transforms() {
+    // A 20 x 10 x 5 box, turned 90 degrees and moved 5 mm by its component,
+    // then turned 90 degrees again and moved to (100, 100) by the build item.
+    let mut root = String::from(
+        r#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1"><mesh><vertices>"#,
+    );
+    for i in 0..8 {
+        let c = |bit: u32, size: f32| if i & bit != 0 { size } else { 0.0 };
+        root += &format!(r#"<vertex x="{}" y="{}" z="{}"/>"#, c(1, 20.0), c(2, 10.0), c(4, 5.0));
+    }
+    root += r#"</vertices><triangles><triangle v1="0" v2="1" v3="2"/><triangle v1="5" v2="6" v3="7"/><triangle v1="3" v2="4" v3="0"/></triangles></mesh></object>
+<object id="2"><components><component objectid="1" transform="0 1 0 -1 0 0 0 0 1 5 0 0"/></components></object>
+</resources><build><item objectid="2" transform="0 1 0 -1 0 0 0 0 1 100 100 0"/></build></model>"#;
+    let bytes = zip_of(&[("3D/3dmodel.model", root.as_bytes())]);
+    let s = shape("turned.3mf", &bytes, 1, &none, 1000).unwrap();
+    let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
+    assert!(close(s.size_mm, [20.0, 10.0, 5.0]), "{:?}", s.size_mm);
+    assert!(close(s.offset_mm, [90.0, 100.0, 0.0]), "{:?}", s.offset_mm);
+}

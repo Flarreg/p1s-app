@@ -52,6 +52,9 @@ struct ExploreView: View {
                 Task { await explore.importAndPrint(data, fileName: name, pageURL: page) }
             }
         }
+        .sheet(item: $explore.pendingReview) { review in
+            ReadyToPrintView(review: review)
+        }
         .dsHaptic(.success, trigger: explore.justSent.count) { old, new in new > old }
         .confirmationDialog("Print this model?", isPresented: Binding(
             get: { confirming != nil }, set: { if !$0 { confirming = nil } }

@@ -883,6 +883,7 @@ name = "p1s-ffi"
 version = "0.1.0"
 dependencies = [
  "bambu-proto",
+ "meshconv",
  "p1s-core",
  "p1s-explore",
  "p1s-library",

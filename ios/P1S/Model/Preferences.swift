@@ -33,6 +33,9 @@ enum PrefKey {
     static let printVibration = "pref.print.vibration"
     static let printLayerInspect = "pref.print.layerInspect"
     static let confirmExplorePrint = "pref.print.confirmExplore"
+    static let previewBeforePrint = "pref.print.previewExplore"
+    // 3D preview
+    static let viewerHintSeen = "pref.viewer.hintSeen"
     // Camera
     static let cameraAutoStart = "pref.camera.autoStart"
     static let cameraFrameRate = "pref.camera.frameRate"
@@ -54,7 +57,7 @@ enum PrefKey {
         theme, accent, background, surface, motion, haptics, density,
         dashCamera, dashAMS, dashFans, dashDetails, keepAwake, temperatureUnit,
         printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
-        printLayerInspect, confirmExplorePrint, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
+        printLayerInspect, confirmExplorePrint, previewBeforePrint, viewerHintSeen, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
         bannerDuration, successBanners, notifyWhenDue,
         startScreen, sidebarOrder, sidebarHidden,
     ]
@@ -219,6 +222,9 @@ enum Prefs {
     static var notifyWhenDue: Bool { bool(PrefKey.notifyWhenDue, false) }
     static var lowPowerEffects: Bool { bool(PrefKey.lowPowerEffects, true) }
     static var keepHistory: Bool { bool(PrefKey.keepHistory, true) }
+    /// Explore shows the 3D preview with a Print button once a model is
+    /// ready, instead of starting it straight away.
+    static var previewBeforePrint: Bool { bool(PrefKey.previewBeforePrint, true) }
     /// The camera frame rate, slowed to 5 fps in Low Power Mode when
     /// Settings › Performance says so.
     static var cameraFrameRate: CameraFrameRate {

@@ -21,6 +21,7 @@ struct PrintView: View {
     @State private var uploadProgress: Double?
     @State private var confirm = false
     @State private var error: String?
+    @State private var show3D = false
 
     struct LoadedFile: Equatable {
         let name: String
@@ -182,7 +183,14 @@ struct PrintView: View {
         return Form {
             Section {
                 HStack(alignment: .top, spacing: 16) {
-                    thumbnail(plateInfo?.thumbnailPng, key: "plate:\(file.name):\(file.data.count):\(plate)")
+                    VStack(spacing: 8) {
+                        thumbnail(plateInfo?.thumbnailPng, key: "plate:\(file.name):\(file.data.count):\(plate)")
+                        Button { show3D = true } label: {
+                            Label("View in 3D", systemImage: "rotate.3d").font(.subheadline.weight(.medium))
+                                .frame(width: 120, height: 44)
+                        }
+                        .buttonStyle(.borderless)
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(file.name).font(.headline).lineLimit(2)
                         if let slicer = preview.slicer { Text(slicer).font(.caption).foregroundStyle(.secondary) }
@@ -274,6 +282,18 @@ struct PrintView: View {
             }
             .listRowBackground(Color.clear)
             .animation(.dsSpring, value: uploadProgress == nil)
+        }
+        .sheet(isPresented: $show3D) {
+            NavigationStack {
+                ModelPreview(source: .file(name: file.name, data: file.data, plate: plate), name: file.name,
+                             picture: cachedThumbnail(plateInfo?.thumbnailPng, key: "plate:\(file.name):\(file.data.count):\(plate)"),
+                             height: 520)
+                    .padding()
+                    .screenBackground()
+                    .navigationTitle(file.name)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Done") { show3D = false } }
+            }
         }
     }
 

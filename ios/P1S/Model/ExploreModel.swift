@@ -36,6 +36,14 @@ final class ExploreModel {
     var pendingWarning: PendingWarning?
     /// A print waiting for the person to say the plate is clear.
     var pendingClearPlate: SavedModel?
+    /// A model that is ready, shown in 3D with a Print button
+    /// (Settings › Printing › Show the 3D model before printing).
+    var pendingReview: Review?
+
+    struct Review: Identifiable {
+        let id = UUID()
+        let ready: ReadyToPrint
+    }
 
     struct PendingWarning: Identifiable {
         let id = UUID()
@@ -179,6 +187,11 @@ final class ExploreModel {
 
     private func finish(_ ready: ReadyToPrint) async {
         library.reload()
+        if Prefs.previewBeforePrint {
+            // The preview lists any warnings next to its Print button.
+            pendingReview = Review(ready: ready)
+            return
+        }
         if !ready.warnings.isEmpty {
             var lines = ready.warnings
             if let from = ready.convertedFrom {
@@ -191,8 +204,8 @@ final class ExploreModel {
     }
 
     /// Sends a saved model to the printer, or puts it first in the queue.
-    func send(_ model: SavedModel, note: String = "") async {
-        let request = preferredPrintRequest(plate: model.plates.first?.index ?? 1)
+    func send(_ model: SavedModel, plate: UInt32? = nil, note: String = "") async {
+        let request = preferredPrintRequest(plate: plate ?? model.plates.first?.index ?? 1)
         guard let result = await library.printNow(model, request: request) else { return }
         switch result {
         case .started(_, let command):
@@ -205,6 +218,12 @@ final class ExploreModel {
             let place = ahead == 0 ? "first" : "number \(ahead + 1)"
             printer.show(text: "\(model.name) is \(place) in the queue. \(reason)", isError: false)
         }
+    }
+
+    /// The preview was closed without printing: the model stays in the library.
+    func keepForLater(_ review: Review) {
+        pendingReview = nil
+        printer.show(text: "\(review.ready.model.name) is saved in your library", isError: false)
     }
 
     /// The person says the plate is clear: the model is first in line, so it starts.

@@ -23,7 +23,7 @@ real P1S**. The iPad app is in progress.
 | `p1s-mock` | A simulated P1S (MQTT, FTPS and camera over TLS) for testing without a printer. |
 | `p1s-library` | Saved models, favorites and a print queue that waits for you to clear the plate between prints. |
 | `p1s-explore` | The Explore tab's core: model sites, Thingiverse API search, picking and unpacking the right file, sending unsliced files to the slice server. No networking of its own: the app does the HTTP. |
-| `meshconv` | Converts PLY, OFF, AMF, glTF and GLB models to binary STL on the iPad, with unit and axis fixes, so the slicer can read them; draws plate pictures for sliced meshes. |
+| `meshconv` | Converts PLY, OFF, AMF, glTF and GLB models to binary STL on the iPad, with unit and axis fixes, so the slicer can read them; draws plate pictures for sliced meshes; reads 3MF and every other format into a simplified shape for the 3D preview. |
 | `p1s-slicer` | A small slice server for your PC or Steam Deck. It runs OrcaSlicer or Bambu Studio so the iPad can print STL and unsliced 3MF files. |
 | `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, `p1s-library` and `p1s-explore`, used by the iPad app. |
 | `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, Explore, library, queue, print history, SD card, controls. |
@@ -194,7 +194,45 @@ cargo run --release -p meshconv --example convert -- model.glb part.ply
 ```
 
 It writes `model.glb.converted.stl` and `model.glb.preview.png` next to each
-file.
+file, and prints what the 3D preview would draw (3MF files get only that).
+
+### 3D preview
+
+Once a model from Explore is downloaded and sliced, the app shows it on a
+256 mm P1S plate before printing: one finger turns it, two move it, a pinch
+zooms and a double tap goes back to the standard view. The menu at the top
+right looks from the front, the right side, the top or underneath, and a
+button opens it full screen. Under it are the size, print time, filament,
+how it was sliced, any conversion notes and any warnings, with **Print** (or
+**Print anyway**). **Not now** keeps it in the library. Settings › Printing
+› Explore › Show the 3D model before printing turns this off for the old
+one-tap print. The same preview heads each model in the Library, and
+**View in 3D** opens it in Print a file.
+
+How it's built:
+
+- `meshconv::shape` reads the shape: any format above, plus 3MF. For a 3MF it
+  follows the production extension Bambu Studio and OrcaSlicer use (one
+  `3D/Objects/*.model` per object, pointed to by components), applies the
+  component and build item transforms in order, keeps only the chosen plate's
+  objects (`Metadata/model_settings.config`), and leaves out modifiers,
+  negative parts and support blockers. A 3MF sliced with only G-code has no
+  shape, and the plate picture is shown instead.
+- STL stores each corner once for every triangle that uses it, about six
+  times over; those copies are welded into one. Meshes over
+  600,000 triangles are simplified by vertex clustering, with the grid cell
+  shrunk until the result fits. 4 million triangles come down to 436,000 in
+  0.4 s on a desktop CPU; a 66 MB, 1 million triangle 3MF is read and
+  simplified in 0.6 s. The work runs off the main thread, and the last four
+  shapes (up to 64 MB) stay cached.
+- Rust returns two byte buffers, positions (`f32` x, y, z) and triangle
+  corners (`u32`), which SceneKit takes as they are (`ModelViewer.swift`).
+  No normals are sent: a shader works out a flat normal for each pixel from
+  screen-space derivatives, so printed edges stay sharp, inside-out faces
+  still light, and the buffers are a third smaller.
+- SceneKit draws only while something moves (`rendersContinuously = false`),
+  at 60 fps with 4× multisampling, 2× in Low Power Mode. The model is drawn
+  in its filament colour when the 3MF names one.
 
 ### Slicing
 
@@ -256,6 +294,7 @@ The app is tuned for the A14 Bionic with 4 GB of memory, the slowest iPad it tar
 - **Status.** The printer repeats its full report about once a second; reports equal to the last one are dropped before they reach SwiftUI. The sidebar badges and the keep-awake switch are their own small views, so a report redraws them and not the whole split view.
 - **Pictures.** Library tiles decode at 400 px, the print sheet's plate render at 120 pt, Explore cards at the drawn size. All go through one `NSCache` (48 MB, 400 images) that iOS empties on a memory warning. Explore no longer uses `AsyncImage`, which kept no cache and decoded full size on every scroll back.
 - **Effects.** Glass gives way to solid fills when Reduce Transparency is on, and, unless turned off in Settings › Performance, in Low Power Mode, which also stops looping animations and slows the camera to 5 fps.
+- **3D preview.** At most 600,000 triangles, no normal buffer (flat normals come from the shader), drawn only while it moves, 2× multisampling in Low Power Mode. SceneKit's buffers are freed as soon as the preview closes.
 - **Restrained motion.** Movement only where something changes: numbers roll when they update, progress fills, fan icons turn while the fan runs, and the live camera dot pulses. No decorative loops, and Reduce Motion (or Settings › Appearance › Motion) turns the rest off.
 
 ### Design rules
@@ -294,7 +333,8 @@ Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: 
 | | Keep the screen on: never, while printing, always | `isIdleTimerDisabled` |
 | Units | Celsius or Fahrenheit | every temperature through `Format.temp`; setpoints still go to the printer in Celsius |
 | Print defaults | AMS, bed levelling, flow and vibration calibration, timelapse, first-layer inspection | starting options for every print (`preferredPrintRequest`) |
-| | Ask before printing from Explore | a confirmation before Explore's one-tap print |
+| | Ask before downloading from Explore | a confirmation before Explore downloads a model |
+| | Show the 3D model before printing | the Ready to print screen with the 3D preview; off prints straight away (`Prefs.previewBeforePrint`) |
 | Camera | Start when opening Camera | whether `CameraView` connects on appear |
 | | Frame rate: Full, 15 fps, 5 fps | frames dropped before decoding in `CameraBridge` |
 | Alerts and banners | Duration: 2, 3 or 6 s (errors twice as long) | `PrinterModel.show` |
@@ -346,5 +386,9 @@ cargo clippy --workspace --all-targets
   files written by trimesh (PLY, OFF, OBJ, STL, glTF, GLB), not yet a large
   set of real downloads. glTF skins, morph targets and sparse
   accessors are not read (sparse ones give an error).
+- The 3D preview's 3MF reading is tested with hand-made Bambu-style projects
+  and with 3MF files written by trimesh, not yet with files saved by Bambu
+  Studio itself. The SceneKit view and its shader haven't been seen on a
+  device yet.
 - The Swift code for Explore hasn't been compiled yet (no Mac here); the iPad
   workflow on GitHub Actions is its first build.

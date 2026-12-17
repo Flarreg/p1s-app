@@ -212,6 +212,13 @@ impl PrintLibrary {
         Ok(self.lock().model_bytes(&id)?)
     }
 
+    /// The shape of a saved model's plate, for the 3D preview. Read without
+    /// holding the library, so the queue isn't held up by a big model.
+    pub fn shape(&self, id: String, plate: u32) -> Result<Option<crate::shape::ModelShape>, P1sError> {
+        let bytes = self.lock().model_bytes(&id)?;
+        crate::shape::read("model.gcode.3mf", &bytes, plate)
+    }
+
     pub fn thumbnail(&self, id: String) -> Option<Vec<u8>> {
         self.lock().thumbnail(&id)
     }

@@ -937,8 +937,10 @@ impl PrinterSession {
 
 mod explore;
 mod library;
+mod shape;
 pub use explore::*;
 pub use library::*;
+pub use shape::*;
 
 /// SD card names: keep it short, ASCII and free of path separators.
 pub(crate) fn sanitize_file_name(name: &str) -> String {
