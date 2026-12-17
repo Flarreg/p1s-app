@@ -128,6 +128,20 @@ struct LibraryView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .onChange(of: router.openModelID, initial: true) { _, id in
+            guard let id else { return }
+            router.openModelID = nil
+            if !library.models.contains(where: { $0.id == id }) {
+                library.search = ""
+                library.favoritesOnly = false
+            }
+            selected = library.models.first { $0.id == id }
+        }
+        .onChange(of: router.importModel, initial: true) { _, open in
+            guard open else { return }
+            router.importModel = false
+            showImporter = true
+        }
         .confirmationDialog("Remove \(toRemove?.name ?? "") from your library?",
                             isPresented: Binding(get: { toRemove != nil }, set: { if !$0 { toRemove = nil } }),
                             titleVisibility: .visible) {

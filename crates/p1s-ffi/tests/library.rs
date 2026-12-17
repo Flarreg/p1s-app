@@ -185,6 +185,16 @@ fn print_paths_for_the_layer_view() {
     assert_eq!(p.features[0].name, "Outer wall");
     assert_eq!(p.features[0].color_hex, "E8743B");
     assert_eq!(p.features[1].segments, 1);
+    // Speed view and line-type hiding buffers.
+    assert_eq!(p.speed_colors.len(), 5 * 4);
+    assert_eq!(
+        p.segment_features,
+        vec![p.features[0].code, p.features[0].code, p.features[1].code]
+    );
+    assert_eq!(p.speed_ramp.len(), 5);
+    // The infill keeps the travel feed rate, F9000 = 150 mm/s.
+    assert_eq!((p.speed_min_mm_s, p.speed_max_mm_s), (50.0, 150.0));
+    assert!((p.features[0].filament_mm - 2.0).abs() < 1e-4);
     // A mesh file has no print path.
     let stl = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
     assert!(model_print_path("t.stl".into(), stl.as_bytes().to_vec(), 1)

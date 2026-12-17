@@ -241,8 +241,8 @@ A sliced file also holds the print path: every move the nozzle will make.
 The **Model / Layers** switch at the top left of the 3D preview shows it on
 the plate as coloured lines, one colour per kind of line (outer wall, inner
 wall, overhang, sparse and solid infill, top and bottom surface, bridge, gap
-fill, support, support interface, skirt and brim, prime tower, ironing), or
-one colour per filament. Files with only print instructions, which have no
+fill, support, support interface, skirt and brim, prime tower, ironing), one
+colour per filament, or by print speed. Files with only print instructions, which have no
 3D shape, open straight on it.
 
 - **Play** runs through the layers (6, 12 or 30 a second, in Settings); the
@@ -256,9 +256,18 @@ one colour per filament. Files with only print instructions, which have no
   On a full-screen or Ready to print preview, a strip of bars above the
   slider shows how long each stretch of layers takes, so slow layers (big
   top surfaces, supports) stand out; drag along it to jump.
-- The colour key lists what's in the file and how much of it, and switches
-  between line type and filament colours. Under it: metres of filament, and
-  how much the drawing was simplified.
+- The colour key works like a layers panel. Each line type has an eye: tap
+  the row to hide or show those lines (hide Support to see the part under
+  it), hold it for **Show only** or **Show all**. Rows give the time spent
+  printing that line type and its share of the print, plus a row for travel,
+  heating and pauses. **Speed** colours lines from the slowest to the
+  fastest feed rate on a blue to red ramp, with the range in mm/s; the
+  slowest and fastest 1% sit at the ends so one odd move doesn't flatten the
+  rest. Under the key: metres of filament (net of retractions, so it matches
+  the slicer's own figure) and how much the drawing was simplified.
+- Keys: Space plays, the arrows change layer, Home and End jump to the first
+  and last layer, 1, 2 and 3 pick the colouring, K shows the key, O toggles
+  Only this layer, ⌥⌘H shows every line type again.
 - **Follow in 3D** on the dashboard's job card opens the layer view of the
   file this app started and keeps it on the layer the printer reports, with
   that layer half drawn. Moving the slider stops following; **Live** goes
@@ -286,13 +295,21 @@ How it's built:
   300,000-move file reads in 45 ms on a desktop CPU; PrusaSlicer's own output
   for the test parts (50,000 and 108,000 segments, with supports) reads in 6
   and 17 ms.
-- Rust returns corners (`f32`), two colour buffers (RGBA8, by feature and by
-  filament, with alternate layers a shade darker so they stand apart from
-  the side), line segments in print order (`u32` pairs) and where each layer
-  ends (`PrintPathViewer.swift`). The GPU gets them once. Choosing a layer
+- Each path also carries its feed rate (a change of speed starts a new
+  path), the seconds it takes and the filament it pushes, so the key can
+  give time and filament per line type; those come from every path read,
+  before any simplifying or thinning.
+- Rust returns corners (`f32`), three colour buffers (RGBA8, by feature, by
+  filament and by speed, with alternate layers a shade darker so they stand
+  apart from the side), line segments in print order (`u32` pairs), one byte
+  per segment for its line type, and where each layer ends
+  (`PrintPathViewer.swift`). The GPU gets them once. Choosing a layer
   only changes which run of segments two `SCNGeometryElement`s draw
   (`primitiveRange`): one for the layers below, one for the current layer up
-  to the nozzle. So scrubbing and playing never touch the buffers.
+  to the nozzle. So scrubbing and playing never touch the buffers. Hiding
+  line types copies the kept segments into one new index buffer (8 bytes
+  each) and keeps a running count per segment, so layer ranges map onto it:
+  one pass over at most 700,000 segments.
 - The lines are unlit (constant colour), drawn only for a moment after each
   change. The last two paths (up to 96 MB) stay cached.
 
@@ -345,7 +362,9 @@ The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`,
 
 - **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and runs on iPadOS 17 and 18, where the same views use a regular material with a hairline edge.
 - **Native structure.** Grouped `Form`s for settings, `ContentUnavailableView` for empty and waiting states, `ProgressView` for loading, system fonts with Dynamic Type, system background colours, sidebar and detail navigation with live badges (print progress, prints waiting), pointer highlights on tappable tiles, and VoiceOver labels that read each tile as one line.
-- **Keyboard.** ⌘1 to ⌘9 jump to sidebar items; ⌘R refreshes the printer status; ⌘L switches the chamber light; ⇧⌘P pauses or resumes the print; ⌘F opens the camera full screen, Esc closes it.
+- **Search everything (⌘K).** One box over the whole app, like Spotlight or Photoshop's search: go to any screen, open any Settings page (matched by what's on it, so "fahrenheit" finds Units), pause, resume, refresh, the chamber light, import a model, undo and redo, or open any saved model by name. Arrow keys move, Return runs, Esc closes; each result shows its shortcut. Also the magnifying glass at the top of the sidebar (`CommandPalette.swift`).
+- **Undo and redo (⌘Z, ⇧⌘Z).** Favourites, renames and queue reordering go on an undo history of 50 steps (`UndoHistory.swift`), in the Edit menu with the step's name ("Undo Rename"); a rename's banner has an Undo button. Printer commands can't be taken back, so they're never on it.
+- **Keyboard.** ⌘1 to ⌘9 jump to sidebar items; ⌘, opens Settings; ⌘R refreshes the printer status; ⌘L switches the chamber light; ⇧⌘P pauses or resumes the print; ⌘F opens the camera full screen, Esc closes it. Settings › Keyboard shortcuts lists them all, including the layer view's.
 - **Quality of life.** Drop any model file from Files (or another app in Split View) anywhere on the window: a sliced 3MF opens on Print a file, anything else is converted and sliced on Explore (see File types). One-tap preheat for PLA, PETG, ABS, ASA and TPU, plus Cool down, in Controls. Double-tap the camera for full screen with pinch zoom up to 4x. History logs every print with its outcome, time and a Print again action when the file is in the library.
 
 ### Performance on iPad 10th generation
@@ -395,10 +414,11 @@ Settings (`ios/P1S/Views/SettingsView.swift`) is laid out like iPadOS Settings: 
 | Dashboard | Fan tiles, AMS, camera, details | which cards `DashboardView` shows |
 | | Keep the screen on: never, while printing, always | `isIdleTimerDisabled` |
 | Units | Celsius or Fahrenheit | every temperature through `Format.temp`; setpoints still go to the printer in Celsius |
+| Keyboard shortcuts | list of every key, by screen | read-only |
 | Print defaults | AMS, bed levelling, flow and vibration calibration, timelapse, first-layer inspection | starting options for every print (`preferredPrintRequest`) |
 | | Ask before downloading from Explore | a confirmation before Explore downloads a model |
 | | Show the 3D model before printing | the Ready to print screen with the 3D preview; off prints straight away (`Prefs.previewBeforePrint`) |
-| | 3D preview: sliced files open on the model or the print path; colour by line type or filament; only the current layer; play speed | `ModelPreview`, `LayerPreview` |
+| | 3D preview: sliced files open on the model or the print path; colour by line type, filament or speed; only the current layer; play speed | `ModelPreview`, `LayerPreview` |
 | Camera | Start when opening Camera | whether `CameraView` connects on appear |
 | | Frame rate: Full, 15 fps, 5 fps | frames dropped before decoding in `CameraBridge` |
 | Alerts and banners | Duration: 2, 3 or 6 s (errors twice as long) | `PrinterModel.show` |

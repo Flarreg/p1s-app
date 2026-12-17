@@ -21,6 +21,13 @@ pub(crate) struct Path {
     pub feature: Feature,
     pub tool: u8,
     pub layer: u32,
+    /// Feed rate of every move in the path, mm/s. A change of speed starts
+    /// a new path, so the speed view can colour each one.
+    pub speed: f32,
+    /// Estimated seconds spent drawing the path, before scaling.
+    pub seconds: f32,
+    /// Filament pushed while drawing it, in millimetres.
+    pub extruded: f32,
 }
 
 /// Everything read from one G-code file.
@@ -36,6 +43,7 @@ pub(crate) struct Parsed {
     pub layer_end_s: Vec<f64>,
     pub total_s: f64,
     pub moves: u64,
+    /// Net filament pushed: retractions count against it.
     pub filament_mm: f64,
 }
 
@@ -56,7 +64,9 @@ struct Reader {
     layer: Option<u32>,
     /// The path being read, simplified when it ends.
     current: Vec<[f32; 3]>,
-    current_key: Option<(Feature, u8, u32)>,
+    current_key: Option<(Feature, u8, u32, u32)>,
+    current_seconds: f64,
+    current_e: f64,
     scratch: Vec<[f32; 3]>,
 }
 
@@ -75,6 +85,8 @@ pub(crate) fn read<R: BufRead>(mut input: R) -> std::io::Result<Parsed> {
         layer: None,
         current: Vec::with_capacity(4096),
         current_key: None,
+        current_seconds: 0.0,
+        current_e: 0.0,
         scratch: Vec::with_capacity(4096),
     };
     let mut line = Vec::with_capacity(256);
@@ -221,8 +233,17 @@ impl Reader {
         let (to, de) = self.target(&m);
         self.out.moves += 1;
         self.step(to, de > 1e-5);
+        // Net, so a retraction and the push back after it cancel out.
+        self.out.filament_mm += de as f64;
         if de > 0.0 {
-            self.out.filament_mm += de as f64;
+            self.add_extrusion(de);
+        }
+    }
+
+    /// Count filament against the path being drawn, if any.
+    fn add_extrusion(&mut self, de: f32) {
+        if self.current_key.is_some() {
+            self.current_e += de as f64;
         }
     }
 
@@ -232,13 +253,14 @@ impl Reader {
         let (to, de) = self.target(&m);
         self.out.moves += 1;
         let extruding = de > 1e-5;
-        if de > 0.0 {
-            self.out.filament_mm += de as f64;
-        }
+        self.out.filament_mm += de as f64;
         let c = [from[0] + m.i, from[1] + m.j];
         let r = ((from[0] - c[0]).powi(2) + (from[1] - c[1]).powi(2)).sqrt();
         if r.is_nan() || r <= 1e-4 || !r.is_finite() {
             self.step(to, extruding);
+            if de > 0.0 {
+                self.add_extrusion(de);
+            }
             return;
         }
         let a0 = (from[1] - c[1]).atan2(from[0] - c[0]);
@@ -266,6 +288,9 @@ impl Reader {
             };
             self.step(p, extruding);
         }
+        if de > 0.0 {
+            self.add_extrusion(de);
+        }
     }
 
     /// Move the nozzle to `to`, drawing if it extrudes.
@@ -276,7 +301,8 @@ impl Reader {
         if dist <= 0.0 {
             return;
         }
-        self.out.total_s += (dist / self.feed_mm_s.max(1.0)) as f64;
+        let seconds = (dist / self.feed_mm_s.max(1.0)) as f64;
+        self.out.total_s += seconds;
         if let Some(l) = self.layer {
             self.out.layer_end_s[l as usize] = self.out.total_s;
         }
@@ -287,13 +313,17 @@ impl Reader {
             return;
         }
         self.enter_layer(to[2]);
-        let key = (self.feature, self.tool, self.layer.unwrap_or(0));
+        // Speeds are kept to a tenth of a mm/s, so tiny rounding in the
+        // file doesn't split paths.
+        let speed_key = (self.feed_mm_s * 10.0).round() as u32;
+        let key = (self.feature, self.tool, self.layer.unwrap_or(0), speed_key);
         if self.current_key != Some(key) {
             self.end_path();
             self.current_key = Some(key);
             self.current.push(from);
         }
         self.current.push(to);
+        self.current_seconds += seconds;
     }
 
     fn enter_layer(&mut self, z: f32) {
@@ -312,7 +342,9 @@ impl Reader {
     }
 
     fn end_path(&mut self) {
-        let Some((feature, tool, layer)) = self.current_key.take() else {
+        let seconds = std::mem::take(&mut self.current_seconds) as f32;
+        let extruded = std::mem::take(&mut self.current_e) as f32;
+        let Some((feature, tool, layer, speed_key)) = self.current_key.take() else {
             self.current.clear();
             return;
         };
@@ -327,6 +359,9 @@ impl Reader {
                 feature,
                 tool,
                 layer,
+                speed: speed_key as f32 / 10.0,
+                seconds,
+                extruded,
             });
         }
         self.current.clear();

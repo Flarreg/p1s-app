@@ -110,8 +110,9 @@ fn arcs_become_smooth_runs_of_segments() {
 #[test]
 fn counts_filament_and_time() {
     let p = bambu();
-    // 20 (purge) + 4 + 1 + 2 + 1 extruding, plus the 0.8 unretract.
-    assert!((p.filament_mm - 28.8).abs() < 0.01, "{}", p.filament_mm);
+    // Net: 20 (purge) + 4 + 1 + 2 + 1 extruding; the 0.8 retraction and
+    // its push back cancel, and the wipe pulls back 0.4.
+    assert!((p.filament_mm - 27.6).abs() < 0.01, "{}", p.filament_mm);
     assert!(p.total_seconds > 0.0);
     assert!(p.layers[0].end_seconds < p.layers[1].end_seconds);
 }
@@ -280,4 +281,48 @@ fn speed() {
         p.layer_step,
         t.elapsed()
     );
+}
+
+#[test]
+fn speed_colours_line_types_and_time_per_line_type() {
+    let t = bambu();
+    assert_eq!(t.speed_colors.len(), t.positions.len());
+    assert_eq!(t.segment_features.len(), t.segments.len());
+    // Outer walls run at 50 mm/s and sparse infill at 100 mm/s.
+    assert!(
+        t.speed_min <= 50.0 && t.speed_max >= 100.0,
+        "{} to {}",
+        t.speed_min,
+        t.speed_max
+    );
+
+    // Every segment's line type is in the key, and the key's codes are the
+    // feature numbers.
+    let codes: Vec<u8> = t.features.iter().map(|f| f.code).collect();
+    assert!(t.segment_features.iter().all(|c| codes.contains(c)));
+    let outer = t.features.iter().find(|f| f.code == Feature::OuterWall as u8).unwrap();
+    assert_eq!(outer.name, "Outer wall");
+    // Four 20 mm sides at 50 mm/s on the first layer, 1 mm of filament each.
+    assert!(outer.seconds >= 1.6, "{}", outer.seconds);
+    assert!(outer.filament_mm >= 4.0 - 1e-3, "{}", outer.filament_mm);
+    let drawing: f32 = t.features.iter().map(|f| f.seconds).sum();
+    assert!(drawing <= t.total_seconds + 1e-3);
+
+    // The outer wall and the infill get different speed colours.
+    let colour_of = |feature: Feature| {
+        let s = t.segment_features.iter().position(|&c| c == feature as u8).unwrap();
+        let v = t.segments[s][0] as usize;
+        t.speed_colors[v]
+    };
+    assert_ne!(colour_of(Feature::OuterWall), colour_of(Feature::SparseInfill));
+}
+
+#[test]
+fn speed_ramp_ends_and_middle() {
+    use toolpath::{speed_rgb, SPEED_RAMP};
+    assert_eq!(speed_rgb(0.0), SPEED_RAMP[0]);
+    assert_eq!(speed_rgb(1.0), SPEED_RAMP[4]);
+    assert_eq!(speed_rgb(0.5), SPEED_RAMP[2]);
+    assert_eq!(speed_rgb(-3.0), SPEED_RAMP[0]);
+    assert_eq!(speed_rgb(f32::NAN), SPEED_RAMP[0]);
 }

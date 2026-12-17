@@ -27,10 +27,17 @@ fn main() {
                     t.elapsed()
                 );
                 println!("  bounds {:?} to {:?}", p.min, p.max);
+                println!("  speed {} to {} mm/s", p.speed_min, p.speed_max);
                 for f in p.features.iter().chain(&p.filaments) {
                     println!(
-                        "  {:<24} #{:02X}{:02X}{:02X} {}",
-                        f.name, f.rgb[0], f.rgb[1], f.rgb[2], f.segments
+                        "  {:<24} #{:02X}{:02X}{:02X} {:>7} segs {:>7.1} min {:>8.0} mm",
+                        f.name,
+                        f.rgb[0],
+                        f.rgb[1],
+                        f.rgb[2],
+                        f.segments,
+                        f.seconds / 60.0,
+                        f.filament_mm
                     );
                 }
             }

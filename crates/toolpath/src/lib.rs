@@ -49,6 +49,33 @@ pub struct Legend {
     pub name: String,
     pub rgb: [u8; 3],
     pub segments: u32,
+    /// The feature (`Feature as u8`) or filament slot (T0 = 0) this line is
+    /// for. `segment_features` uses the same feature numbers.
+    pub code: u8,
+    /// Estimated seconds spent printing it, scaled like the layer times.
+    /// Travel isn't counted, so these add up to less than the total.
+    pub seconds: f32,
+    /// Filament it uses, in millimetres.
+    pub filament_mm: f32,
+}
+
+/// The colours of the speed view, slow to fast.
+pub const SPEED_RAMP: [[u8; 3]; 5] = [
+    [0x2C, 0x5B, 0xD8],
+    [0x2F, 0xB5, 0xC9],
+    [0x5C, 0xC1, 0x5A],
+    [0xF2, 0xC1, 0x4E],
+    [0xE8, 0x55, 0x3B],
+];
+
+/// The speed view colour for `t` from 0 (slowest) to 1 (fastest).
+pub fn speed_rgb(t: f32) -> [u8; 3] {
+    let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
+    let x = t * (SPEED_RAMP.len() - 1) as f32;
+    let i = (x.floor() as usize).min(SPEED_RAMP.len() - 2);
+    let f = x - i as f32;
+    let (a, b) = (SPEED_RAMP[i], SPEED_RAMP[i + 1]);
+    std::array::from_fn(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * f).round() as u8)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -60,6 +87,15 @@ pub struct Toolpath {
     pub feature_colors: Vec<[u8; 4]>,
     /// RGBA for each corner, by filament, shaded the same way.
     pub filament_colors: Vec<[u8; 4]>,
+    /// RGBA for each corner, by print speed on `SPEED_RAMP` from
+    /// `speed_min` to `speed_max`, shaded the same way.
+    pub speed_colors: Vec<[u8; 4]>,
+    /// The feature of each segment (`Feature as u8`), to hide line types.
+    pub segment_features: Vec<u8>,
+    /// The speed range the speed view spans, mm/s. The slowest and fastest
+    /// 1% of lines are left out so one odd move doesn't flatten the rest.
+    pub speed_min: f32,
+    pub speed_max: f32,
     /// Pairs of corner numbers, in print order.
     pub segments: Vec<[u32; 2]>,
     pub layers: Vec<Layer>,
@@ -95,6 +131,9 @@ impl Toolpath {
     }
     pub fn filament_color_bytes(&self) -> Vec<u8> {
         self.filament_colors.iter().flatten().copied().collect()
+    }
+    pub fn speed_color_bytes(&self) -> Vec<u8> {
+        self.speed_colors.iter().flatten().copied().collect()
     }
 }
 
@@ -308,12 +347,49 @@ fn build(parsed: parse::Parsed, options: &Options) -> Toolpath {
         }
     };
 
+    // The speed range, from the lines drawn, by how many segments run at
+    // each speed. Purge lines and the like ("Other") don't count.
+    let (speed_min, speed_max) = {
+        let mut speeds: Vec<(f32, u32)> = paths
+            .iter()
+            .filter(|p| keep(p.layer) && p.feature != Feature::Other)
+            .map(|p| (p.speed, p.len.saturating_sub(1)))
+            .collect();
+        speeds.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let total: u64 = speeds.iter().map(|s| s.1 as u64).sum();
+        let at = |q: f64| -> f32 {
+            let target = (total as f64 * q) as u64;
+            let mut seen = 0u64;
+            for &(speed, n) in &speeds {
+                seen += n as u64;
+                if seen > target {
+                    return speed;
+                }
+            }
+            speeds.last().map_or(0.0, |s| s.0)
+        };
+        if total == 0 {
+            (0.0, 0.0)
+        } else {
+            (at(0.01).floor(), at(0.99).ceil())
+        }
+    };
+    let speed_t = |speed: f32| -> f32 {
+        if speed_max > speed_min {
+            (speed - speed_min) / (speed_max - speed_min)
+        } else {
+            0.5
+        }
+    };
+
     let mut out = Toolpath {
+        speed_min,
+        speed_max,
         layer_step: step,
         tolerance_mm: tolerance,
         source_moves: parsed.moves,
         source_segments,
-        filament_mm: parsed.filament_mm as f32,
+        filament_mm: parsed.filament_mm.max(0.0) as f32,
         total_seconds: (parsed.total_s * scale) as f32,
         ..Default::default()
     };
@@ -321,7 +397,9 @@ fn build(parsed: parse::Parsed, options: &Options) -> Toolpath {
     out.positions.reserve(kept);
     out.feature_colors.reserve(kept);
     out.filament_colors.reserve(kept);
+    out.speed_colors.reserve(kept);
     out.segments.reserve(kept);
+    out.segment_features.reserve(kept);
 
     let mut feature_counts = [0u32; 15];
     let mut tool_counts = [0u32; 16];
@@ -340,12 +418,14 @@ fn build(parsed: parse::Parsed, options: &Options) -> Toolpath {
         let dark = (p.layer / step) % 2 == 1;
         let fc = shade(p.feature.rgb(), dark);
         let tc = shade(filament_rgb(p.tool), dark);
+        let sc = shade(speed_rgb(speed_t(p.speed)), dark);
         let base = out.positions.len() as u32;
         let pts = &points[p.start as usize..(p.start + p.len) as usize];
         for (i, &pt) in pts.iter().enumerate() {
             out.positions.push(pt);
             out.feature_colors.push(fc);
             out.filament_colors.push(tc);
+            out.speed_colors.push(sc);
             for a in 0..3 {
                 all_min[a] = all_min[a].min(pt[a]);
                 all_max[a] = all_max[a].max(pt[a]);
@@ -356,6 +436,7 @@ fn build(parsed: parse::Parsed, options: &Options) -> Toolpath {
             }
             if i > 0 {
                 out.segments.push([base + i as u32 - 1, base + i as u32]);
+                out.segment_features.push(p.feature as u8);
             }
         }
         let n = p.len.saturating_sub(1);
@@ -364,6 +445,18 @@ fn build(parsed: parse::Parsed, options: &Options) -> Toolpath {
     }
     if let Some(l) = current_layer {
         out.layers.push(layer_record(&parsed, l, out.segments.len(), scale));
+    }
+    // Time and filament per line type and per filament come from every
+    // path read, so they stay right when layers were thinned or simplified.
+    let mut feature_s = [0f64; 15];
+    let mut feature_e = [0f64; 15];
+    let mut tool_s = [0f64; 16];
+    let mut tool_e = [0f64; 16];
+    for p in &parsed.paths {
+        feature_s[p.feature as usize] += p.seconds as f64;
+        feature_e[p.feature as usize] += p.extruded as f64;
+        tool_s[(p.tool as usize).min(15)] += p.seconds as f64;
+        tool_e[(p.tool as usize).min(15)] += p.extruded as f64;
     }
     if min[0] > max[0] {
         (min, max) = (all_min, all_max);
@@ -380,6 +473,9 @@ fn build(parsed: parse::Parsed, options: &Options) -> Toolpath {
             name: f.name().to_string(),
             rgb: f.rgb(),
             segments: feature_counts[*f as usize],
+            code: *f as u8,
+            seconds: (feature_s[*f as usize] * scale) as f32,
+            filament_mm: feature_e[*f as usize] as f32,
         })
         .collect();
     out.filaments = (0..16u8)
@@ -393,6 +489,9 @@ fn build(parsed: parse::Parsed, options: &Options) -> Toolpath {
                 },
                 rgb: filament_rgb(t),
                 segments: tool_counts[t as usize],
+                code: t,
+                seconds: (tool_s[t as usize] * scale) as f32,
+                filament_mm: tool_e[t as usize] as f32,
             }
         })
         .collect();

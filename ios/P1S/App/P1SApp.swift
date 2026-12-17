@@ -6,12 +6,15 @@ struct P1SApp: App {
     @State private var library: LibraryModel
     @State private var explore: ExploreModel
     @State private var router = Router()
+    @State private var history: UndoHistory
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let printer = PrinterModel()
         _model = State(initialValue: printer)
-        let library = LibraryModel(printer: printer)
+        let history = UndoHistory()
+        _history = State(initialValue: history)
+        let library = LibraryModel(printer: printer, history: history)
         _library = State(initialValue: library)
         _explore = State(initialValue: ExploreModel(printer: printer, library: library))
     }
@@ -23,6 +26,7 @@ struct P1SApp: App {
                 .environment(library)
                 .environment(explore)
                 .environment(router)
+                .environment(history)
                 .onOpenURL { url in
                     // A model file shared from Files or another app.
                     guard url.isFileURL else { return }
@@ -34,6 +38,15 @@ struct P1SApp: App {
                 }
         }
         .commands {
+            // Edit › Undo and Redo, for favourites, renames and queue order.
+            CommandGroup(replacing: .undoRedo) {
+                Button(history.undoName.map { "Undo \($0)" } ?? "Undo") { history.undo() }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .disabled(history.undoName == nil)
+                Button(history.redoName.map { "Redo \($0)" } ?? "Redo") { history.redo() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(history.redoName == nil)
+            }
             CommandMenu("Printer") {
                 Button("Refresh status") { Task { await model.refresh() } }
                     .keyboardShortcut("r", modifiers: .command)
@@ -61,6 +74,15 @@ struct P1SApp: App {
             }
             // ⌘1 to ⌘9 jump to the sidebar items in the order shown there.
             CommandMenu("Go") {
+                Button("Search Everything…") {
+                    withAnimation(.dsPop) { router.showPalette.toggle() }
+                }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(!model.isConfigured)
+                Button("Settings") { router.section = .settings }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .disabled(!model.isConfigured)
+                Divider()
                 ForEach(Array(Router.Section.visible().prefix(9).enumerated()), id: \.element) { index, section in
                     Button(section.title) { router.section = section }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
@@ -94,6 +116,14 @@ final class Router {
     /// A model file opened, shared or dropped that isn't a sliced 3MF:
     /// Explore converts and slices it, then prints.
     var incomingModel: PendingPrint?
+    /// The command palette (⌘K) is open.
+    var showPalette = false
+    /// A saved model to open on Library, from the command palette.
+    var openModelID: String?
+    /// A Settings page to open, from the command palette.
+    var settingsPage: SettingsPage?
+    /// Open the file picker on Library.
+    var importModel = false
 
     struct PendingPrint: Equatable {
         let data: Data

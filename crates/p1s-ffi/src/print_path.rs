@@ -22,6 +22,12 @@ pub struct PathLegend {
     /// `RRGGBB`.
     pub color_hex: String,
     pub segments: u32,
+    /// The line type or filament slot: matches the bytes of
+    /// `PrintPath.segment_features` for line types.
+    pub code: u8,
+    /// Estimated seconds printing it (travel not counted).
+    pub seconds: f32,
+    pub filament_mm: f32,
 }
 
 /// What the layer view draws. The buffers go to the GPU as they are.
@@ -33,6 +39,15 @@ pub struct PrintPath {
     pub feature_colors: Vec<u8>,
     /// RGBA8 for each corner, coloured by filament.
     pub filament_colors: Vec<u8>,
+    /// RGBA8 for each corner, coloured by speed from `speed_min_mm_s`
+    /// (first ramp colour) to `speed_max_mm_s` (last).
+    pub speed_colors: Vec<u8>,
+    /// The line type of each segment, one byte each, as `PathLegend.code`.
+    pub segment_features: Vec<u8>,
+    pub speed_min_mm_s: f32,
+    pub speed_max_mm_s: f32,
+    /// The speed view's colours, slow to fast, `RRGGBB`.
+    pub speed_ramp: Vec<String>,
     /// Line segments in print order, two little-endian `u32` corners each.
     pub indices: Vec<u8>,
     pub vertex_count: u32,
@@ -65,6 +80,9 @@ fn legend(l: toolpath::Legend) -> PathLegend {
         name: l.name,
         color_hex: hex(l.rgb),
         segments: l.segments,
+        code: l.code,
+        seconds: l.seconds,
+        filament_mm: l.filament_mm,
     }
 }
 
@@ -74,6 +92,11 @@ impl From<toolpath::Toolpath> for PrintPath {
             positions: t.position_bytes(),
             feature_colors: t.feature_color_bytes(),
             filament_colors: t.filament_color_bytes(),
+            speed_colors: t.speed_color_bytes(),
+            segment_features: t.segment_features.clone(),
+            speed_min_mm_s: t.speed_min,
+            speed_max_mm_s: t.speed_max,
+            speed_ramp: toolpath::SPEED_RAMP.iter().map(|c| hex(*c)).collect(),
             indices: t.index_bytes(),
             vertex_count: t.positions.len() as u32,
             segment_count: t.segments.len() as u32,

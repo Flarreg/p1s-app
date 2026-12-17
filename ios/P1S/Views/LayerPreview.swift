@@ -17,6 +17,7 @@ final class PathCache: @unchecked Sendable {
 
     func insert(_ path: PrintPath, for key: String) {
         let cost = path.positions.count + path.indices.count + path.featureColors.count + path.filamentColors.count
+            + path.speedColors.count + path.segmentFeatures.count
         cache.setObject(Box(path), forKey: key as NSString, cost: cost)
     }
 
@@ -24,8 +25,9 @@ final class PathCache: @unchecked Sendable {
 }
 
 /// The layer view with its controls: play, a layer slider, a slider
-/// through the current layer, and a colour key. Sits inside
-/// `ModelPreview`, which owns the camera controls.
+/// through the current layer, and a colour key that works like a layers
+/// panel: tap a line type to hide it, hold for "show only this". Sits
+/// inside `ModelPreview`, which owns the camera controls.
 struct LayerPreview: View {
     let path: PrintPath
     let name: String
@@ -39,6 +41,7 @@ struct LayerPreview: View {
     var snapshotID = 0
     var onSnapshot: ((UIImage) -> Void)?
 
+    @Environment(Router.self) private var router
     @AppStorage(PrefKey.pathColoring) private var coloring = PathColoring.features
     @AppStorage(PrefKey.pathSingleLayer) private var singleLayer = false
     @AppStorage(PrefKey.pathSpeed) private var speed = PathPlaySpeed.normal
@@ -47,6 +50,8 @@ struct LayerPreview: View {
     @State private var showKey: Bool
     @State private var following = true
     @State private var timelineWidth: CGFloat = 300
+    /// Line types hidden in the key, by `PathLegend.code`.
+    @State private var hidden: Set<UInt8> = []
 
     init(path: PrintPath, name: String, command: ViewerCommand, lowPower: Bool, roomy: Bool, liveLayer: UInt32? = nil,
          snapshotID: Int = 0, onSnapshot: ((UIImage) -> Void)? = nil) {
@@ -67,7 +72,7 @@ struct LayerPreview: View {
     var body: some View {
         ZStack {
             PrintPathViewer(path: path, coloring: coloring, cursor: cursor, singleLayer: singleLayer,
-                            command: command, lowPower: lowPower, snapshotID: snapshotID, onSnapshot: onSnapshot)
+                            hidden: hidden, command: command, lowPower: lowPower, snapshotID: snapshotID, onSnapshot: onSnapshot)
                 .accessibilityLabel("Print path of \(name.isEmpty ? "the model" : name)")
                 .accessibilityValue(layerText)
                 .accessibilityHint("Drag to turn, pinch to zoom. Use the layer slider to move through the print.")
@@ -82,6 +87,7 @@ struct LayerPreview: View {
             }
             .padding(12)
         }
+        .background { shortcuts }
         .task(id: playing) { await play() }
         .onChange(of: liveLayer, initial: true) { _, _ in follow() }
         .onDisappear { playing = false }
@@ -104,11 +110,12 @@ struct LayerPreview: View {
                         .frame(width: 44, height: 44)
                 }
                 .keyboardShortcut(.space, modifiers: [])
+                .disabled(router.showPalette)
                 .accessibilityLabel(playing ? "Pause" : "Play through the layers")
                 Button { step(-1) } label: {
                     Image(systemName: "chevron.left").frame(width: 36, height: 44)
                 }
-                .disabled(cursor.layer == 0)
+                .disabled(cursor.layer == 0 || router.showPalette)
                 .keyboardShortcut(.downArrow, modifiers: [])
                 .accessibilityLabel("Previous layer")
                 Slider(value: layerBinding, in: 0...Double(max(lastLayer, 1)), step: 1)
@@ -118,7 +125,7 @@ struct LayerPreview: View {
                 Button { step(1) } label: {
                     Image(systemName: "chevron.right").frame(width: 36, height: 44)
                 }
-                .disabled(cursor.layer >= lastLayer)
+                .disabled(cursor.layer >= lastLayer || router.showPalette)
                 .keyboardShortcut(.upArrow, modifiers: [])
                 .accessibilityLabel("Next layer")
                 Button {
@@ -288,7 +295,40 @@ struct LayerPreview: View {
         return Format.duration(minutes: UInt32(minutes))
     }
 
+    // MARK: Keyboard
+
+    /// Keys with no button of their own: 1, 2 and 3 pick the colouring,
+    /// Home and End jump to the first and last layer, K shows the key, O
+    /// toggles "Only this layer", and ⌥⌘H shows every line type again.
+    private var shortcuts: some View {
+        Group {
+            ForEach(Array(PathColoring.allCases.enumerated()), id: \.element) { index, scheme in
+                Button(scheme.title) { coloring = scheme }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [])
+            }
+            Button("First layer") { jump(to: 0) }.keyboardShortcut(.home, modifiers: [])
+            Button("Last layer") { jump(to: lastLayer) }.keyboardShortcut(.end, modifiers: [])
+            Button("Colour key") { withAnimation(.dsSpring) { showKey.toggle() } }
+                .keyboardShortcut("k", modifiers: [])
+            Button("Only this layer") { singleLayer.toggle() }.keyboardShortcut("o", modifiers: [])
+            Button("Show all line types") { hidden = [] }.keyboardShortcut("h", modifiers: [.command, .option])
+        }
+        // Plain keys mustn't fire while the search box is taking typing.
+        .disabled(router.showPalette)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    private func jump(to layer: Int) {
+        playing = false
+        following = false
+        cursor = PathCursor(layer: layer, progress: 1)
+    }
+
     // MARK: Colour key
+
+    private static let keyWidth: CGFloat = 264
 
     private var key: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -296,42 +336,162 @@ struct LayerPreview: View {
                 ForEach(PathColoring.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            .frame(width: 220)
 
-            let items = coloring == .features ? path.features : path.filaments
-            let total = max(Double(path.segmentCount), 1)
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(items, id: \.name) { item in
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(Self.color(item.colorHex))
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
-                        Text(item.name).font(.footnote)
-                        Spacer(minLength: 8)
-                        Text(Self.share(Double(item.segments) / total))
-                            .font(.footnote.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+            switch coloring {
+            case .features: featureRows
+            case .filaments: legendRows(path.filaments)
+            case .speed: speedKey
             }
-            .frame(width: 220)
+
+            if !hidden.isEmpty, coloring != .features {
+                HStack {
+                    Text(hidden.count == 1 ? "1 line type hidden" : "\(hidden.count) line types hidden")
+                    Spacer()
+                    Button("Show all") { hidden = [] }.fontWeight(.semibold)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
 
             Toggle("Only this layer", isOn: $singleLayer)
                 .font(.footnote)
-                .frame(width: 220)
 
             if let note = simplifiedNote {
                 Text(note)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .frame(width: 220, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(width: Self.keyWidth)
         .padding(12)
         .glassSurface(in: DS.tile)
+        .animation(.dsSpring, value: coloring)
+    }
+
+    /// Line types as a layers panel: the eye shows and hides each one, a
+    /// long press offers "Show only this".
+    private var featureRows: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(path.features, id: \.code) { item in
+                let visible = !hidden.contains(item.code)
+                Button {
+                    if visible { hidden.insert(item.code) } else { hidden.remove(item.code) }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: visible ? "eye" : "eye.slash")
+                            .font(.caption)
+                            .foregroundStyle(visible ? .secondary : .tertiary)
+                            .frame(width: 18)
+                        legendLine(item)
+                            .opacity(visible ? 1 : 0.4)
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Show only \(item.name)", systemImage: "eye.circle") {
+                        hidden = Set(path.features.map(\.code)).subtracting([item.code])
+                    }
+                    Button("Show all line types", systemImage: "eye") { hidden = [] }
+                        .disabled(hidden.isEmpty)
+                }
+                .accessibilityLabel(item.name)
+                .accessibilityValue(visible ? "Shown" : "Hidden")
+                .accessibilityHint("Double-tap to \(visible ? "hide" : "show") these lines.")
+            }
+            travelLine
+        }
+        .dsHaptic(.selection, trigger: hidden)
+    }
+
+    private func legendRows(_ items: [PathLegend]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(items, id: \.name) { legendLine($0) }
+            travelLine
+        }
+    }
+
+    /// Dot, name, time and share of the print.
+    private func legendLine(_ item: PathLegend) -> some View {
+        let total = max(Double(path.segmentCount), 1)
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(Self.color(item.colorHex))
+                .frame(width: 10, height: 10)
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
+            Text(item.name).font(.footnote).lineLimit(1)
+            Spacer(minLength: 6)
+            if item.seconds >= 30 {
+                Text(Self.shortTime(item.seconds))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Text(Self.share(Double(item.segments) / total))
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 36, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Time not spent drawing a line: travel, retractions, heating and
+    /// pauses. Shown when it's at least a minute.
+    @ViewBuilder
+    private var travelLine: some View {
+        let drawing = path.features.reduce(Float(0)) { $0 + $1.seconds }
+        let rest = path.totalSeconds - drawing
+        if drawing > 0, rest >= 60 {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.swap")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: coloring == .features ? 18 : 10)
+                Text("Travel, heating and pauses").font(.footnote).foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                Text(Self.shortTime(rest))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 44)
+            }
+            .padding(.top, 2)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// The speed ramp from the slowest to the fastest lines, in mm/s.
+    private var speedKey: some View {
+        let low = path.speedMinMmS, high = path.speedMaxMmS
+        return VStack(alignment: .leading, spacing: 6) {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(LinearGradient(colors: path.speedRamp.map(Self.color), startPoint: .leading, endPoint: .trailing))
+                .frame(height: 12)
+            HStack {
+                Text("\(Int(low)) mm/s")
+                Spacer()
+                if high > low { Text("\(Int((low + high) / 2))") }
+                Spacer()
+                Text("\(Int(high)) mm/s")
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            Text("Feed rate the slicer set for each line. The slowest and fastest 1% are drawn at the ends.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Speed from \(Int(low)) to \(Int(high)) millimetres a second")
+    }
+
+    /// "1h 12m", "45m", "40s".
+    static func shortTime(_ seconds: Float) -> String {
+        let s = Int(seconds.rounded())
+        if s < 60 { return "\(s)s" }
+        let m = (s + 30) / 60
+        return m < 60 ? "\(m)m" : "\(m / 60)h \(m % 60)m"
     }
 
     private var simplifiedNote: String? {

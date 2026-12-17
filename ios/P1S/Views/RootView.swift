@@ -29,6 +29,17 @@ struct RootView: View {
                     }
                     .dsHaptic(.selection, trigger: router.section)
                     .navigationTitle(model.settings?.name.isEmpty == false ? model.settings!.name : "P1S")
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                withAnimation(.dsPop) { router.showPalette = true }
+                            } label: {
+                                Image(systemName: "magnifyingglass")
+                            }
+                            .accessibilityLabel("Search everything")
+                            .accessibilityHint("Screens, settings, printer commands and saved models. ⌘K with a keyboard.")
+                        }
+                    }
                     .safeAreaInset(edge: .bottom) { ConnectionFooter().padding() }
                 } detail: {
                     NavigationStack {
@@ -44,6 +55,19 @@ struct RootView: View {
             }
         }
         .animation(.dsSpring, value: model.isConfigured)
+        .overlay(alignment: .top) {
+            if router.showPalette && model.isConfigured {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .onTapGesture { withAnimation(.dsPop) { router.showPalette = false } }
+                        .accessibilityHidden(true)
+                    CommandPalette()
+                        .padding(.top, 64)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+        }
         .overlay(alignment: .top) { BannerView() }
         .tint(accent.color)
         .preferredColorScheme(theme.colorScheme)
@@ -231,11 +255,21 @@ struct BannerView: View {
     var body: some View {
         ZStack {
             if let banner = model.banner {
-                Label {
-                    Text(banner.text).lineLimit(3)
-                } icon: {
-                    Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(banner.isError ? Color.red : Color.green)
+                HStack(spacing: 14) {
+                    Label {
+                        Text(banner.text).lineLimit(3)
+                    } icon: {
+                        Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(banner.isError ? Color.red : Color.green)
+                    }
+                    if let history = banner.undo, history.undoName != nil {
+                        Button("Undo") {
+                            history.undo()
+                            model.banner = nil
+                        }
+                        .fontWeight(.semibold)
+                        .accessibilityHint("Puts back what you just changed")
+                    }
                 }
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 16).padding(.vertical, 12)

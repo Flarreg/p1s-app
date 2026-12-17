@@ -6,8 +6,11 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
     @State private var query = ""
     @State private var showExplore = false
+    /// A page opened from the command palette.
+    @State private var opened: SettingsPage?
 
     var body: some View {
         Form {
@@ -32,7 +35,13 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .searchable(text: $query, prompt: "Search settings")
         .navigationDestination(for: SettingsPage.self) { $0.destination }
+        .navigationDestination(item: $opened) { $0.destination }
         .sheet(isPresented: $showExplore) { ExploreSettingsView() }
+        .onChange(of: router.settingsPage, initial: true) { _, page in
+            guard let page else { return }
+            router.settingsPage = nil
+            if page == .explore { showExplore = true } else { opened = page }
+        }
     }
 
     @ViewBuilder
@@ -58,7 +67,7 @@ struct SettingsView: View {
 
 /// The pages of Settings, with what search matches for each.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case printer, appearance, performance, sidebar, dashboard, units, printing, camera, alerts, history, explore, storage, about
+    case printer, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, alerts, history, explore, storage, about
 
     var id: String { rawValue }
 
@@ -75,7 +84,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var category: Category {
         switch self {
-        case .appearance, .performance, .sidebar, .dashboard, .units: .general
+        case .appearance, .performance, .sidebar, .dashboard, .units, .shortcuts: .general
         case .printer, .printing, .camera, .alerts, .explore: .printing
         case .history, .storage, .about: .data
         }
@@ -89,6 +98,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .sidebar: "Sidebar"
         case .dashboard: "Dashboard"
         case .units: "Units"
+        case .shortcuts: "Keyboard shortcuts"
         case .printing: "Print defaults"
         case .camera: "Camera"
         case .alerts: "Alerts and banners"
@@ -107,6 +117,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .sidebar: "sidebar.left"
         case .dashboard: "square.grid.2x2.fill"
         case .units: "thermometer.medium"
+        case .shortcuts: "keyboard.fill"
         case .printing: "slider.horizontal.3"
         case .camera: "video.fill"
         case .alerts: "bell.badge.fill"
@@ -125,6 +136,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .sidebar: .indigo
         case .dashboard: .teal
         case .units: .orange
+        case .shortcuts: .mint
         case .printing: .gray
         case .camera: .pink
         case .alerts: .red
@@ -136,7 +148,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// Words a search should find this page by.
-    private var keywords: String {
+    var keywords: String {
         switch self {
         case .printer: "ip address host serial access code lan certificate ports"
         case .appearance: "theme dark light accent colour color background glass liquid solid density compact motion animation haptics vibration"
@@ -144,6 +156,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .sidebar: "start screen order hide show sections customize"
         case .dashboard: "tiles fans ams filament camera details keep screen awake on sleep"
         case .units: "celsius fahrenheit temperature degrees"
+        case .shortcuts: "keys keyboard command hotkeys undo redo search palette"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
         case .camera: "video live stream start automatically frame rate fps battery"
         case .history: "past prints log finished failed cancelled success rate keep clear"
@@ -169,6 +182,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .sidebar: SidebarSettings()
         case .dashboard: DashboardSettings()
         case .units: UnitsSettings()
+        case .shortcuts: ShortcutsSettings()
         case .printing: PrintingSettings()
         case .camera: CameraSettings()
         case .alerts: AlertSettings()
@@ -897,5 +911,76 @@ private struct AboutSettings: View {
 
     private func info(_ key: String) -> String {
         Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "–"
+    }
+}
+
+// MARK: - Keyboard shortcuts
+
+/// Every key the app answers to, by where it works. Holding ⌘ on a
+/// hardware keyboard shows the ones for the current screen too.
+struct ShortcutsSettings: View {
+    private struct Key: Identifiable {
+        let keys: String
+        let action: String
+        var id: String { keys + action }
+    }
+
+    private let groups: [(String, [Key])] = [
+        ("Anywhere", [
+            Key(keys: "⌘K", action: "Search everything"),
+            Key(keys: "⌘1 – ⌘9", action: "Go to a sidebar screen"),
+            Key(keys: "⌘,", action: "Settings"),
+            Key(keys: "⌘Z", action: "Undo a favourite, rename or queue move"),
+            Key(keys: "⇧⌘Z", action: "Redo"),
+        ]),
+        ("Printer", [
+            Key(keys: "⌘R", action: "Refresh status"),
+            Key(keys: "⌘L", action: "Chamber light on or off"),
+            Key(keys: "⇧⌘P", action: "Pause or resume the print"),
+        ]),
+        ("Search everything", [
+            Key(keys: "↑ ↓", action: "Move through the results"),
+            Key(keys: "Return", action: "Run the selected result"),
+            Key(keys: "Esc", action: "Close"),
+        ]),
+        ("Camera", [
+            Key(keys: "⌘F", action: "Full screen"),
+        ]),
+        ("Layer view", [
+            Key(keys: "Space", action: "Play or pause"),
+            Key(keys: "↑ ↓", action: "Next or previous layer"),
+            Key(keys: "Home  End", action: "First or last layer"),
+            Key(keys: "1  2  3", action: "Colour by line type, filament or speed"),
+            Key(keys: "K", action: "Show or hide the colour key"),
+            Key(keys: "O", action: "Only this layer"),
+            Key(keys: "⌥⌘H", action: "Show every line type again"),
+        ]),
+    ]
+
+    var body: some View {
+        Form {
+            ForEach(groups, id: \.0) { title, keys in
+                Section(title) {
+                    ForEach(keys) { key in
+                        HStack {
+                            Text(key.action)
+                            Spacer(minLength: 12)
+                            Text(key.keys)
+                                .font(.body.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            Section {
+                Text("With a hardware keyboard, hold ⌘ on any screen to see its shortcuts.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Keyboard shortcuts")
     }
 }

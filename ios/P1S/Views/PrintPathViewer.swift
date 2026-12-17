@@ -5,16 +5,23 @@ import UIKit
 // The layer view: the print path of a sliced file drawn as coloured lines
 // on the plate, up to a chosen layer and a chosen point in that layer.
 //
-// Rust hands over the corners, two colour buffers (by feature and by
-// filament, RGBA8) and the segments in print order, at most 700,000 of
-// them. Everything goes to the GPU once. Moving through the layers only
-// changes which run of segments is drawn (`primitiveRange`), so scrubbing
-// and playing cost nothing but the draw itself.
+// Rust hands over the corners, three colour buffers (by line type, by
+// filament and by speed, RGBA8) and the segments in print order, at most
+// 700,000 of them. Everything goes to the GPU once. Moving through the
+// layers only changes which run of segments is drawn (`primitiveRange`),
+// so scrubbing and playing cost nothing but the draw itself. Hiding line
+// types builds one filtered copy of the index buffer, a few milliseconds.
 
 enum PathColoring: String, CaseIterable, Identifiable {
-    case features, filaments
+    case features, filaments, speed
     var id: String { rawValue }
-    var title: String { self == .features ? "Line type" : "Filament" }
+    var title: String {
+        switch self {
+        case .features: "Line type"
+        case .filaments: "Filament"
+        case .speed: "Speed"
+        }
+    }
 }
 
 /// Where the layer view stops drawing.
@@ -68,6 +75,8 @@ struct PrintPathViewer: UIViewRepresentable {
     let cursor: PathCursor
     /// Draw only the current layer, not the ones under it.
     let singleLayer: Bool
+    /// Line types not drawn (`PathLegend.code`).
+    var hidden: Set<UInt8> = []
     let command: ViewerCommand
     let lowPower: Bool
     var snapshotID = 0
@@ -81,6 +90,7 @@ struct PrintPathViewer: UIViewRepresentable {
         c.build(in: view, path: path, coloring: coloring, lowPower: lowPower)
         c.lastCommand = command
         c.lastSnapshot = snapshotID
+        c.setHidden(hidden)
         c.show(cursor: cursor, singleLayer: singleLayer)
         return view
     }
@@ -89,6 +99,7 @@ struct PrintPathViewer: UIViewRepresentable {
         let c = context.coordinator
         view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
         if c.coloring != coloring { c.recolor(coloring) }
+        c.setHidden(hidden)
         c.show(cursor: cursor, singleLayer: singleLayer)
         c.snapshotIfNeeded(snapshotID, deliver: onSnapshot)
         if c.lastCommand != command {
@@ -108,6 +119,13 @@ struct PrintPathViewer: UIViewRepresentable {
         private var vertices: SCNGeometrySource?
         private var featureColors: SCNGeometrySource?
         private var filamentColors: SCNGeometrySource?
+        private var speedColors: SCNGeometrySource?
+        private var hidden: Set<UInt8> = []
+        /// With line types hidden: for each segment, how many kept segments
+        /// come before it, so layer ranges map onto the filtered buffer.
+        private var remap: [UInt32]?
+        private var lastCursor = PathCursor(layer: 0)
+        private var lastSingle = false
         /// Two elements over the same index buffer: the layers under the
         /// current one, and the current one up to the nozzle.
         private var below: SCNGeometryElement?
@@ -129,9 +147,10 @@ struct PrintPathViewer: UIViewRepresentable {
                 dataOffset: 0, dataStride: 12)
             featureColors = Self.colorSource(path.featureColors, count: count)
             filamentColors = Self.colorSource(path.filamentColors, count: count)
-            let all = Int(path.segmentCount)
-            below = SCNGeometryElement(data: path.indices, primitiveType: .line, primitiveCount: all, bytesPerIndex: 4)
-            current = SCNGeometryElement(data: path.indices, primitiveType: .line, primitiveCount: all, bytesPerIndex: 4)
+            if path.speedColors.count == count * 4 {
+                speedColors = Self.colorSource(path.speedColors, count: count)
+            }
+            makeElements(path.indices, count: Int(path.segmentCount))
 
             let holder = SCNNode()
             let offset = path.plateOffset
@@ -164,9 +183,21 @@ struct PrintPathViewer: UIViewRepresentable {
                 dataOffset: 0, dataStride: 4)
         }
 
+        private func makeElements(_ data: Data, count: Int) {
+            below = SCNGeometryElement(data: data, primitiveType: .line, primitiveCount: count, bytesPerIndex: 4)
+            current = SCNGeometryElement(data: data, primitiveType: .line, primitiveCount: count, bytesPerIndex: 4)
+        }
+
+        private var colors: SCNGeometrySource? {
+            switch coloring {
+            case .features: featureColors
+            case .filaments: filamentColors
+            case .speed: speedColors ?? featureColors
+            }
+        }
+
         private func attachGeometry() {
-            guard let vertices, let below, let current,
-                  let colors = coloring == .features ? featureColors : filamentColors else { return }
+            guard let vertices, let below, let current, let colors else { return }
             belowNode.geometry = Self.lines(vertices, colors, below, brightness: 0.62)
             currentNode.geometry = Self.lines(vertices, colors, current, brightness: 1)
         }
@@ -191,12 +222,60 @@ struct PrintPathViewer: UIViewRepresentable {
             redraw()
         }
 
+        /// Leave out the line types in `hidden`. Copies the kept segments'
+        /// indices into a new buffer (8 bytes each) and keeps a running
+        /// count per segment to map layer ranges onto it.
+        func setHidden(_ hidden: Set<UInt8>) {
+            guard let path, hidden != self.hidden else { return }
+            let all = Int(path.segmentCount)
+            guard path.segmentFeatures.count == all, path.indices.count >= all * 8 else { return }
+            self.hidden = hidden
+            if hidden.isEmpty {
+                remap = nil
+                makeElements(path.indices, count: all)
+            } else {
+                var keep = [Bool](repeating: true, count: 256)
+                for code in hidden { keep[Int(code)] = false }
+                var map = [UInt32](repeating: 0, count: all + 1)
+                var out = Data(count: all * 8)
+                var kept = 0
+                path.segmentFeatures.withUnsafeBytes { features in
+                    path.indices.withUnsafeBytes { src in
+                        out.withUnsafeMutableBytes { dst in
+                            guard let s = src.baseAddress, let d = dst.baseAddress else { return }
+                            for i in 0..<all {
+                                map[i] = UInt32(kept)
+                                if keep[Int(features[i])] {
+                                    (d + kept * 8).copyMemory(from: s + i * 8, byteCount: 8)
+                                    kept += 1
+                                }
+                            }
+                        }
+                    }
+                }
+                map[all] = UInt32(kept)
+                out.count = max(kept, 1) * 8
+                remap = map
+                makeElements(out, count: kept)
+            }
+            shown = nil
+            attachGeometry()
+            show(cursor: lastCursor, singleLayer: lastSingle)
+        }
+
         func show(cursor: PathCursor, singleLayer: Bool) {
+            lastCursor = cursor
+            lastSingle = singleLayer
             guard let path, !path.layers.isEmpty, let below, let current else { return }
             let layer = min(max(cursor.layer, 0), path.layers.count - 1)
             let (start, count) = path.drawn(at: PathCursor(layer: layer, progress: cursor.progress))
-            let belowRange = NSRange(location: 0, length: singleLayer ? 0 : start)
-            let currentRange = NSRange(location: start, length: count)
+            let mapped = { (i: Int) -> Int in
+                guard let remap else { return i }
+                return Int(remap[min(max(i, 0), remap.count - 1)])
+            }
+            let first = mapped(start)
+            let belowRange = NSRange(location: 0, length: singleLayer ? 0 : first)
+            let currentRange = NSRange(location: first, length: mapped(start + count) - first)
             if let shown, shown.below == belowRange, shown.current == currentRange, shown.single == singleLayer { return }
             shown = (belowRange, currentRange, singleLayer)
             below.primitiveRange = belowRange

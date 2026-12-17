@@ -23,9 +23,12 @@ final class LibraryModel {
 
     private let printer: PrinterModel
     private var library: PrintLibrary?
+    /// Favourites, renames and queue moves can be undone.
+    let history: UndoHistory
 
-    init(printer: PrinterModel) {
+    init(printer: PrinterModel, history: UndoHistory = UndoHistory()) {
         self.printer = printer
+        self.history = history
         open()
         printer.onStatusChange = { [weak self] in self?.statusChanged() }
     }
@@ -52,6 +55,9 @@ final class LibraryModel {
         reloadModels()
         reloadQueue()
     }
+
+    /// Every saved model, ignoring the search and favourites filter.
+    var allModels: [SavedModel] { library?.models(favoritesOnly: false, search: "") ?? [] }
 
     private func reloadModels() {
         models = library?.models(favoritesOnly: favoritesOnly, search: search) ?? []
@@ -95,11 +101,21 @@ final class LibraryModel {
     }
 
     func toggleFavorite(_ model: SavedModel) {
-        run { try $0.setFavorite(id: model.id, favorite: !model.favorite) }
+        let id = model.id, now = !model.favorite
+        guard run({ try $0.setFavorite(id: id, favorite: now) }) else { return }
+        history.record(now ? "Add to favorites" : "Remove from favorites",
+                       undo: { [weak self] in _ = self?.run { try $0.setFavorite(id: id, favorite: !now) } },
+                       redo: { [weak self] in _ = self?.run { try $0.setFavorite(id: id, favorite: now) } })
     }
 
     func rename(_ model: SavedModel, to name: String) {
-        run { try $0.renameModel(id: model.id, name: name) }
+        let id = model.id, old = model.name
+        let new = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard new != old, run({ try $0.renameModel(id: id, name: new) }) else { return }
+        history.record("Rename",
+                       undo: { [weak self] in _ = self?.run { try $0.renameModel(id: id, name: old) } },
+                       redo: { [weak self] in _ = self?.run { try $0.renameModel(id: id, name: new) } })
+        printer.show(text: "Renamed to \(new)", isError: false, undo: history)
     }
 
     func remove(_ model: SavedModel) {
@@ -163,7 +179,10 @@ final class LibraryModel {
         let id = queue[from].id
         // SwiftUI's destination counts the moved row itself when moving down.
         let target = destination > from ? destination - 1 : destination
-        run { try $0.moveItem(id: id, toIndex: UInt32(target)) }
+        guard target != from, run({ try $0.moveItem(id: id, toIndex: UInt32(target)) }) else { return }
+        history.record("Move in queue",
+                       undo: { [weak self] in _ = self?.run { try $0.moveItem(id: id, toIndex: UInt32(from)) } },
+                       redo: { [weak self] in _ = self?.run { try $0.moveItem(id: id, toIndex: UInt32(target)) } })
     }
 
     /// The Rust library, for the Explore tab to save downloads into.

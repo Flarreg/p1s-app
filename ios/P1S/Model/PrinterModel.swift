@@ -50,6 +50,11 @@ final class PrinterModel {
         let id = UUID()
         let text: String
         let isError: Bool
+        /// Set when the banner confirms an edit that can be undone: the
+        /// banner then has an Undo button.
+        var undo: UndoHistory?
+
+        static func == (a: Banner, b: Banner) -> Bool { a.id == b.id }
     }
 
     init() {
@@ -277,9 +282,10 @@ final class PrinterModel {
 
     /// Show a banner. Confirmations can be turned off in Settings › Alerts;
     /// errors always show. How long they stay is set there too.
-    func show(text: String, isError: Bool, force: Bool = false) {
-        if !isError && !force && !Prefs.successBanners { return }
-        let banner = Banner(text: text, isError: isError)
+    func show(text: String, isError: Bool, force: Bool = false, undo: UndoHistory? = nil) {
+        // An edit that can be undone always says so, so the Undo button is there.
+        if !isError && !force && undo == nil && !Prefs.successBanners { return }
+        let banner = Banner(text: text, isError: isError, undo: undo)
         self.banner = banner
         let seconds = Prefs.bannerDuration.seconds(isError: isError)
         Task {
