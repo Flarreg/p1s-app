@@ -434,7 +434,7 @@ struct StageTrack: View {
 
     private var index: Int {
         switch stage {
-        case .downloading, .unpacking: 0
+        case .downloading, .unpacking, .converting: 0
         case .slicing: 1
         case .checking: 2
         case .saving: 3
@@ -468,6 +468,7 @@ struct StageTrack: View {
         switch stage {
         case .downloading: "arrow.down.circle"
         case .unpacking: "shippingbox"
+        case .converting: "arrow.triangle.2.circlepath"
         case .slicing: "square.stack.3d.up"
         case .checking: "checkmark.shield"
         case .saving: "tray.and.arrow.down"

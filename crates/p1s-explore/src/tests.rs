@@ -447,3 +447,173 @@ fn file_names_from_servers_and_apis_lose_their_paths() {
     let (name, _) = explore(&t, &c).download(&file).unwrap();
     assert_eq!(name, "clip.stl");
 }
+
+// ---------------------------------------------------------------- other formats
+
+const PLY_TRIANGLE: &[u8] = b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n20 0 0\n0 20 0\n3 0 1 2\n";
+
+/// A one-file POSIX tar, as `tar -cf` writes it.
+fn tar_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, data) in files {
+        let mut h = [0u8; 512];
+        h[..name.len()].copy_from_slice(name.as_bytes());
+        h[100..107].copy_from_slice(b"0000644");
+        let size = format!("{:011o}", data.len());
+        h[124..135].copy_from_slice(size.as_bytes());
+        h[156] = b'0';
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        h[148..156].copy_from_slice(b"        ");
+        let sum: u32 = h.iter().map(|&b| u32::from(b)).sum();
+        h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        out.extend_from_slice(&h);
+        out.extend_from_slice(data);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+    out.extend_from_slice(&[0u8; 1024]);
+    out
+}
+
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+fn slice_request(t: &Fake) -> Request {
+    t.seen().into_iter().find(|r| r.url.contains("/v1/slice")).unwrap()
+}
+
+#[test]
+fn ply_in_a_tar_gz_is_converted_then_sliced() {
+    let tgz = gzip(&tar_of(&[
+        ("bracket/README.txt", b"hi"),
+        ("bracket/bracket.ply", PLY_TRIANGLE),
+    ]));
+    let sliced = three_mf(true, Some("C12"));
+    let t = Fake::default().on("http://192.168.1.20:8765/v1/slice", 200, sliced.clone());
+    let c = config(true);
+    let mut stages = Vec::new();
+    let p = explore(&t, &c)
+        .prepare_download("bracket.tar.gz", tgz, &mut |s| stages.push(s))
+        .unwrap();
+    assert_eq!(
+        stages,
+        vec![Stage::Unpacking, Stage::Converting, Stage::Slicing, Stage::Checking]
+    );
+    assert_eq!(p.picked_file, "bracket.ply");
+    assert_eq!(p.name, "bracket");
+    assert_eq!(p.converted_from.as_deref(), Some("PLY"));
+    assert_eq!(p.bytes, sliced);
+    let req = slice_request(&t);
+    assert_eq!(req.url, "http://192.168.1.20:8765/v1/slice?name=bracket.stl");
+    // A binary STL with one triangle: 80 + 4 + 50 bytes.
+    assert_eq!(req.body.len(), 134);
+    assert_eq!(&req.body[80..84], &1u32.to_le_bytes());
+}
+
+#[test]
+fn gltf_finds_its_bin_next_to_it_in_the_zip() {
+    let mut bin = Vec::new();
+    for v in [0f32, 0., 0., 0.05, 0., 0., 0., 0.05, 0.] {
+        bin.extend_from_slice(&v.to_le_bytes());
+    }
+    let gltf = br#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":36,"uri":"part%20data.bin"}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]}"#;
+    let zip = zip_of(&[("model/part.gltf", gltf), ("model/part data.bin", &bin)]);
+    let t = Fake::default().on("http://192.168.1.20:8765/v1/slice", 200, three_mf(true, Some("C12")));
+    let c = config(true);
+    let p = explore(&t, &c).prepare_download("part.zip", zip, &mut |_| {}).unwrap();
+    assert_eq!(p.converted_from.as_deref(), Some("glTF"));
+    assert_eq!(slice_request(&t).url, "http://192.168.1.20:8765/v1/slice?name=part.stl");
+}
+
+#[test]
+fn stl_is_preferred_over_a_format_that_needs_converting() {
+    let zip = zip_of(&[("a.glb", b"glTF"), ("a.ply", PLY_TRIANGLE), ("a.stl", STL)]);
+    let entries = files::unpack("a.zip", &zip).unwrap();
+    assert_eq!(entries.len(), 3);
+    let best = files::pick_best(&entries, |e| e.name.as_str()).unwrap();
+    assert_eq!(best.name, "a.stl");
+}
+
+#[test]
+fn a_zip_inside_a_zip_is_opened() {
+    let inner = zip_of(&[("deep/clip_P1S.gcode.3mf", &three_mf(true, Some("C12")))]);
+    let outer = zip_of(&[("files/parts.zip", &inner), ("files/notes.pdf", b"%PDF")]);
+    let t = Fake::default();
+    let c = config(false);
+    let p = explore(&t, &c).prepare_download("all.zip", outer, &mut |_| {}).unwrap();
+    assert_eq!(p.picked_file, "clip_P1S.gcode.3mf");
+}
+
+#[test]
+fn a_single_gzipped_stl_is_opened() {
+    let entries = files::unpack("clip.stl.gz", &gzip(STL)).unwrap();
+    assert_eq!(
+        entries,
+        vec![files::Entry {
+            name: "clip.stl".into(),
+            bytes: STL.to_vec()
+        }]
+    );
+}
+
+#[test]
+fn converted_model_without_a_slice_server_says_what_it_is() {
+    let t = Fake::default();
+    let c = config(false);
+    let mut stages = Vec::new();
+    let err = explore(&t, &c)
+        .prepare_download("bracket.ply", PLY_TRIANGLE.to_vec(), &mut |s| stages.push(s))
+        .unwrap_err();
+    assert!(err.to_string().contains("a PLY model (converted to STL)"), "{err}");
+    assert_eq!(stages, vec![Stage::Converting]);
+}
+
+#[test]
+fn tiny_converted_models_carry_a_size_warning() {
+    // 20 units across in an AMF that says microns: 0.02 mm.
+    let amf = br#"<?xml version="1.0"?><amf unit="micron"><object id="1"><mesh><vertices>
+        <vertex><coordinates><x>0</x><y>0</y><z>0</z></coordinates></vertex>
+        <vertex><coordinates><x>20</x><y>0</y><z>0</z></coordinates></vertex>
+        <vertex><coordinates><x>0</x><y>20</y><z>0</z></coordinates></vertex>
+        </vertices><volume><triangle><v1>0</v1><v2>1</v2><v3>2</v3></triangle></volume></mesh></object></amf>"#;
+    let t = Fake::default().on("http://192.168.1.20:8765/v1/slice", 200, three_mf(true, Some("C12")));
+    let c = config(true);
+    let p = explore(&t, &c)
+        .prepare_download("tiny.amf", amf.to_vec(), &mut |_| {})
+        .unwrap();
+    assert!(
+        p.warnings.iter().any(|w| matches!(w, prepare::Warning::Size(_))),
+        "{:?}",
+        p.warnings
+    );
+}
+
+#[test]
+fn archives_and_formats_the_ipad_cant_open_say_what_to_do() {
+    let t = Fake::default();
+    let c = config(true);
+    let seven = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c, 0, 4];
+    let err = explore(&t, &c)
+        .prepare_download("parts.7z", seven.to_vec(), &mut |_| {})
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("7-Zip") && err.to_string().contains("ZIP version"),
+        "{err}"
+    );
+    let err = explore(&t, &c)
+        .prepare_download("robot.fbx", b"Kaydara".to_vec(), &mut |_| {})
+        .unwrap_err();
+    assert!(err.to_string().contains("FBX file. Export it as STL"), "{err}");
+    let err = explore(&t, &c)
+        .prepare_download("photo.jpg", vec![0xff, 0xd8, 0xff], &mut |_| {})
+        .unwrap_err();
+    assert!(err.to_string().contains("PLY, OFF, AMF, glTF and GLB"), "{err}");
+    assert!(t.seen().is_empty(), "nothing sent to the slice server");
+}

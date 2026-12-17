@@ -136,8 +136,10 @@ final class ExploreModel {
         }
     }
 
-    /// A file caught in the site browser: same steps as `print`.
-    func importAndPrint(_ data: Data, fileName: String, pageURL: String?) async {
+    /// A file caught in the site browser, or opened, shared or dropped from
+    /// elsewhere: same steps as `print`. With `print` false it's only saved
+    /// to the library (Library › Add a file).
+    func importAndPrint(_ data: Data, fileName: String, pageURL: String?, print: Bool = true) async {
         guard importStage == nil, let lib = library.printLibrary else { return }
         importStage = .unpacking
         defer { importStage = nil }
@@ -145,10 +147,23 @@ final class ExploreModel {
             let observer = StageBridge { [weak self] stage in self?.importStage = stage }
             let ready = try await explore.importDownload(bytes: data, fileName: fileName, pageUrl: pageURL,
                                                          library: lib, observer: observer)
-            await finish(ready)
+            if print {
+                await finish(ready)
+            } else {
+                library.reload()
+                printer.show(text: "Saved \(ready.model.name) to your library\(Self.conversionNote(ready))",
+                             isError: false)
+            }
         } catch {
             show(error)
         }
+    }
+
+    /// " (converted from PLY, inches to mm)", or "" when nothing was converted.
+    static func conversionNote(_ ready: ReadyToPrint) -> String {
+        guard let from = ready.convertedFrom else { return "" }
+        let detail = ready.notes.first.map { ". \($0)" } ?? ""
+        return " (converted from \(from))\(detail)"
     }
 
     private func markSent(_ id: String) {
@@ -162,20 +177,25 @@ final class ExploreModel {
     private func finish(_ ready: ReadyToPrint) async {
         library.reload()
         if !ready.warnings.isEmpty {
-            pendingWarning = PendingWarning(model: ready.model, text: ready.warnings.joined(separator: "\n"))
+            var lines = ready.warnings
+            if let from = ready.convertedFrom {
+                lines.insert("Converted from \(from) to STL.", at: 0)
+            }
+            pendingWarning = PendingWarning(model: ready.model, text: lines.joined(separator: "\n"))
             return
         }
-        await send(ready.model)
+        await send(ready.model, note: Self.conversionNote(ready))
     }
 
     /// Sends a saved model to the printer, or puts it first in the queue.
-    func send(_ model: SavedModel) async {
+    func send(_ model: SavedModel, note: String = "") async {
         let request = preferredPrintRequest(plate: model.plates.first?.index ?? 1)
         guard let result = await library.printNow(model, request: request) else { return }
         switch result {
         case .started(_, let command):
-            printer.show(text: command == .confirmed ? "Printing \(model.name)"
-                                                    : "Sent \(model.name), waiting for the printer", isError: false)
+            printer.show(text: (command == .confirmed ? "Printing \(model.name)"
+                                                     : "Sent \(model.name), waiting for the printer") + note,
+                         isError: false)
         case .needsClearPlate:
             pendingClearPlate = model
         case .queued(_, let ahead, let reason):
@@ -208,6 +228,7 @@ extension PrepareStage {
         switch self {
         case .downloading: "Downloading"
         case .unpacking: "Unpacking"
+        case .converting: "Converting to STL"
         case .slicing: "Slicing on your computer"
         case .checking: "Checking"
         case .saving: "Saving"

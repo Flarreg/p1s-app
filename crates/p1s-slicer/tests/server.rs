@@ -203,3 +203,30 @@ async fn rejects_a_wrong_token_before_the_upload() {
     assert_eq!(&out[9..12], b"401");
     assert!(!dir.path().join("args.log").exists());
 }
+
+#[tokio::test]
+async fn converts_a_ply_to_stl_before_slicing() {
+    let dir = tempfile::tempdir().unwrap();
+    let sliced = sliced_3mf();
+    let addr = start(dir.path(), &sliced, true).await;
+    let ply = b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n20 0 0\n0 20 0\n3 0 1 2\n";
+    let (status, body) = call(addr, "POST", "/v1/slice?name=bracket.ply", TOKEN, ply).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(body, sliced);
+    let args = std::fs::read_to_string(dir.path().join("args.log")).unwrap();
+    assert!(args.lines().last().unwrap().ends_with("bracket.stl"), "{args}");
+
+    // A PLY that can't be read is refused before the slicer runs.
+    std::fs::remove_file(dir.path().join("args.log")).unwrap();
+    let (status, body) = call(
+        addr,
+        "POST",
+        "/v1/slice?name=bad.ply",
+        TOKEN,
+        b"ply\nformat ascii 1.0\n",
+    )
+    .await;
+    assert_eq!(status, 422);
+    assert!(String::from_utf8_lossy(&body).contains("couldn't convert bad.ply"));
+    assert!(!dir.path().join("args.log").exists());
+}

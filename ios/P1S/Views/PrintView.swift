@@ -59,9 +59,17 @@ struct PrintView: View {
                     .disabled(uploadProgress != nil)
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.threeMF, .zip, .data]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: ModelFiles.importTypes) { result in
             switch result {
-            case .success(let url): load(url)
+            case .success(let url):
+                // A file that isn't sliced yet goes to Explore to be
+                // converted and sliced; a sliced 3MF stays here.
+                if let data = try? ModelFiles.read(url),
+                   !ModelFiles.isSliced(data, name: url.lastPathComponent) {
+                    ModelFiles.open(data, name: url.lastPathComponent, router: router)
+                } else {
+                    load(url)
+                }
             case .failure(let e): error = e.localizedDescription
             }
         }
@@ -83,7 +91,7 @@ struct PrintView: View {
             ContentUnavailableView {
                 Label("Print a sliced 3MF", systemImage: "cube.transparent")
             } description: {
-                Text("In Bambu Studio or OrcaSlicer use File › Export › Export plate sliced file, then open it here. You can also share a .3mf to this app from Files.")
+                Text("Open a sliced 3MF to print it with full settings. STL, OBJ, STEP, PLY, AMF, glTF and other model files, and ZIPs of them, are converted and sliced on your slice server first.")
             } actions: {
                 Button("Choose a file") { showImporter = true }
                     .primaryActionStyle()

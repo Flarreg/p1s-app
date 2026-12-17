@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// Saved models: favorites, search, and adding prints to the queue.
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var library
+    @Environment(ExploreModel.self) private var explore
     @Environment(Router.self) private var router
 
     @State private var showImporter = false
@@ -77,12 +78,43 @@ struct LibraryView: View {
                 Button { showImporter = true } label: { Label("Add a file", systemImage: "plus") }
             }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.threeMF, .zip, .data],
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: ModelFiles.importTypes,
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
-                for url in urls { library.add(contentsOf: url) }
+            guard case .success(let urls) = result else { return }
+            // Read every file now, while access lasts. Sliced 3MFs are saved
+            // as they are; anything else is converted and sliced first, one
+            // at a time.
+            var others: [(Data, String)] = []
+            for url in urls {
+                guard let data = try? ModelFiles.read(url) else {
+                    library.add(contentsOf: url) // reports the read error
+                    continue
+                }
+                let name = url.lastPathComponent
+                if ModelFiles.isSliced(data, name: name) {
+                    library.add(data, name: url.deletingPathExtension().deletingPathExtension().lastPathComponent)
+                } else {
+                    others.append((data, name))
+                }
+            }
+            guard !others.isEmpty else { return }
+            Task {
+                for (data, name) in others {
+                    await explore.importAndPrint(data, fileName: name, pageURL: nil, print: false)
+                }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let stage = explore.importStage {
+                StageTrack(stage: stage)
+                    .padding(14)
+                    .frame(maxWidth: 420)
+                    .glassSurface(in: DS.card)
+                    .padding()
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.dsSpring, value: explore.importStage == nil)
         .sheet(item: $selected) { model in
             NavigationStack { ModelDetail(model: model) }
                 .zoomDestination(model.id, in: zoom)

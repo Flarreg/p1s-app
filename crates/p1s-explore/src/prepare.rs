@@ -29,6 +29,9 @@ pub enum Warning {
     OtherPrinter { model_id: String, name: Option<String> },
     /// The file doesn't say which printer it was sliced for.
     UnknownPrinter,
+    /// A converted model whose size looks wrong: too small (probably drawn
+    /// in metres or inches) or bigger than the build plate.
+    Size(String),
 }
 
 impl Warning {
@@ -50,6 +53,7 @@ impl Warning {
                 "The file doesn't say which printer it was sliced for. Only print it if you know it was made for a P1S."
                     .into()
             }
+            Warning::Size(text) => text.clone(),
         }
     }
 }
@@ -58,6 +62,8 @@ impl Warning {
 pub enum Stage {
     Downloading,
     Unpacking,
+    /// PLY, OFF, AMF, glTF or GLB being turned into an STL on the device.
+    Converting,
     Slicing,
     Checking,
 }
@@ -72,11 +78,16 @@ pub struct Prepared {
     pub picked_file: String,
     /// It went through the slice server.
     pub sliced_by_server: bool,
+    /// The format it was converted from ("PLY", "glTF", ...), if it was.
+    pub converted_from: Option<String>,
+    /// What the conversion did, such as a unit change. For information.
+    pub notes: Vec<String>,
     pub warnings: Vec<Warning>,
 }
 
-/// Make `bytes` (downloaded as `name`) printable: unpack a ZIP, pick the best
-/// file, slice it if it isn't sliced yet, and check which printer it's for.
+/// Make `bytes` (downloaded as `name`) printable: unpack an archive, pick
+/// the best file, convert it to STL if the slicer can't read it, slice it if
+/// it isn't sliced yet, and check which printer it's for.
 pub fn prepare(
     name: &str,
     bytes: Vec<u8>,
@@ -85,16 +96,53 @@ pub fn prepare(
 ) -> Result<Prepared> {
     let (mut picked, mut bytes) = (clean_file_name(name), bytes);
     let mut kind = FileKind::sniff(&picked, &bytes);
+    // Other files from the same archive, for a glTF that points to a `.bin`.
+    let mut siblings: Vec<files::Entry> = Vec::new();
     if kind == FileKind::Archive {
         stage(Stage::Unpacking);
-        let entries = files::unpack(&bytes).map_err(Error::NotPrintable)?;
+        let entries = files::unpack(&picked, &bytes).map_err(Error::NotPrintable)?;
         let best = files::pick_best(&entries, |e| e.name.as_str())
-            .ok_or_else(|| Error::NotPrintable(format!("{picked} has no STL or 3MF inside")))?
+            .ok_or_else(|| {
+                Error::NotPrintable(format!(
+                    "{picked} has no 3D model inside (it looks for {})",
+                    files::SUPPORTED
+                ))
+            })?
             .clone();
         picked = best.name;
         bytes = best.bytes;
         kind = FileKind::sniff(&picked, &bytes);
+        siblings = entries;
     }
+
+    // PLY, OFF, AMF, glTF and GLB become an STL here, on the device. STL,
+    // OBJ and STEP go to the slicer as they are.
+    let mut send_as = picked.clone();
+    let mut converted_from = None;
+    let mut notes = Vec::new();
+    let mut warnings = Vec::new();
+    if kind == FileKind::Mesh {
+        if let Some(format) = meshconv::Format::detect(&picked, &bytes) {
+            if format != meshconv::Format::Stl && meshconv::needs_conversion(format, &bytes) {
+                stage(Stage::Converting);
+                let resolve = |uri: &str| {
+                    let want = uri.rsplit('/').next().unwrap_or(uri);
+                    siblings
+                        .iter()
+                        .find(|e| e.name.eq_ignore_ascii_case(want))
+                        .map(|e| e.bytes.clone())
+                };
+                let c = meshconv::convert(&picked, &bytes, &resolve)
+                    .map_err(|e| Error::NotPrintable(format!("couldn't convert {picked}: {e}")))?;
+                send_as = format!("{}.stl", stem(&picked));
+                converted_from = Some(c.from.to_string());
+                notes = c.notes;
+                warnings.extend(c.warnings.into_iter().map(Warning::Size));
+                bytes = c.stl;
+            }
+        }
+    }
+    drop(siblings);
 
     let mut sliced_by_server = false;
     match kind {
@@ -103,16 +151,15 @@ pub fn prepare(
             let Some(server) = slicer else {
                 return Err(Error::NeedsSlicer {
                     file: picked.clone(),
-                    kind: if kind == FileKind::Mesh {
-                        "a mesh"
-                    } else {
-                        "an unsliced 3MF"
-                    }
-                    .into(),
+                    kind: match (&converted_from, kind) {
+                        (Some(from), _) => format!("a {from} model (converted to STL)"),
+                        (None, FileKind::Mesh) => "a mesh".into(),
+                        _ => "an unsliced 3MF".into(),
+                    },
                 });
             };
             stage(Stage::Slicing);
-            bytes = server.slice(&picked, bytes)?;
+            bytes = server.slice(&send_as, bytes)?;
             if FileKind::sniff("out.gcode.3mf", &bytes) != FileKind::SlicedProject {
                 return Err(Error::Slicer("the slice server didn't send back a sliced 3MF".into()));
             }
@@ -124,22 +171,34 @@ pub fn prepare(
             )))
         }
         FileKind::Archive | FileKind::Other => {
-            return Err(Error::NotPrintable(format!(
-                "{picked} isn't a 3D model this app can print (it takes 3MF, STL, OBJ and STEP)"
+            return Err(Error::NotPrintable(files::refusal(&picked, &bytes).unwrap_or_else(
+                || {
+                    format!(
+                        "{picked} isn't a 3D model this app can print (it takes {})",
+                        files::SUPPORTED
+                    )
+                },
             )))
         }
     }
 
     stage(Stage::Checking);
     let project = threemf::Project::from_bytes(&bytes)?;
-    let warnings = printer_warnings(&project);
+    warnings.extend(printer_warnings(&project));
     Ok(Prepared {
         name: display_name(&picked),
         bytes,
         picked_file: picked,
         sliced_by_server,
+        converted_from,
+        notes,
         warnings,
     })
+}
+
+/// "Part.v2.glb" → "Part.v2".
+fn stem(file: &str) -> &str {
+    file.rsplit_once('.').map_or(file, |(s, _)| s)
 }
 
 /// Warnings for a sliced project that isn't clearly for a P1S.
@@ -175,7 +234,24 @@ fn clean_file_name(name: &str) -> String {
 /// "Cable_clip_v2.gcode.3mf" → "Cable clip v2".
 pub fn display_name(file: &str) -> String {
     let mut s = file.to_string();
-    for ext in [".gcode.3mf", ".3mf", ".stl", ".obj", ".step", ".stp", ".zip"] {
+    for ext in [
+        ".gcode.3mf",
+        ".3mf",
+        ".stl",
+        ".obj",
+        ".step",
+        ".stp",
+        ".ply",
+        ".off",
+        ".amf",
+        ".gltf",
+        ".glb",
+        ".zip",
+        ".tar.gz",
+        ".tgz",
+        ".tar",
+        ".gz",
+    ] {
         if s.to_ascii_lowercase().ends_with(ext) {
             s.truncate(s.len() - ext.len());
             break;

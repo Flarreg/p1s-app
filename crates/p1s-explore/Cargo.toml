@@ -8,11 +8,13 @@ publish.workspace = true
 
 [dependencies]
 threemf.workspace = true
+meshconv.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 percent-encoding = "2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

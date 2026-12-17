@@ -2,15 +2,26 @@
 
 use std::io::{Cursor, Read};
 
+/// What the app takes, for messages.
+pub const SUPPORTED: &str =
+    "3MF, STL, OBJ, STEP, PLY, OFF, AMF, glTF and GLB, or a ZIP, TAR or GZ with one of them inside";
+
+/// Meshes the slicer reads as they are.
+const NATIVE_MESHES: [&str; 4] = [".stl", ".obj", ".step", ".stp"];
+/// Meshes the app converts to STL first (see the `meshconv` crate).
+const CONVERTED_MESHES: [&str; 5] = [".ply", ".off", ".amf", ".gltf", ".glb"];
+const ARCHIVES: [&str; 5] = [".zip", ".tar", ".tgz", ".tar.gz", ".gz"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FileKind {
     /// `.gcode.3mf`, or a `.3mf` that turns out to hold G-code: ready to print.
     SlicedProject,
     /// `.3mf` without G-code: has to be sliced.
     Project,
-    /// STL, OBJ, STEP: has to be sliced.
+    /// STL, OBJ, STEP, or PLY, OFF, AMF, glTF, GLB (converted to STL first):
+    /// has to be sliced.
     Mesh,
-    /// ZIP: look inside.
+    /// ZIP, TAR or GZ: look inside.
     Archive,
     /// Plain `.gcode` / `.bgcode`. A P1S prints G-code from a 3MF only, and
     /// G-code sliced for another printer can damage it, so these are refused.
@@ -22,22 +33,24 @@ impl FileKind {
     /// Kind from the file name alone. A `.3mf` may still turn out sliced.
     pub fn from_name(name: &str) -> Self {
         let n = name.trim().to_ascii_lowercase();
+        let ends = |list: &[&str]| list.iter().any(|e| n.ends_with(e));
         if n.ends_with(".gcode.3mf") {
             Self::SlicedProject
         } else if n.ends_with(".3mf") {
             Self::Project
-        } else if [".stl", ".obj", ".step", ".stp"].iter().any(|e| n.ends_with(e)) {
+        } else if ends(&NATIVE_MESHES) || ends(&CONVERTED_MESHES) {
             Self::Mesh
-        } else if n.ends_with(".zip") {
-            Self::Archive
-        } else if n.ends_with(".gcode") || n.ends_with(".bgcode") || n.ends_with(".gco") {
+        } else if n.ends_with(".gcode") || n.ends_with(".bgcode") || n.ends_with(".gco") || n.ends_with(".gcode.gz") {
             Self::Gcode
+        } else if ends(&ARCHIVES) {
+            Self::Archive
         } else {
             Self::Other
         }
     }
 
-    /// Kind from the bytes, for a 3MF or ZIP (both are ZIP files).
+    /// Kind from the bytes as well, for a 3MF (a ZIP inside), an archive, or
+    /// a download whose name says nothing.
     pub fn sniff(name: &str, bytes: &[u8]) -> Self {
         let by_name = Self::from_name(name);
         let is_zip = bytes.starts_with(b"PK\x03\x04");
@@ -48,8 +61,8 @@ impl FileKind {
                 Err(_) => Self::Other,
             },
             Self::Project | Self::SlicedProject => Self::Other,
-            Self::Other if is_zip => Self::Archive,
-            Self::Other if looks_like_stl(bytes) => Self::Mesh,
+            Self::Other if is_zip || is_gzip(bytes) || is_tar(bytes) => Self::Archive,
+            Self::Other if meshconv::Format::sniff(bytes).is_some() => Self::Mesh,
             k => k,
         }
     }
@@ -72,18 +85,63 @@ impl FileKind {
     }
 }
 
-fn looks_like_stl(bytes: &[u8]) -> bool {
-    if bytes.len() >= 84 && !bytes.starts_with(b"solid") {
-        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
-        return n > 0 && bytes.len() == 84 + n * 50;
+/// A mesh the app has to convert before slicing (PLY, OFF, AMF, glTF, GLB).
+pub fn is_converted_mesh(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    CONVERTED_MESHES.iter().any(|e| n.ends_with(e))
+}
+
+fn is_gzip(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0x1f, 0x8b])
+}
+
+fn is_tar(bytes: &[u8]) -> bool {
+    bytes.len() >= 512 && &bytes[257..262] == b"ustar"
+}
+
+/// Why a file can't be opened at all, when there's something more useful to
+/// say than "not a 3D model": archives the iPad can't open, and model
+/// formats that need exporting first.
+pub fn refusal(name: &str, bytes: &[u8]) -> Option<String> {
+    let n = name.trim().to_ascii_lowercase();
+    let ext = n.rsplit('.').next().unwrap_or("");
+    if bytes.starts_with(&[0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]) || ext == "7z" {
+        return Some(format!(
+            "{name} is a 7-Zip archive, which the iPad can't open. Download the ZIP version, or unpack it on a computer and send the STL or 3MF"
+        ));
     }
-    let head = &bytes[..bytes.len().min(512)];
-    head.starts_with(b"solid") && head.windows(5).any(|w| w == b"facet")
+    if bytes.starts_with(b"Rar!\x1a\x07") || ext == "rar" {
+        return Some(format!(
+            "{name} is a RAR archive, which the iPad can't open. Download the ZIP version, or unpack it on a computer and send the STL or 3MF"
+        ));
+    }
+    let app = match ext {
+        "fbx" => "FBX",
+        "usdz" | "usd" | "usda" | "usdc" => "USD",
+        "blend" => "Blender",
+        "dae" => "Collada",
+        "3ds" | "max" => "3ds Max",
+        "c4d" => "Cinema 4D",
+        "skp" => "SketchUp",
+        "f3d" | "f3z" => "Fusion",
+        "sldprt" | "sldasm" => "SolidWorks",
+        "ipt" | "iam" => "Inventor",
+        "x_t" | "x_b" => "Parasolid",
+        "iges" | "igs" => "IGES",
+        "x3d" | "wrl" | "vrml" => "X3D/VRML",
+        "scad" => "OpenSCAD",
+        "ma" | "mb" => "Maya",
+        _ => return None,
+    };
+    Some(format!(
+        "{name} is a {app} file. Export it as STL, 3MF or STEP from the app that made it, then send that"
+    ))
 }
 
 /// Pick the file to print from a list of names: sliced 3MF, then 3MF, then a
-/// mesh, then an archive. Among equals, prefer names with "p1s", then
-/// "bambu", then the first.
+/// mesh the slicer reads directly, then one that needs converting, then an
+/// archive. Among equals, prefer names with "p1s", then "bambu", then the
+/// first.
 pub fn pick_best<T>(files: &[T], name: impl Fn(&T) -> &str) -> Option<&T> {
     files
         .iter()
@@ -98,7 +156,8 @@ pub fn pick_best<T>(files: &[T], name: impl Fn(&T) -> &str) -> Option<&T> {
             } else {
                 2
             };
-            (FileKind::from_name(name(f)).rank(), hint, *i)
+            let converted = u8::from(is_converted_mesh(&n));
+            (FileKind::from_name(name(f)).rank(), converted, hint, *i)
         })
         .map(|(_, f)| f)
 }
@@ -110,46 +169,192 @@ pub struct Entry {
     pub bytes: Vec<u8>,
 }
 
-/// Biggest single file we take out of a ZIP, and the most we read in total.
+/// Biggest single file we take out of an archive, and the most we read in
+/// total, nested archives included.
 const MAX_ENTRY: u64 = 512 * 1024 * 1024;
 const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
+/// An archive inside an archive is opened; one inside that is not.
+const MAX_DEPTH: u8 = 2;
 
-/// Take the printable files out of a ZIP (one level, no nested ZIPs).
-/// Folders, hidden files and macOS resource forks are skipped.
-pub fn unpack(bytes: &[u8]) -> Result<Vec<Entry>, String> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("not a ZIP file: {e}"))?;
-    let mut out = Vec::new();
-    let mut total = 0u64;
-    for i in 0..zip.len() {
-        let mut f = zip.by_index(i).map_err(|e| format!("damaged ZIP: {e}"))?;
-        if f.is_dir() {
-            continue;
+/// Take the printable files out of a ZIP, TAR, TAR.GZ or GZ, opening
+/// archives found inside once more. Keeps 3MF and mesh files, plus `.bin`
+/// files that a glTF may point to. Folders, hidden files and macOS resource
+/// forks are skipped.
+pub fn unpack(name: &str, bytes: &[u8]) -> Result<Vec<Entry>, String> {
+    let mut u = Unpacker::default();
+    u.archive(name, bytes, 1)?;
+    Ok(u.out)
+}
+
+#[derive(Default)]
+struct Unpacker {
+    out: Vec<Entry>,
+    total: u64,
+}
+
+impl Unpacker {
+    fn archive(&mut self, name: &str, bytes: &[u8], depth: u8) -> Result<(), String> {
+        if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06") {
+            self.zip(bytes, depth)
+        } else if is_gzip(bytes) {
+            let data = self.read_limited(name, flate2::read::GzDecoder::new(bytes))?;
+            if is_tar(&data) {
+                self.tar(&data, depth)
+            } else {
+                // A single gzipped file: "part.stl.gz" holds "part.stl".
+                let lower = name.to_ascii_lowercase();
+                let inner = if lower.ends_with(".tgz") {
+                    format!("{}.tar", &name[..name.len() - 4])
+                } else if lower.ends_with(".gz") {
+                    name[..name.len() - 3].to_string()
+                } else {
+                    name.to_string()
+                };
+                self.file(&inner, data, depth)
+            }
+        } else if is_tar(bytes) {
+            self.tar(bytes, depth)
+        } else if let Some(why) = refusal(name, bytes) {
+            Err(why)
+        } else {
+            Err(format!("{name} isn't a ZIP, TAR or GZ file the app can open"))
         }
-        let path = f.name().map_err(|e| format!("damaged ZIP: {e}"))?.replace('\\', "/");
-        let base = path.rsplit('/').next().unwrap_or(&path).to_string();
-        if path.starts_with("__MACOSX/") || base.starts_with('.') || base.is_empty() {
-            continue;
-        }
-        let kind = FileKind::from_name(&base);
-        if !matches!(kind, FileKind::SlicedProject | FileKind::Project | FileKind::Mesh) {
-            continue;
-        }
-        if f.size() > MAX_ENTRY || total + f.size() > MAX_TOTAL {
-            return Err(format!("{base} is too big to unpack on the iPad"));
-        }
-        let mut buf = Vec::with_capacity(f.size() as usize);
-        // `take` guards against a size field that lies.
-        (&mut f)
-            .take(MAX_ENTRY + 1)
-            .read_to_end(&mut buf)
-            .map_err(|e| format!("damaged ZIP entry {base}: {e}"))?;
-        if buf.len() as u64 > MAX_ENTRY {
-            return Err(format!("{base} is too big to unpack on the iPad"));
-        }
-        total += buf.len() as u64;
-        out.push(Entry { name: base, bytes: buf });
     }
-    Ok(out)
+
+    /// One file found in an archive: keep it, open it, or skip it.
+    fn file(&mut self, path: &str, bytes: Vec<u8>, depth: u8) -> Result<(), String> {
+        let path = path.replace('\\', "/");
+        let base = path.rsplit('/').next().unwrap_or(&path).to_string();
+        if path.starts_with("__MACOSX/") || path.contains("/__MACOSX/") || base.starts_with('.') || base.is_empty() {
+            return Ok(());
+        }
+        match FileKind::from_name(&base) {
+            FileKind::SlicedProject | FileKind::Project | FileKind::Mesh => {}
+            FileKind::Archive if depth < MAX_DEPTH => {
+                // A broken archive inside is skipped, not fatal: the outer
+                // one may still hold a good file.
+                let _ = self.archive(&base, &bytes, depth + 1);
+                return Ok(());
+            }
+            _ if base.to_ascii_lowercase().ends_with(".bin") => {}
+            _ => return Ok(()),
+        }
+        self.out.push(Entry { name: base, bytes });
+        Ok(())
+    }
+
+    fn wanted(name: &str) -> bool {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        !base.starts_with('.')
+            && (FileKind::from_name(base) != FileKind::Other || base.to_ascii_lowercase().ends_with(".bin"))
+            && FileKind::from_name(base) != FileKind::Gcode
+    }
+
+    /// Read at most `MAX_ENTRY` bytes, counting them against `MAX_TOTAL`.
+    fn read_limited(&mut self, name: &str, r: impl Read) -> Result<Vec<u8>, String> {
+        let mut buf = Vec::new();
+        // `take` guards against sizes that lie and decompression bombs.
+        r.take(MAX_ENTRY + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("damaged archive entry {name}: {e}"))?;
+        if buf.len() as u64 > MAX_ENTRY || self.total + buf.len() as u64 > MAX_TOTAL {
+            return Err(format!("{name} is too big to unpack on the iPad"));
+        }
+        self.total += buf.len() as u64;
+        Ok(buf)
+    }
+
+    fn zip(&mut self, bytes: &[u8], depth: u8) -> Result<(), String> {
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("not a ZIP file: {e}"))?;
+        for i in 0..zip.len() {
+            let f = zip.by_index(i).map_err(|e| format!("damaged ZIP: {e}"))?;
+            if f.is_dir() {
+                continue;
+            }
+            let path = f.name().map_err(|e| format!("damaged ZIP: {e}"))?.to_string();
+            if !Self::wanted(&path) {
+                continue;
+            }
+            if f.size() > MAX_ENTRY || self.total + f.size() > MAX_TOTAL {
+                return Err(format!("{path} is too big to unpack on the iPad"));
+            }
+            let data = self.read_limited(&path, f)?;
+            self.file(&path, data, depth)?;
+        }
+        Ok(())
+    }
+
+    /// POSIX ustar, with GNU long names and pax `path` records.
+    fn tar(&mut self, bytes: &[u8], depth: u8) -> Result<(), String> {
+        let mut at = 0usize;
+        let mut long_name: Option<String> = None;
+        while at + 512 <= bytes.len() {
+            let h = &bytes[at..at + 512];
+            if h.iter().all(|&b| b == 0) {
+                break;
+            }
+            let size = tar_size(&h[124..136]).ok_or("damaged TAR file: bad size field")?;
+            if size > MAX_ENTRY {
+                return Err("a file in the TAR is too big to unpack on the iPad".into());
+            }
+            let start = at + 512;
+            let end = start
+                .checked_add(size as usize)
+                .filter(|&e| e <= bytes.len())
+                .ok_or("damaged TAR file: it ends early")?;
+            let data = &bytes[start..end];
+            let mut name = tar_str(&h[0..100]);
+            if &h[257..262] == b"ustar" {
+                let prefix = tar_str(&h[345..500]);
+                if !prefix.is_empty() {
+                    name = format!("{prefix}/{name}");
+                }
+            }
+            match h[156] {
+                b'L' => long_name = Some(tar_str(data)),
+                b'x' => long_name = pax_path(data).or(long_name),
+                b'0' | 0 => {
+                    let name = long_name.take().unwrap_or(name);
+                    if Self::wanted(&name) {
+                        if self.total + size > MAX_TOTAL {
+                            return Err(format!("{name} is too big to unpack on the iPad"));
+                        }
+                        self.total += size;
+                        self.file(&name, data.to_vec(), depth)?;
+                    }
+                }
+                _ => long_name = None,
+            }
+            at = start + (size as usize).div_ceil(512) * 512;
+        }
+        Ok(())
+    }
+}
+
+fn tar_str(field: &[u8]) -> String {
+    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    String::from_utf8_lossy(&field[..end]).trim().to_string()
+}
+
+fn tar_size(field: &[u8]) -> Option<u64> {
+    if field[0] & 0x80 != 0 {
+        // Base-256 size: only used for files over 8 GB, far past our limit.
+        return Some(u64::MAX);
+    }
+    let s = tar_str(field);
+    if s.is_empty() {
+        return Some(0);
+    }
+    u64::from_str_radix(s.trim(), 8).ok()
+}
+
+/// The `path` from a pax extended header ("27 path=some/long/name.stl\n").
+fn pax_path(data: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(data).lines().find_map(|l| {
+        l.split_once(' ')
+            .and_then(|(_, kv)| kv.strip_prefix("path="))
+            .map(str::to_string)
+    })
 }
 
 #[cfg(test)]
@@ -195,6 +400,8 @@ mod tests {
             FileKind::Mesh
         );
         assert_eq!(FileKind::sniff("download", b"<html>"), FileKind::Other);
+        assert_eq!(FileKind::sniff("download", b"ply\nformat ascii 1.0\n"), FileKind::Mesh);
+        assert_eq!(FileKind::sniff("download", &[0x1f, 0x8b, 8, 0]), FileKind::Archive);
         // A ".3mf" that isn't a ZIP is not a project.
         assert_eq!(FileKind::sniff("x.3mf", b"<html>"), FileKind::Other);
     }

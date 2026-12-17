@@ -170,14 +170,30 @@ pub fn explore_is_model_download(file_name: String, mime_type: Option<String>) -
     if FileKind::from_name(&file_name).printable() {
         return true;
     }
+    let mime = mime_type
+        .as_deref()
+        .map(|m| m.split(';').next().unwrap_or("").trim().to_ascii_lowercase());
     matches!(
-        mime_type.as_deref().map(|m| m.split(';').next().unwrap_or("").trim().to_ascii_lowercase()),
-        Some(ref m) if m == "model/stl"
-            || m == "model/3mf"
-            || m == "application/vnd.ms-pki.stl"
-            || m == "application/sla"
-            || m == "application/zip"
-            || m == "application/x-zip-compressed"
+        mime.as_deref(),
+        Some(
+            "model/stl"
+                | "model/x.stl-binary"
+                | "model/x.stl-ascii"
+                | "model/3mf"
+                | "model/obj"
+                | "model/step"
+                | "model/gltf-binary"
+                | "model/gltf+json"
+                | "application/vnd.ms-pki.stl"
+                | "application/sla"
+                | "application/x-amf"
+                | "application/zip"
+                | "application/x-zip-compressed"
+                | "application/gzip"
+                | "application/x-gzip"
+                | "application/x-tar"
+                | "application/x-gtar"
+        )
     )
 }
 
@@ -229,9 +245,9 @@ pub enum RemoteFileKind {
     Sliced,
     /// 3MF that needs slicing.
     Project,
-    /// STL, OBJ or STEP: needs slicing.
+    /// STL, OBJ, STEP, or a format converted to STL first: needs slicing.
     Mesh,
-    /// ZIP: opened when printed.
+    /// ZIP, TAR or GZ: opened when printed.
     Archive,
     /// Plain G-code: not printable on a P1S from this app.
     Gcode,
@@ -262,6 +278,13 @@ impl From<RemoteFileKind> for FileKind {
             RemoteFileKind::Other => Self::Other,
         }
     }
+}
+
+/// What a file is, from its name and bytes. The app uses it to send a sliced
+/// 3MF to Print a file and everything else through `import_download`.
+#[uniffi::export]
+pub fn explore_sniff_file(file_name: String, bytes: Vec<u8>) -> RemoteFileKind {
+    FileKind::sniff(&file_name, &bytes).into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -314,6 +337,8 @@ pub struct SlicerStatus {
 pub enum PrepareStage {
     Downloading,
     Unpacking,
+    /// Turning a PLY, OFF, AMF, glTF or GLB into an STL on the iPad.
+    Converting,
     Slicing,
     Checking,
     Saving,
@@ -324,6 +349,7 @@ impl From<Stage> for PrepareStage {
         match s {
             Stage::Downloading => Self::Downloading,
             Stage::Unpacking => Self::Unpacking,
+            Stage::Converting => Self::Converting,
             Stage::Slicing => Self::Slicing,
             Stage::Checking => Self::Checking,
         }
@@ -342,6 +368,11 @@ pub struct ReadyToPrint {
     /// The file inside the download that was used.
     pub picked_file: String,
     pub sliced_by_server: bool,
+    /// The format the model was converted from ("PLY", "glTF", ...), if it
+    /// wasn't a format the slicer reads.
+    pub converted_from: Option<String>,
+    /// What the conversion did, such as changing inches to millimetres.
+    pub notes: Vec<String>,
     /// Reasons to ask before printing (sliced for another printer, or for an
     /// unknown one). Empty means one tap can print it.
     pub warnings: Vec<String>,
@@ -404,6 +435,8 @@ impl Explore {
             model,
             picked_file: prepared.picked_file,
             sliced_by_server: prepared.sliced_by_server,
+            converted_from: prepared.converted_from,
+            notes: prepared.notes,
             warnings: prepared.warnings.iter().map(|w| w.message()).collect(),
         })
     }

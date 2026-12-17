@@ -24,10 +24,13 @@ struct P1SApp: App {
                 .environment(explore)
                 .environment(router)
                 .onOpenURL { url in
-                    // A .3mf shared from Files or another app.
-                    guard url.pathExtension.lowercased() == "3mf" else { return }
-                    router.incomingFile = url
-                    router.section = .print
+                    // A model file shared from Files or another app.
+                    guard url.isFileURL else { return }
+                    do {
+                        ModelFiles.open(try ModelFiles.read(url), name: url.lastPathComponent, router: router)
+                    } catch {
+                        model.show(text: "Couldn't read \(url.lastPathComponent)", isError: true)
+                    }
                 }
         }
         .commands {
@@ -88,6 +91,9 @@ final class Router {
     var incomingFile: URL?
     /// A file handed over from the library to print with full settings.
     var incomingData: PendingPrint?
+    /// A model file opened, shared or dropped that isn't a sliced 3MF:
+    /// Explore converts and slices it, then prints.
+    var incomingModel: PendingPrint?
 
     struct PendingPrint: Equatable {
         let data: Data

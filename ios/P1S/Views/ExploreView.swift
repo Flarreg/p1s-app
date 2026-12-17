@@ -4,6 +4,7 @@ import SwiftUI
 struct ExploreView: View {
     @Environment(ExploreModel.self) private var explore
     @Environment(LibraryModel.self) private var library
+    @Environment(Router.self) private var router
     @State private var showSettings = false
     @State private var browsing: BrowseTarget?
     @State private var confirming: RemoteModel?
@@ -38,6 +39,9 @@ struct ExploreView: View {
         .onSubmit(of: .search) { Task { await explore.search() } }
         .refreshable { await explore.search() }
         .task { if explore.results.isEmpty { await explore.search() } }
+        .onAppear(perform: takeIncomingModel)
+        .onChange(of: router.incomingModel) { _, _ in takeIncomingModel() }
+        .onChange(of: explore.importStage == nil) { _, idle in if idle { takeIncomingModel() } }
         .toolbar {
             Button { showSettings = true } label: { Label("Explore settings", systemImage: "gearshape") }
         }
@@ -73,6 +77,14 @@ struct ExploreView: View {
         } message: { model in
             Text("The last print is still on the plate as far as the printer knows. \(model.name) is first in the queue.")
         }
+    }
+
+    /// A model file opened, shared or dropped elsewhere in the app. One is
+    /// prepared at a time; the next waits until the current one is done.
+    private func takeIncomingModel() {
+        guard explore.importStage == nil, let pending = router.incomingModel else { return }
+        router.incomingModel = nil
+        Task { await explore.importAndPrint(pending.data, fileName: pending.name, pageURL: nil) }
     }
 
     /// A download from a site being prepared, and the upload to the printer.

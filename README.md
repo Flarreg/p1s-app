@@ -23,6 +23,7 @@ real P1S**. The iPad app is in progress.
 | `p1s-mock` | A simulated P1S (MQTT, FTPS and camera over TLS) for testing without a printer. |
 | `p1s-library` | Saved models, favorites and a print queue that waits for you to clear the plate between prints. |
 | `p1s-explore` | The Explore tab's core: model sites, Thingiverse API search, picking and unpacking the right file, sending unsliced files to the slice server. No networking of its own: the app does the HTTP. |
+| `meshconv` | Converts PLY, OFF, AMF, glTF and GLB models to binary STL on the iPad, with unit and axis fixes, so the slicer can read them. |
 | `p1s-slicer` | A small slice server for your PC or Steam Deck. It runs OrcaSlicer or Bambu Studio so the iPad can print STL and unsliced 3MF files. |
 | `p1s-ffi` | Swift bindings (UniFFI) over `p1s-core`, `p1s-library` and `p1s-explore`, used by the iPad app. |
 | `ios/` | The SwiftUI iPad app: dashboard, camera, printing with tray matching, Explore, library, queue, print history, SD card, controls. |
@@ -150,10 +151,31 @@ Explore → Settings. It's kept in the iPad's Keychain and only sent to
 `api.thingiverse.com` (not to the file hosts that downloads redirect to).
 
 **Which file.** When a model has several files, the app picks a sliced
-`.gcode.3mf` first, then a 3MF project, then STL/OBJ/STEP, then a ZIP, and
-prefers names that mention P1S, then other Bambu printers. ZIPs are unpacked
-one level. A file sliced for another printer is flagged before printing (a
-P1P file "usually prints fine"; others may crash or overheat).
+`.gcode.3mf` first, then a 3MF project, then STL/OBJ/STEP, then a format
+that needs converting, then an archive, and prefers names that mention P1S,
+then other Bambu printers. A file sliced for another printer is flagged
+before printing (a P1P file "usually prints fine"; others may crash or
+overheat).
+
+### File types
+
+The same rules apply to a site download, a file shared or opened from Files,
+one dropped onto the app in Split View, and Library › Add a file.
+
+| Files | What happens |
+|---|---|
+| `.gcode.3mf` (sliced for a P1S) | Printed as it is. Opened from Files it goes to Print a file, with every print setting. |
+| `.3mf` project (Bambu Studio, OrcaSlicer, PrusaSlicer) | Sliced on the slice server with its own settings. |
+| STL (binary or text), OBJ, STEP/STP | Sent to the slice server as they are. |
+| PLY (text and binary), OFF, AMF (plain or zipped), glTF, GLB | Converted to a binary STL on the iPad by `meshconv`, then sliced. AMF units become millimetres; glTF metres and Y-up become millimetres and Z-up. A model under 2 mm or over 256 mm across gets a warning before printing, since that usually means the wrong unit. |
+| ZIP, TAR, TAR.GZ/TGZ, GZ | Unpacked, the best file inside picked. An archive inside an archive is opened too. A glTF finds its `.bin` next to it. Limits: 512 MB per file, 1 GB in all. |
+| Plain G-code (`.gcode`, `.bgcode`) | Refused on purpose: G-code made for another printer can crash the nozzle or overheat a P1S. |
+| 7-Zip, RAR | Refused with a note to get the ZIP or unpack on a computer (iPadOS has no decoder the app may use). |
+| FBX, USD/USDZ, Blender, Collada, SketchUp, SolidWorks, Fusion, IGES, Maya and similar | Refused with a note to export STL, 3MF or STEP from the app that made them. |
+| glTF with Draco or meshopt compression | Refused with a note to export without compression. |
+
+Everything except a sliced 3MF needs the slice server, because a slicer
+can't run on the iPad.
 
 ### Slicing
 
@@ -205,7 +227,7 @@ The iPad app shares one small design system, `ios/P1S/Views/DesignSystem.swift`,
 - **Liquid Glass on iPadOS 26.** Cards, tiles, banners and buttons use `glassEffect`, `GlassEffectContainer` and the `.glass` / `.glassProminent` button styles. That code sits behind `#if compiler(>=6.2)` and `if #available(iOS 26.0, *)`, so the app still builds with Xcode 16 and runs on iPadOS 17 and 18, where the same views use a regular material with a hairline edge.
 - **Native structure.** Grouped `Form`s for settings, `ContentUnavailableView` for empty and waiting states, `ProgressView` for loading, system fonts with Dynamic Type, system background colours, sidebar and detail navigation with live badges (print progress, prints waiting), pointer highlights on tappable tiles, and VoiceOver labels that read each tile as one line.
 - **Keyboard.** ⌘1 to ⌘9 jump to sidebar items; ⌘R refreshes the printer status; ⌘L switches the chamber light; ⇧⌘P pauses or resumes the print; ⌘F opens the camera full screen, Esc closes it.
-- **Quality of life.** Drop a `.3mf` from Files (or another app in Split View) anywhere on the window to open it on Print a file. One-tap preheat for PLA, PETG, ABS, ASA and TPU, plus Cool down, in Controls. Double-tap the camera for full screen with pinch zoom up to 4x. History logs every print with its outcome, time and a Print again action when the file is in the library.
+- **Quality of life.** Drop any model file from Files (or another app in Split View) anywhere on the window: a sliced 3MF opens on Print a file, anything else is converted and sliced on Explore (see File types). One-tap preheat for PLA, PETG, ABS, ASA and TPU, plus Cool down, in Controls. Double-tap the camera for full screen with pinch zoom up to 4x. History logs every print with its outcome, time and a Print again action when the file is in the library.
 
 ### Performance on iPad 10th generation
 
@@ -301,5 +323,8 @@ cargo clippy --workspace --all-targets
 - The P1S printer id in sliced files is taken to be `C12` (P1P `C11`).
 - `p1s-slicer` is tested with a stand-in slicer, not yet with OrcaSlicer or
   Bambu Studio themselves. Headless slicing gives blank plate thumbnails.
+- `meshconv` is tested with small hand-made files in each format, not yet a
+  large set of real downloads. glTF skins, morph targets and sparse
+  accessors are not read (sparse ones give an error).
 - The Swift code for Explore hasn't been compiled yet (no Mac here); the iPad
   workflow on GitHub Actions is its first build.

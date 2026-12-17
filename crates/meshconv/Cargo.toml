@@ -1,0 +1,13 @@
+[package]
+name = "meshconv"
+description = "Convert 3D model formats (PLY, OFF, AMF, glTF, GLB, ASCII STL) to binary STL for slicing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde_json.workspace = true
+quick-xml = "0.42"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

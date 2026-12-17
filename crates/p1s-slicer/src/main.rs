@@ -20,7 +20,8 @@ Usage: p1s-slicer [options]
   --new-token         make a new token (the app must be given it again)
 
 Put machine.json, process.json and filament.json, complete P1S presets, in
-DATA/profiles to slice STL, OBJ and STEP files. Without them only 3MF
+DATA/profiles to slice STL, OBJ, STEP, PLY, OFF, AMF, glTF and GLB files
+(the last five are converted to STL first). Without them only 3MF
 projects with their own settings can be sliced.";
 
 fn default_data_dir() -> PathBuf {

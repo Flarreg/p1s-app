@@ -104,7 +104,7 @@ pub fn slicer_args(config: &Config, kind: FileKind, input: &Path, output: &Path)
             true
         }
         FileKind::Project => config.force_profiles && config.profiles.is_some(),
-        _ => return Err("send an STL, OBJ, STEP or unsliced 3MF".into()),
+        _ => return Err(UNSUPPORTED.into()),
     };
     if use_profiles {
         let p = config.profiles.as_ref().unwrap();
@@ -405,11 +405,25 @@ impl Server {
             return error(400, "the file is empty");
         }
         let kind = FileKind::sniff(name, &body);
+        let mut body = body;
         let ext = match kind {
             FileKind::Project => "3mf",
-            FileKind::Mesh => mesh_ext(name),
+            FileKind::Mesh => match meshconv::Format::detect(name, &body) {
+                // The slicer doesn't read these: turn them into an STL first.
+                Some(f) if f != meshconv::Format::Stl && meshconv::needs_conversion(f, &body) => {
+                    let n = name.to_string();
+                    let converted = tokio::task::spawn_blocking(move || meshconv::convert(&n, &body, &|_| None)).await;
+                    match converted {
+                        Ok(Ok(c)) => body = c.stl,
+                        Ok(Err(e)) => return error(422, format!("couldn't convert {name}: {e}")),
+                        Err(_) => return error(500, "the converter stopped"),
+                    }
+                    "stl"
+                }
+                _ => mesh_ext(name),
+            },
             FileKind::SlicedProject => return error(422, "that file is already sliced"),
-            _ => return error(422, "send an STL, OBJ, STEP or unsliced 3MF"),
+            _ => return error(422, UNSUPPORTED),
         };
         let made = match &self.config.work_dir {
             Some(base) => std::fs::create_dir_all(base).and_then(|_| tempfile::tempdir_in(base)),
@@ -479,6 +493,8 @@ impl Server {
         }
     }
 }
+
+const UNSUPPORTED: &str = "send an STL, OBJ, STEP, PLY, OFF, AMF, glTF, GLB or unsliced 3MF";
 
 fn mesh_ext(name: &str) -> &'static str {
     let n = name.to_ascii_lowercase();

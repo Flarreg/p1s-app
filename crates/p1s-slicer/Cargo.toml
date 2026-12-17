@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 p1s-explore.workspace = true
 threemf.workspace = true
+meshconv.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["process", "signal"] }

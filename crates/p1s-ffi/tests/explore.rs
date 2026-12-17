@@ -362,6 +362,16 @@ async fn warnings_and_missing_setup_are_reported() {
     );
     assert!(explore_is_model_download("x.STL".into(), None));
     assert!(explore_is_model_download("download".into(), Some("model/3mf".into())));
+    assert!(explore_is_model_download("part.glb".into(), None));
+    assert!(explore_is_model_download("parts.tar.gz".into(), None));
+    assert!(explore_is_model_download(
+        "download".into(),
+        Some("model/gltf-binary".into())
+    ));
+    assert!(explore_is_model_download(
+        "download".into(),
+        Some("application/gzip; charset=binary".into())
+    ));
     assert!(!explore_is_model_download(
         "photo.jpg".into(),
         Some("image/jpeg".into())
@@ -369,5 +379,21 @@ async fn warnings_and_missing_setup_are_reported() {
     assert_eq!(
         explore_normalize_slicer_url("192.168.1.5".into()).unwrap(),
         "http://192.168.1.5:8765"
+    );
+}
+
+#[test]
+fn sniffs_files_for_the_app() {
+    assert_eq!(
+        explore_sniff_file("a.ply".into(), b"ply\n".to_vec()),
+        RemoteFileKind::Mesh
+    );
+    assert_eq!(
+        explore_sniff_file("a.3mf".into(), b"<html>".to_vec()),
+        RemoteFileKind::Other
+    );
+    assert_eq!(
+        explore_sniff_file("a.gcode".into(), b"G28".to_vec()),
+        RemoteFileKind::Gcode
     );
 }

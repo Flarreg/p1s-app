@@ -48,21 +48,20 @@ struct RootView: View {
         .tint(accent.color)
         .preferredColorScheme(theme.colorScheme)
         .background { KeepAwakeController() }
-        // Drop a .3mf from Files or another app in Split View onto any screen
-        // to open it on Print a file.
+        // Drop a model file from Files or another app in Split View onto any
+        // screen. A sliced 3MF opens on Print a file; anything else is
+        // converted and sliced on Explore.
         .dropDestination(for: URL.self) { urls, _ in
             guard model.isConfigured,
-                  let url = urls.first(where: { $0.pathExtension.lowercased() == "3mf" }) else { return false }
+                  let url = urls.first(where: { ModelFiles.isModelFile($0.lastPathComponent) }) ?? urls.first
+            else { return false }
             // Read it now: a dropped file can be a temporary copy that the
             // system removes once this handler returns.
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
+            guard let data = try? ModelFiles.read(url) else {
                 model.show(text: "Couldn't read \(url.lastPathComponent)", isError: true)
                 return false
             }
-            router.incomingData = .init(data: data, name: url.lastPathComponent)
-            router.section = .print
+            ModelFiles.open(data, name: url.lastPathComponent, router: router)
             return true
         } isTargeted: { dropTargeted = $0 }
         .overlay {
