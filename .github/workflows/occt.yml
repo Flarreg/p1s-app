@@ -1,0 +1,31 @@
+name: OpenCascade for iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/build-occt.sh, .github/workflows/occt.yml]
+permissions:
+  contents: write
+jobs:
+  occt:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode 26 if the runner has one
+        run: |
+          xc=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$xc" ]; then sudo xcode-select -s "$xc/Contents/Developer"; fi
+          xcodebuild -version
+      - run: brew install ninja cmake || true
+      - run: scripts/build-occt.sh
+      - name: Publish as the occt-ios release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -C build -czf occt-ios.tar.gz occt-ios
+          ls -la occt-ios.tar.gz
+          gh release delete occt-ios --yes --cleanup-tag 2>/dev/null || true
+          gh release create occt-ios occt-ios.tar.gz --target "$GITHUB_SHA" \
+            --title "OpenCascade for iOS ($(cat build/occt-ios/VERSION))" \
+            --notes "Static OCCT for the CAD tab, built by scripts/build-occt.sh." --prerelease
