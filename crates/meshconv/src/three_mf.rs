@@ -106,6 +106,24 @@ fn num<T: std::str::FromStr>(e: &BytesStart<'_>, name: &str) -> Option<T> {
     a.value.trim().parse().ok()
 }
 
+/// Three number attributes read in one pass over the element's attributes
+/// (vertices and triangles are most of a 3MF, millions of elements, and
+/// looking each name up separately walks the list three times).
+fn three<T>(e: &BytesStart<'_>, names: [&str; 3], parse: impl Fn(&str) -> Option<T>) -> Option<[T; 3]> {
+    let mut out: [Option<T>; 3] = [None, None, None];
+    for a in e.attributes().flatten() {
+        let key = a.key.local_name();
+        let Some(k) = names.iter().position(|n| *n == key.as_ref()) else {
+            continue;
+        };
+        if out[k].is_none() {
+            out[k] = parse(a.value.trim());
+        }
+    }
+    let [Some(a), Some(b), Some(c)] = out else { return None };
+    Some([a, b, c])
+}
+
 /// Zip entry names have no leading slash; 3MF paths do.
 fn entry(path: &str) -> String {
     path.trim_start_matches('/').to_string()
@@ -129,19 +147,15 @@ fn parse_model(xml: &[u8]) -> Result<ModelFile> {
                 }
                 "vertex" => {
                     if let Some((_, o)) = &mut current {
-                        let v = [num(&e, "x"), num(&e, "y"), num(&e, "z")];
-                        let [Some(x), Some(y), Some(z)] = v else {
-                            return Err(bad("a 3MF vertex isn't three numbers"));
-                        };
-                        o.mesh.vertices.push([x, y, z]);
+                        let v = three(&e, ["x", "y", "z"], crate::num::f32)
+                            .ok_or_else(|| bad("a 3MF vertex isn't three numbers"))?;
+                        o.mesh.vertices.push(v);
                     }
                 }
                 "triangle" => {
                     if let Some((_, o)) = &mut current {
-                        let t = [num(&e, "v1"), num(&e, "v2"), num(&e, "v3")];
-                        let [Some(a), Some(b), Some(c)] = t else {
-                            return Err(bad("a 3MF triangle isn't three vertex numbers"));
-                        };
+                        let [a, b, c] = three(&e, ["v1", "v2", "v3"], |s| s.parse::<u32>().ok())
+                            .ok_or_else(|| bad("a 3MF triangle isn't three vertex numbers"))?;
                         triangles += 1;
                         if triangles > MAX_TRIANGLES {
                             return Err(Error::TooBig("the 3MF model".into()));

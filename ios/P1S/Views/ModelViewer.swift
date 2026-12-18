@@ -74,6 +74,7 @@ struct ModelViewer: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator
         view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        view.preferredFramesPerSecond = lowPower ? 30 : 60
         // The colour follows light and dark mode, which can change while the
         // preview is open.
         if c.material?.diffuse.contents as? UIColor != color {
@@ -183,7 +184,9 @@ class PlateStage: NSObject {
         view.backgroundColor = .clear
         view.scene = scene
         view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
-        view.preferredFramesPerSecond = 60
+        // 30 frames a second in Low Power Mode or the app's battery saver:
+        // an orbit still looks smooth and the GPU works half as often.
+        view.preferredFramesPerSecond = lowPower ? 30 : 60
         view.rendersContinuously = false
         view.isJitteringEnabled = false
 

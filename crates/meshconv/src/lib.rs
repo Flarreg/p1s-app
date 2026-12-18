@@ -13,6 +13,7 @@
 
 mod amf;
 mod gltf;
+mod num;
 mod obj;
 mod off;
 mod ply;

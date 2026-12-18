@@ -684,11 +684,14 @@ impl Library {
     /// clearing before the queue goes on. Call on every status update.
     pub fn observe(&mut self, status: &PrinterStatus) -> Result<Vec<QueueEvent>> {
         let mut events = Vec::new();
-        let mut changed = false;
+        // The app calls this on every status report, about once a second
+        // while printing, and almost all of them change nothing. The copy
+        // to roll back to is taken only when something is about to change,
+        // not on every call (it holds every saved model).
+        let mut before: Option<State> = None;
         let Some(state) = &status.state else {
             return Ok(events);
         };
-        let before = self.state.clone();
 
         let printing = self
             .state
@@ -707,14 +710,15 @@ impl Library {
                 };
                 let ours = job_matches(status, &sd_name);
                 if state.is_active() && ours && !seen_active {
+                    before = Some(self.state.clone());
                     if let ItemState::Printing { seen_active, .. } = &mut self.state.queue[i].state {
                         *seen_active = true;
                     }
-                    changed = true;
                     events.push(QueueEvent::Started {
                         item_id: self.state.queue[i].id.clone(),
                     });
                 } else if seen_active && !state.is_active() {
+                    before = Some(self.state.clone());
                     let item_id = self.state.queue[i].id.clone();
                     let model_id = self.state.queue[i].model_id.clone();
                     let cancelled = status.print_error.is_some_and(|e| e.is_cancellation());
@@ -744,16 +748,15 @@ impl Library {
                         events.push(QueueEvent::Failed { item_id, reason });
                     }
                     self.state.plate_needs_clearing = true;
-                    changed = true;
                 } else if !seen_active && !state.is_active() && now().saturating_sub(started_unix) > START_TIMEOUT_SECS
                 {
                     // The printer never picked the job up (it refused it,
                     // or was switched off). Don't wait on it forever.
+                    before = Some(self.state.clone());
                     let reason = "the printer didn't start it".to_string();
                     let item_id = self.state.queue[i].id.clone();
                     self.state.queue[i].state = ItemState::Failed { reason: reason.clone() };
                     events.push(QueueEvent::Failed { item_id, reason });
-                    changed = true;
                 }
             }
             None => {
@@ -761,13 +764,13 @@ impl Library {
                 if matches!(state, GcodeState::Finish | GcodeState::Failed) && !self.state.plate_needs_clearing {
                     let has_waiting = self.state.queue.iter().any(|q| q.state == ItemState::Waiting);
                     if has_waiting && status.percent.is_some_and(|p| p > 0) {
+                        before = Some(self.state.clone());
                         self.state.plate_needs_clearing = true;
-                        changed = true;
                     }
                 }
             }
         }
-        if changed {
+        if let Some(before) = before {
             self.commit(before)?;
         }
         Ok(events)

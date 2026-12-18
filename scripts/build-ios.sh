@@ -39,10 +39,19 @@ echo "==> Xcode project"
 (cd "$ROOT/ios" && xcodegen generate --quiet)
 
 echo "==> Archive (unsigned)"
-xcodebuild -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
+# The full log is kept; on failure every compiler error is printed, not just the tail.
+LOG="$BUILD/xcodebuild.log"
+if ! xcodebuild -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
   -sdk iphoneos -destination 'generic/platform=iOS' \
   -archivePath "$BUILD/P1S.xcarchive" archive \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 20
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" >"$LOG" 2>&1; then
+  echo "==> Build failed. Errors:"
+  grep -E '(error|fatal error): ' "$LOG" | sort -u | head -n 300 || true
+  echo "==> Last lines of the log:"
+  tail -n 40 "$LOG"
+  exit 1
+fi
+tail -n 3 "$LOG"
 
 echo "==> IPA"
 mkdir -p "$BUILD/Payload"

@@ -12,6 +12,7 @@
 //! pass a try; the cells shrink until the result fits.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::Mesh;
 
@@ -79,37 +80,83 @@ fn bounds(mesh: &Mesh) -> Option<([f32; 3], [f32; 3])> {
     (lo.iter().chain(&hi).all(|c| c.is_finite())).then_some((lo, hi))
 }
 
+/// A hasher for grid cells and float bit patterns: one multiply and xor a
+/// word (the Fx hash rustc uses). The keys come from the file, but a bad
+/// spread only slows the preview down; it can't change what it shows.
+#[derive(Default, Clone, Copy)]
+struct CellHasher(u64);
+
+impl Hasher for CellHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u32(b as u32);
+        }
+    }
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.write_u32(i as u32);
+        self.write_u32((i as u64 >> 32) as u32);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type CellMap = HashMap<[u32; 3], u32, BuildHasherDefault<CellHasher>>;
+
+/// Corners merged in cells of a grid: averaged positions and the
+/// triangles left. Each input corner carries a weight, how many corners of
+/// the original file it stands for, so clustering a welded mesh averages
+/// exactly as clustering the file would.
+struct Clustered {
+    positions: Vec<[f32; 3]>,
+    weights: Vec<u32>,
+    triangles: Vec<[u32; 3]>,
+}
+
 /// Merge corners that sit in the same cell of a grid with cells `cell` mm
 /// wide (0 merges only identical corners), dropping triangles that
-/// collapse. Positions in a cell are averaged.
-fn cluster(mesh: &Mesh, lo: [f32; 3], cell: f32) -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
-    let mut ids: HashMap<[u32; 3], u32> = HashMap::with_capacity(mesh.vertices.len().min(1 << 22));
-    let mut sums: Vec<[f64; 4]> = Vec::new();
-    let mut remap = vec![u32::MAX; mesh.vertices.len()];
+/// collapse. Positions in a cell are averaged, by weight. A vertex no
+/// triangle uses is left out.
+fn cluster(vertices: &[[f32; 3]], weights: Option<&[u32]>, tris: &[[u32; 3]], lo: [f32; 3], cell: f32) -> Clustered {
+    let mut ids = CellMap::with_capacity_and_hasher(vertices.len().min(1 << 22), Default::default());
+    let mut sums: Vec<[f64; 3]> = Vec::new();
+    let mut counts: Vec<u32> = Vec::new();
+    let mut remap = vec![u32::MAX; vertices.len()];
+    let inv = if cell > 0.0 { 1.0 / cell } else { 0.0 };
     let key = |v: [f32; 3]| -> [u32; 3] {
         if cell > 0.0 {
-            [0, 1, 2].map(|k| ((v[k] - lo[k]) / cell) as u32)
+            [0, 1, 2].map(|k| ((v[k] - lo[k]) * inv) as u32)
         } else {
             v.map(f32::to_bits)
         }
     };
-    let mut triangles = Vec::with_capacity(mesh.triangles.len());
-    for t in &mesh.triangles {
+    let mut triangles = Vec::with_capacity(tris.len());
+    for t in tris {
         let mut out = [0u32; 3];
         for (slot, &i) in out.iter_mut().zip(t) {
             let i = i as usize;
             if remap[i] == u32::MAX {
-                let v = mesh.vertices[i];
+                let v = vertices[i];
+                let w = weights.map_or(1, |w| w[i]);
                 let next = sums.len() as u32;
                 let id = *ids.entry(key(v)).or_insert(next);
                 if id == next {
-                    sums.push([0.0; 4]);
+                    sums.push([0.0; 3]);
+                    counts.push(0);
                 }
                 let s = &mut sums[id as usize];
-                s[0] += v[0] as f64;
-                s[1] += v[1] as f64;
-                s[2] += v[2] as f64;
-                s[3] += 1.0;
+                let wf = w as f64;
+                s[0] += v[0] as f64 * wf;
+                s[1] += v[1] as f64 * wf;
+                s[2] += v[2] as f64 * wf;
+                counts[id as usize] += w;
                 remap[i] = id;
             }
             *slot = remap[i];
@@ -120,9 +167,17 @@ fn cluster(mesh: &Mesh, lo: [f32; 3], cell: f32) -> (Vec<[f32; 3]>, Vec<[u32; 3]
     }
     let positions = sums
         .iter()
-        .map(|s| [(s[0] / s[3]) as f32, (s[1] / s[3]) as f32, (s[2] / s[3]) as f32])
+        .zip(&counts)
+        .map(|(s, &n)| {
+            let n = n as f64;
+            [(s[0] / n) as f32, (s[1] / n) as f32, (s[2] / n) as f32]
+        })
         .collect();
-    (positions, triangles)
+    Clustered {
+        positions,
+        weights: counts,
+        triangles,
+    }
 }
 
 /// Weld, simplify to `budget` triangles if needed, and centre. `None` for a
@@ -130,31 +185,49 @@ fn cluster(mesh: &Mesh, lo: [f32; 3], cell: f32) -> (Vec<[f32; 3]>, Vec<[u32; 3]
 pub fn prepare(mesh: &Mesh, budget: usize) -> Option<Shape> {
     let (lo, hi) = bounds(mesh)?;
     let source_triangles = mesh.triangles.len();
-    // Welding never removes triangles, so a mesh over budget goes straight
-    // to clustering, which welds too.
-    let (mut positions, mut triangles) = if source_triangles <= budget {
-        cluster(mesh, lo, 0.0)
-    } else {
-        (Vec::new(), vec![[0, 0, 0]; budget + 1])
-    };
-    if triangles.len() > budget {
-        // A closed surface clustered on a g x g x g grid keeps roughly
-        // 4 g^2 triangles; start there and shrink the grid until it fits.
-        let largest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0f32, f32::max).max(1e-3);
-        let mut g = ((budget as f32) / 4.0).sqrt().max(8.0);
-        for _ in 0..12 {
-            let (p, t) = cluster(mesh, lo, largest / g);
-            positions = p;
-            triangles = t;
-            if triangles.len() <= budget {
-                break;
+    // Weld identical corners first when the file repeats them, as STL does
+    // (a corner about six times): every clustering try after that hashes a
+    // sixth as many corners, and the weights keep the averages what they'd
+    // be on the file. An indexed mesh (OBJ, PLY, 3MF) over the budget is
+    // clustered as it is, since welding it would be a pass that saves
+    // nothing.
+    let soup = mesh.vertices.len() >= 2 * mesh.triangles.len();
+    let welded = (soup || source_triangles <= budget).then(|| cluster(&mesh.vertices, None, &mesh.triangles, lo, 0.0));
+    let (positions, triangles) = match welded {
+        Some(w) if w.triangles.len() <= budget => (w.positions, w.triangles),
+        welded => {
+            let (v, wts, t) = match &welded {
+                Some(w) => (
+                    w.positions.as_slice(),
+                    Some(w.weights.as_slice()),
+                    w.triangles.as_slice(),
+                ),
+                None => (mesh.vertices.as_slice(), None, mesh.triangles.as_slice()),
+            };
+            // A closed surface clustered on a g x g x g grid keeps roughly
+            // 4 g^2 triangles; start there and shrink the grid until it fits.
+            let largest = (0..3).map(|k| hi[k] - lo[k]).fold(0.0f32, f32::max).max(1e-3);
+            let mut g = ((budget as f32) / 4.0).sqrt().max(8.0);
+            let mut c = cluster(v, wts, t, lo, largest / g);
+            for _ in 1..12 {
+                if c.triangles.len() <= budget {
+                    break;
+                }
+                // Shrink by how far over the budget this try landed, with a
+                // little to spare. Real meshes lose triangles closer to g
+                // than g^2 near the budget (dense regions merge first), so
+                // the plain ratio lands under in one more try nearly always.
+                let over = budget as f32 / c.triangles.len() as f32 * 0.97;
+                g *= over.clamp(0.5, 0.95);
+                c = cluster(v, wts, t, lo, largest / g);
             }
-            g *= 0.8;
+            (c.positions, c.triangles)
         }
-    }
+    };
     if triangles.is_empty() {
         return None;
     }
+    let mut positions = positions;
     let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
     let offset = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
     for v in &mut positions {

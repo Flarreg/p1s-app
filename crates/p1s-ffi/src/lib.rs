@@ -849,8 +849,17 @@ impl PrinterSession {
         let file_name = sanitize_file_name(&file_name);
         let options = request.to_options(&file_name);
         let outcome = on_runtime(async move {
+            // The upload reports every 64 KB chunk; a 40 MB file would wake
+            // the app's main thread 600 times for a bar that moves 300
+            // points. Pass on a change of at least 0.5%, and the end.
+            let mut last_step = u64::MAX;
             printer
                 .upload_and_print(&bytes, &file_name, options, |sent, total| {
+                    let step = sent.saturating_mul(200) / total.max(1);
+                    if step == last_step && sent < total {
+                        return;
+                    }
+                    last_step = step;
                     if let Some(p) = &progress {
                         p.on_progress(sent, total);
                     }

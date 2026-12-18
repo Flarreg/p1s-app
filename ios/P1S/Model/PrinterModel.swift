@@ -57,7 +57,11 @@ final class PrinterModel {
         var undoStep: UUID?
 
         /// Undo still takes back this banner's edit, not a later one.
-        var canUndo: Bool { undo != nil && undo?.lastStepID == undoStep }
+        /// Main actor: `UndoHistory` is, and this nested struct isn't.
+        @MainActor var canUndo: Bool {
+            guard let undo else { return false }
+            return undo.lastStepID == undoStep
+        }
 
         static func == (a: Banner, b: Banner) -> Bool { a.id == b.id }
     }

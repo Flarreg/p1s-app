@@ -88,12 +88,18 @@ final class LibraryModel {
     private func reloadQueue() {
         guard let library else { return }
         let all = library.queue()
-        queue = hiddenIDs.isEmpty ? all : all.filter { !hiddenIDs.contains($0.modelId) }
+        // This runs on every printer report (about once a second while
+        // printing). Assigning an equal value still redraws every view that
+        // reads it, so only real changes are stored.
+        let newQueue = hiddenIDs.isEmpty ? all : all.filter { !hiddenIDs.contains($0.modelId) }
+        if newQueue != queue { queue = newQueue }
+        let newNext: QueueNext
         if let session = printer.currentSession {
-            next = library.next(session: session)
+            newNext = library.next(session: session)
         } else {
-            next = queue.contains { $0.state == .waiting } ? .printerUnknown : .empty
+            newNext = newQueue.contains { $0.state == .waiting } ? .printerUnknown : .empty
         }
+        if newNext != next { next = newNext }
     }
 
     // MARK: Models
@@ -282,6 +288,27 @@ final class LibraryModel {
         guard model.hasThumbnail, let png = library?.thumbnail(id: model.id),
               let image = ImageDecoder.downsample(png, maxPixel: 400) else { return nil }
         ImageCache.shared.insert(image, for: key)
+        return image
+    }
+
+    /// The thumbnail if it's already decoded, without touching the disk.
+    func cachedThumbnail(for model: SavedModel) -> UIImage? {
+        ImageCache.shared.image(for: Self.thumbnailKey(model.id))
+    }
+
+    /// The thumbnail read and decoded off the main thread, for the grid: a
+    /// first scroll through a big library otherwise reads and decodes a PNG
+    /// per tile on the main thread, which drops frames on an iPad 10th gen.
+    func loadThumbnail(for model: SavedModel) async -> UIImage? {
+        if let cached = cachedThumbnail(for: model) { return cached }
+        guard model.hasThumbnail, let library else { return nil }
+        let id = model.id
+        let key = Self.thumbnailKey(id)
+        let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let png = library.thumbnail(id: id) else { return nil }
+            return ImageDecoder.downsample(png, maxPixel: 400)
+        }.value
+        if let image { ImageCache.shared.insert(image, for: key) }
         return image
     }
 

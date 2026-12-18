@@ -28,7 +28,7 @@ struct LibraryView: View {
             }
             LazyVGrid(columns: columns, spacing: 24) {
                 ForEach(library.models, id: \.id) { model in
-                    ModelTile(model: model, image: library.thumbnail(for: model),
+                    ModelTile(model: model, library: library,
                               picked: selecting ? picked.contains(model.id) : nil)
                     .onTapGesture {
                         if selecting { togglePick(model) } else { selected = model }
@@ -255,9 +255,14 @@ extension SavedModel: Identifiable {}
 /// bar, so the grid has no button on every item.
 private struct ModelTile: View {
     let model: SavedModel
-    let image: UIImage?
+    let library: LibraryModel
     /// In select mode, whether this tile is picked; nil otherwise.
     var picked: Bool? = nil
+    /// Decoded off the main thread when the tile first appears; a tile
+    /// that was seen before starts from the cache with no flash.
+    @State private var loaded: UIImage?
+
+    private var image: UIImage? { loaded ?? library.cachedThumbnail(for: model) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -270,6 +275,9 @@ private struct ModelTile: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 150)
+            .task(id: model.id) {
+                if loaded == nil { loaded = await library.loadThumbnail(for: model) }
+            }
             .contentSurface(in: DS.tile)
             .overlay {
                 if picked == true {

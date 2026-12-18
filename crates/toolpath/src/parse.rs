@@ -131,7 +131,7 @@ impl Reader {
         if code.is_empty() {
             return;
         }
-        let mut words = code.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty());
+        let mut words = Words(code);
         let Some(cmd) = words.next() else { return };
         let letter = cmd[0].to_ascii_uppercase();
         let num = parse_u32(&cmd[1..]);
@@ -327,8 +327,8 @@ impl Reader {
         if let Some(l) = self.layer {
             self.out.layer_end_s[l as usize] = self.out.total_s;
         }
-        let xy = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
-        if !extruding || xy < 1e-4 {
+        let xy2 = (to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2);
+        if !extruding || xy2 < 1e-8 {
             // Travel, wipes (moves with a retraction) and Z hops break the path.
             self.end_path();
             return;
@@ -400,6 +400,32 @@ struct Move {
     j: f32,
 }
 
+/// The whitespace-separated words of a line: the same words as splitting
+/// and dropping empty pieces, in one pass with no closures.
+struct Words<'a>(&'a [u8]);
+
+impl<'a> Iterator for Words<'a> {
+    type Item = &'a [u8];
+    #[inline]
+    fn next(&mut self) -> Option<&'a [u8]> {
+        let b = self.0;
+        let mut i = 0;
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i == b.len() {
+            self.0 = &[];
+            return None;
+        }
+        let start = i;
+        while i < b.len() && !b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        self.0 = &b[i..];
+        Some(&b[start..i])
+    }
+}
+
 fn trim(b: &[u8]) -> &[u8] {
     let start = b.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(b.len());
     let end = b
@@ -423,7 +449,51 @@ fn parse_u32(b: &[u8]) -> Option<u32> {
     Some(v)
 }
 
+/// Powers of ten a decimal's digits are divided by, all exact in `f64`.
+const POW10: [f64; 9] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8];
+
+/// A G-code number. Nearly every one is a short plain decimal ("-12.345"),
+/// which is read here straight from the digits: about four times quicker
+/// than the standard parser, which first checks the bytes are UTF-8.
+/// Anything else (exponents, long numbers, odd text) goes to the standard
+/// parser, so the results are the same.
 fn parse_f32(b: &[u8]) -> Option<f32> {
+    let (neg, digits) = match b.first() {
+        Some(b'-') => (true, &b[1..]),
+        Some(b'+') => (false, &b[1..]),
+        _ => (false, b),
+    };
+    // Up to 15 digits fit an f64 mantissa exactly.
+    if !digits.is_empty() && digits.len() <= 16 {
+        let mut mantissa = 0u64;
+        let mut frac_digits = None;
+        let mut count = 0;
+        let mut plain = true;
+        for (i, &c) in digits.iter().enumerate() {
+            match c {
+                b'0'..=b'9' => {
+                    mantissa = mantissa * 10 + (c - b'0') as u64;
+                    count += 1;
+                }
+                b'.' if frac_digits.is_none() => frac_digits = Some(digits.len() - i - 1),
+                _ => {
+                    plain = false;
+                    break;
+                }
+            }
+        }
+        let places = frac_digits.unwrap_or(0);
+        if plain && count > 0 && count <= 15 && places <= 8 {
+            // An exact integer over an exact power of ten, rounded once to
+            // f64 and once to f32. With at most 8 decimal places the value
+            // is either exactly halfway between two f32s (and the f64 holds
+            // it exactly) or further from halfway than an f64 rounding step,
+            // so rounding twice gives what `str::parse` gives.
+            let v = mantissa as f64 / POW10[places];
+            let v = (if neg { -v } else { v }) as f32;
+            return Some(v);
+        }
+    }
     std::str::from_utf8(b)
         .ok()?
         .parse()
@@ -436,6 +506,7 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// Squared distance from `p` to the segment `a`-`b`.
+#[cfg(test)]
 fn seg_dist2(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
     let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
@@ -447,6 +518,22 @@ fn seg_dist2(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
     };
     let d = [ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t];
     d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+}
+
+/// Whether every point is within `sqrt(tol2)` of the segment `a`-`b`: the
+/// distance test of `seg_dist2`, with the segment's direction and length
+/// worked out once rather than for every point, and a multiply by 1/len²
+/// in place of a divide.
+fn within(pts: &[[f32; 3]], a: [f32; 3], b: [f32; 3], tol2: f32) -> bool {
+    let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let len2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+    let inv = if len2 > 0.0 { 1.0 / len2 } else { 0.0 };
+    pts.iter().all(|p| {
+        let ap = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+        let t = ((ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) * inv).clamp(0.0, 1.0);
+        let d = [ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t];
+        d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= tol2
+    })
 }
 
 /// Drop points that lie within `tol` of the line that replaces them. Each
@@ -462,7 +549,7 @@ pub(crate) fn simplify_into(pts: &[[f32; 3]], tol: f32, out: &mut Vec<[f32; 3]>)
     let mut anchor = 0;
     let mut j = 2;
     while j < pts.len() {
-        let ok = j - anchor <= 33 && (anchor + 1..j).all(|k| seg_dist2(pts[k], pts[anchor], pts[j]) <= tol2);
+        let ok = j - anchor <= 33 && within(&pts[anchor + 1..j], pts[anchor], pts[j], tol2);
         if ok {
             j += 1;
         } else {
@@ -511,6 +598,62 @@ mod tests {
         let input = std::io::Read::chain(&b"M83\n"[..], Circles(200_000));
         let input = std::io::BufReader::new(input);
         assert!(read(input).is_err());
+    }
+
+    #[test]
+    fn fast_number_parse_matches_the_standard_parser() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let alphabet = b"0123456789.-+e";
+        for _ in 0..400_000 {
+            let r = next();
+            let len = 1 + (r % 14) as usize;
+            let text: Vec<u8> = (0..len)
+                .map(|k| {
+                    let r = next() >> (k % 8);
+                    // Mostly digits, with a dot or sign now and then.
+                    if r % 7 == 0 {
+                        alphabet[10 + (r / 7 % 4) as usize]
+                    } else {
+                        alphabet[(r / 7 % 10) as usize]
+                    }
+                })
+                .collect();
+            let want = std::str::from_utf8(&text)
+                .ok()
+                .and_then(|t| t.parse::<f32>().ok())
+                .filter(|v| v.is_finite());
+            let got = parse_f32(&text);
+            assert_eq!(
+                got.map(f32::to_bits),
+                want.map(f32::to_bits),
+                "{}",
+                String::from_utf8_lossy(&text)
+            );
+        }
+        for t in [
+            "16777217",
+            "0.1",
+            "-0",
+            "5.",
+            ".5",
+            "-.5",
+            "+3.25",
+            "123.456789",
+            "0.00000001",
+            "99999999.5",
+        ] {
+            assert_eq!(
+                parse_f32(t.as_bytes()).map(f32::to_bits),
+                t.parse::<f32>().ok().map(f32::to_bits),
+                "{t}"
+            );
+        }
     }
 
     #[test]

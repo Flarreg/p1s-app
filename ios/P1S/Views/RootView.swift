@@ -211,8 +211,10 @@ struct ConnectionFooter: View {
             case .reconnecting(let reason, _):
                 Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             case .connected:
-                // A link can look open while the printer has gone quiet.
-                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                // A link can look open while the printer has gone quiet. Checked
+                // every 5 s: the warning starts at 20 s, so a faster tick only
+                // wakes the CPU.
+                TimelineView(.periodic(from: .now, by: 5)) { _ in
                     if let age = model.secondsSinceUpdate(), age >= 20 {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("No update for \(age) s. The status may be out of date.")

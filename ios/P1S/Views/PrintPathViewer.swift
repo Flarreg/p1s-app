@@ -98,6 +98,8 @@ struct PrintPathViewer: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator
         view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        // Half the frame rate in Low Power Mode or the app's battery saver.
+        view.preferredFramesPerSecond = lowPower ? 30 : 60
         if c.coloring != coloring { c.recolor(coloring) }
         c.setHidden(hidden)
         c.show(cursor: cursor, singleLayer: singleLayer)

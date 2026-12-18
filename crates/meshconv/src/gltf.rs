@@ -193,8 +193,8 @@ impl Ctx<'_> {
             if out.vertices.len() + count > MAX_TRIANGLES * 3 {
                 return Err(Error::TooBig("the glTF file".into()));
             }
-            for p in positions.chunks_exact(3) {
-                let v = transform(world, [p[0], p[1], p[2]]);
+            for p in positions.as_chunks::<3>().0 {
+                let v = transform(world, *p);
                 out.vertices.push([v[0] as f32, v[1] as f32, v[2] as f32]);
             }
             let idx: Vec<u32> = match prim.get("indices").and_then(Value::as_u64) {
@@ -217,7 +217,7 @@ impl Ctx<'_> {
             };
             match mode {
                 4 => {
-                    for t in idx.chunks_exact(3) {
+                    for t in idx.as_chunks::<3>().0 {
                         push(t[0], t[1], t[2])?;
                     }
                 }
