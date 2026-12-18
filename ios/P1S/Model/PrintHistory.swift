@@ -86,6 +86,7 @@ final class PrintHistory {
                 save()
             } else if active?.totalLayers == nil, let layers = current.totalLayers {
                 active?.totalLayers = layers
+                save()
             }
             return
         }
@@ -155,10 +156,14 @@ final class PrintHistory {
 
     /// Writes on a background queue; the file is small (about 200 bytes an
     /// entry) and replaced atomically, so a crash mid-write keeps the old one.
+    private static let writer = DispatchQueue(label: "p1s.history.write", qos: .utility)
+
     private func save() {
         let stored = Stored(entries: entries, active: active)
         let url = Self.fileURL
-        DispatchQueue.global(qos: .utility).async {
+        // One queue, in order: two saves on the global queue could land in
+        // either order and leave the older list on disk.
+        Self.writer.async {
             guard let data = try? JSONEncoder().encode(stored) else { return }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)

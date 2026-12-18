@@ -28,7 +28,7 @@ struct RootView: View {
                         SidebarRow(section: section)
                     }
                     .dsHaptic(.selection, trigger: router.section)
-                    .navigationTitle(model.settings?.name.isEmpty == false ? model.settings!.name : "P1S")
+                    .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button {
@@ -192,7 +192,9 @@ struct ConnectionFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                PulsingDot(color: color, size: 9)
+                // Pulses only while connecting: a steady dot means connected, and a
+                // ring looping all day would keep redrawing the sidebar.
+                PulsingDot(color: color, active: isLive && !model.isConnected, size: 9)
                 Text(Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
                     .contentTransition(.interpolate)
@@ -262,7 +264,7 @@ struct BannerView: View {
                         Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                             .foregroundStyle(banner.isError ? Color.red : Color.green)
                     }
-                    if let history = banner.undo, history.undoName != nil {
+                    if banner.canUndo, let history = banner.undo {
                         Button("Undo") {
                             history.undo()
                             model.banner = nil

@@ -22,6 +22,10 @@ struct PrintView: View {
     @State private var confirm = false
     @State private var error: String?
     @State private var show3D = false
+    /// The upload in flight. Progress reports hop to the main actor one by
+    /// one, so a late one can arrive after the upload ended; it is dropped
+    /// rather than bringing the progress ring back.
+    @State private var uploadID: UUID?
 
     struct LoadedFile: Equatable {
         let name: String
@@ -65,11 +69,17 @@ struct PrintView: View {
             case .success(let url):
                 // A file that isn't sliced yet goes to Explore to be
                 // converted and sliced; a sliced 3MF stays here.
-                if let data = try? ModelFiles.read(url),
-                   !ModelFiles.isSliced(data, name: url.lastPathComponent) {
-                    ModelFiles.open(data, name: url.lastPathComponent, router: router)
-                } else {
-                    load(url)
+                // Read once; the picked file can be a temporary copy.
+                do {
+                    let data = try ModelFiles.read(url)
+                    let name = url.lastPathComponent
+                    if ModelFiles.isSliced(data, name: name) {
+                        load(data, name: name)
+                    } else {
+                        ModelFiles.open(data, name: name, router: router)
+                    }
+                } catch {
+                    self.error = describe(error)
                 }
             case .failure(let e): error = e.localizedDescription
             }
@@ -397,16 +407,22 @@ struct PrintView: View {
     private func startPrint() async {
         guard let file else { return }
         let request = currentRequest()
+        let id = UUID()
+        uploadID = id
         uploadProgress = 0
         error = nil
+        defer { if uploadID == id { uploadID = nil } }
         do {
             let result = try await model.startPrint(file.data, fileName: file.name, request: request) { fraction in
+                guard uploadID == id else { return }
                 uploadProgress = fraction
             }
+            uploadID = nil
             withAnimation(.dsSpring) { uploadProgress = nil }
             model.show(text: result == .confirmed ? "Print started" : "Print sent, waiting for the printer", isError: false)
             router.section = .dashboard
         } catch {
+            uploadID = nil
             uploadProgress = nil
             self.error = describe(error)
         }

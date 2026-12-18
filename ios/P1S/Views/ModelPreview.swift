@@ -32,10 +32,21 @@ struct ModelPreview: View {
         /// A file that isn't saved yet, such as one picked in Print a file.
         case file(name: String, data: Data, plate: UInt32)
 
+        /// A hash of the start and end of a file: cheap even for 100 MB, and
+        /// enough to tell two files apart for the in-memory caches.
+        private static func sample(_ data: Data) -> Int {
+            var h = Hasher()
+            h.combine(data.prefix(4096))
+            h.combine(data.suffix(4096))
+            return h.finalize()
+        }
+
         var key: String {
             switch self {
             case .library(let id, let plate): "lib:\(id):\(plate)"
-            case .file(let name, let data, let plate): "file:\(name):\(data.count):\(plate)"
+            // Name and size alone let two different downloads of "model.3mf"
+            // share a cached shape, so a sample of the bytes goes in too.
+            case .file(let name, let data, let plate): "file:\(name):\(data.count):\(Self.sample(data)):\(plate)"
             }
         }
     }
@@ -160,6 +171,7 @@ struct ModelPreview: View {
             ZStack {
                 ModelViewer(shape: shape, color: Self.color(shape, scheme: colorScheme), command: command,
                             lowPower: lowPower, snapshotID: snapshotID) { snapshot = Snapshot(image: $0) }
+                    .id(source.key)
                     .accessibilityLabel("3D preview of \(name.isEmpty ? "the model" : name)")
                     .accessibilityValue(Self.sizeText(shape))
                     .accessibilityHint("Drag to turn, pinch to zoom, double-tap to reset.")
@@ -404,7 +416,8 @@ struct ModelPreview: View {
     /// The filament colour when the file says it, lifted a little when it's
     /// too dark to see shading on; otherwise a neutral grey.
     static func color(_ s: ModelShape, scheme: ColorScheme) -> UIColor {
-        guard let hex = s.colorHex, let v = UInt32(hex, radix: 16) else {
+        // RRGGBB; an RRGGBBAA colour from a slicer keeps its first six digits.
+        guard let hex = s.colorHex?.prefix(6), hex.count == 6, let v = UInt32(hex, radix: 16) else {
             return UIColor(white: scheme == .dark ? 0.72 : 0.78, alpha: 1)
         }
         var r = CGFloat((v >> 16) & 0xFF) / 255, g = CGFloat((v >> 8) & 0xFF) / 255, b = CGFloat(v & 0xFF) / 255

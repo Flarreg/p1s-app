@@ -350,7 +350,7 @@ struct StatusBadge: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if live { PulsingDot(color: tint, size: 6) }
+            if live { PulsingDot(color: tint, active: true, size: 6) }
             Text(text).font(.caption.weight(.semibold))
         }
         .padding(.horizontal, 10)

@@ -47,7 +47,7 @@ extension PrintPath {
 
     /// The corner at the end of `segment`, in plate millimetres.
     func endPoint(ofSegment segment: Int) -> SIMD3<Float>? {
-        guard segment >= 0, segment < Int(segmentCount) else { return nil }
+        guard segment >= 0, segment < Int(segmentCount), segment * 8 + 8 <= indices.count else { return nil }
         let index: UInt32 = indices.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: segment * 8 + 4, as: UInt32.self) }
         let offset = Int(index) * 12
         guard offset + 12 <= positions.count else { return nil }

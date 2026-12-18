@@ -89,7 +89,7 @@ struct SetupView: View {
                 Button(isFirstRun ? "Connect" : "Save and reconnect", action: save)
                     .frame(maxWidth: .infinity)
                     .fontWeight(.semibold)
-                    .disabled(host.isEmpty || serial.isEmpty || accessCode.isEmpty)
+                    .disabled([host, serial, accessCode].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
             }
 
             if !isFirstRun {
@@ -130,17 +130,38 @@ struct SetupView: View {
     }
 
     private func save() {
-        let keepFingerprint = model.settings?.serial == serial.trimmingCharacters(in: .whitespaces)
-            && model.settings?.host == host.trimmingCharacters(in: .whitespaces)
+        func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        // A typed port must be 1–65535; a blank one uses the standard port.
+        func port(_ text: String, _ label: String) throws -> UInt16? {
+            let t = clean(text)
+            guard useCustomPorts, !t.isEmpty else { return nil }
+            guard let p = UInt16(t), p > 0 else {
+                throw P1sError.Invalid(message: "The \(label) port must be a number from 1 to 65535.")
+            }
+            return p
+        }
+        let newHost = clean(host)
+        let newSerial = clean(serial).uppercased()
+        // The stored serial is upper case, so compare it that way; otherwise
+        // a serial typed in lower case dropped the trusted certificate on
+        // every save.
+        let keepFingerprint = model.settings?.serial.uppercased() == newSerial && model.settings?.host == newHost
+        let ports: (UInt16?, UInt16?, UInt16?)
+        do {
+            ports = (try port(mqttPort, "MQTT"), try port(ftpsPort, "file transfer"), try port(cameraPort, "camera"))
+        } catch {
+            self.error = describe(error)
+            return
+        }
         let settings = PrinterSettings(
-            name: name.trimmingCharacters(in: .whitespaces),
-            host: host.trimmingCharacters(in: .whitespaces),
-            serial: serial.trimmingCharacters(in: .whitespaces).uppercased(),
-            accessCode: accessCode.trimmingCharacters(in: .whitespaces),
+            name: clean(name),
+            host: newHost,
+            serial: newSerial,
+            accessCode: clean(accessCode),
             certFingerprint: keepFingerprint ? model.settings?.certFingerprint : nil,
-            mqttPort: useCustomPorts ? UInt16(mqttPort) : nil,
-            ftpsPort: useCustomPorts ? UInt16(ftpsPort) : nil,
-            cameraPort: useCustomPorts ? UInt16(cameraPort) : nil
+            mqttPort: ports.0,
+            ftpsPort: ports.1,
+            cameraPort: ports.2
         )
         do {
             try model.save(settings)

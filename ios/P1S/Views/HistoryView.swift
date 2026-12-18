@@ -150,11 +150,13 @@ private struct SummaryRow: View {
     }
 
     private var rate: String {
-        summary.successRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "–"
+        summary.successRate.map { "\(Format.whole($0 * 100))%" } ?? "–"
     }
 
     private var hours: String {
-        Format.duration(minutes: UInt32(summary.printTime / 60))
+        // A clock change can make an entry end before it started; one
+        // negative total would trap UInt32().
+        Format.duration(minutes: Format.minutes(seconds: summary.printTime))
     }
 }
 
@@ -212,6 +214,6 @@ private struct HistoryRow: View {
 
     private var duration: String {
         guard let d = entry.duration else { return "–" }
-        return Format.duration(minutes: UInt32(max(0, d) / 60))
+        return Format.duration(minutes: Format.minutes(seconds: d))
     }
 }

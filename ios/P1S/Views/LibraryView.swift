@@ -123,24 +123,28 @@ struct LibraryView: View {
         .fileImporter(isPresented: $showImporter, allowedContentTypes: ModelFiles.importTypes,
                       allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            // Read every file now, while access lasts. Sliced 3MFs are saved
-            // as they are; anything else is converted and sliced first, one
-            // at a time.
-            var others: [(Data, String)] = []
-            for url in urls {
-                guard let data = try? ModelFiles.read(url) else {
-                    library.add(contentsOf: url) // reports the read error
-                    continue
-                }
-                let name = url.lastPathComponent
-                if ModelFiles.isSliced(data, name: name) {
-                    library.add(data, name: url.deletingPathExtension().deletingPathExtension().lastPathComponent)
-                } else {
-                    others.append((data, name))
-                }
-            }
-            guard !others.isEmpty else { return }
+            // Sliced 3MFs are saved as they are; anything else is converted
+            // and sliced first, one at a time. Files are read off the main
+            // thread, so picking a dozen big files doesn't freeze the screen.
             Task {
+                var others: [(Data, String)] = []
+                for url in urls {
+                    let name = url.lastPathComponent
+                    let read = await Task.detached(priority: .userInitiated) { () -> (Data, Bool)? in
+                        guard let data = try? ModelFiles.read(url) else { return nil }
+                        return (data, ModelFiles.isSliced(data, name: name))
+                    }.value
+                    guard let read else {
+                        library.add(contentsOf: url) // reports the read error
+                        continue
+                    }
+                    let (data, sliced) = read
+                    if sliced {
+                        library.add(data, name: url.deletingPathExtension().deletingPathExtension().lastPathComponent)
+                    } else {
+                        others.append((data, name))
+                    }
+                }
                 for (data, name) in others {
                     await explore.importAndPrint(data, fileName: name, pageURL: nil, print: false)
                 }
@@ -325,6 +329,7 @@ private struct ModelDetail: View {
     @State private var plate: UInt32 = 1
     @State private var copies = 1
     @State private var request = preferredPrintRequest(plate: 1)
+    @State private var loaded = false
 
     var body: some View {
         Form {
@@ -397,6 +402,9 @@ private struct ModelDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Done") { dismiss() } }
         .onAppear {
+            // Once: coming back from a pushed screen mustn't reset choices.
+            guard !loaded else { return }
+            loaded = true
             plate = model.plates.first?.index ?? 1
             request = preferredPrintRequest(plate: plate)
         }

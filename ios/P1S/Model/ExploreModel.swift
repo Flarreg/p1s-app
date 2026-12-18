@@ -56,6 +56,12 @@ final class ExploreModel {
     private let explore: Explore
     private var page: UInt32 = 1
     private var lastQuery = ""
+    /// Bumped by each new search, so a slow older one can't add its
+    /// results to the new list.
+    private var searchGeneration = 0
+    /// The import in progress. Stage reports hop to the main actor and can
+    /// land after the import ended; they only count while it's current.
+    private var importToken: UUID?
 
     init(printer: PrinterModel, library: LibraryModel) {
         self.printer = printer
@@ -91,6 +97,8 @@ final class ExploreModel {
         page = 1
         lastQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         results = []
+        canLoadMore = false
+        searchGeneration += 1
         await load()
     }
 
@@ -102,17 +110,20 @@ final class ExploreModel {
 
     private func load() async {
         guard !needsKey else { return }
+        let generation = searchGeneration
         searching = true
         searchError = nil
-        defer { searching = false }
+        defer { if generation == searchGeneration { searching = false } }
         do {
             let found = try await explore.search(sourceId: "thingiverse", query: lastQuery, page: page)
+            guard generation == searchGeneration else { return }
             let known = Set(results.map(\.id))
             results += found.filter { !known.contains($0.id) }
             canLoadMore = !found.isEmpty
         } catch P1sError.NeedsKey {
             needsKey = true
         } catch {
+            guard generation == searchGeneration else { return }
             searchError = describe(error)
             canLoadMore = false
         }
@@ -137,7 +148,12 @@ final class ExploreModel {
                 printer.show(text: "\(model.name) has no file this app can print", isError: true)
                 return
             }
-            let observer = StageBridge { [weak self] stage in self?.stages[model.id] = stage }
+            // A stage that lands after this print ended must not bring the
+            // spinner back: that would also block printing it again.
+            let observer = StageBridge { [weak self] stage in
+                guard let self, self.stages[model.id] != nil else { return }
+                self.stages[model.id] = stage
+            }
             let ready = try await explore.getPrintable(model: model, file: file, library: lib, observer: observer)
             stages[model.id] = nil
             markSent(model.id)
@@ -152,10 +168,18 @@ final class ExploreModel {
     /// to the library (Library › Add a file).
     func importAndPrint(_ data: Data, fileName: String, pageURL: String?, print: Bool = true) async {
         guard importStage == nil, let lib = library.printLibrary else { return }
+        let token = UUID()
+        importToken = token
         importStage = .unpacking
-        defer { importStage = nil }
+        defer {
+            importStage = nil
+            importToken = nil
+        }
         do {
-            let observer = StageBridge { [weak self] stage in self?.importStage = stage }
+            let observer = StageBridge { [weak self] stage in
+                guard let self, self.importToken == token else { return }
+                self.importStage = stage
+            }
             let ready = try await explore.importDownload(bytes: data, fileName: fileName, pageUrl: pageURL,
                                                          library: lib, observer: observer)
             if print {
@@ -222,7 +246,8 @@ final class ExploreModel {
 
     /// The preview was closed without printing: the model stays in the library.
     func keepForLater(_ review: Review) {
-        pendingReview = nil
+        // Only this review: a newer one may already be waiting to show.
+        if pendingReview?.id == review.id { pendingReview = nil }
         printer.show(text: "\(review.ready.model.name) is saved in your library", isError: false)
     }
 

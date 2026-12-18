@@ -686,15 +686,18 @@ private struct AlertSettings: View {
         .screenBackground()
         .navigationTitle("Alerts and banners")
         .onChange(of: notifyWhenDue) { _, on in
+            // Turning it off after a refusal must keep the "turned off in
+            // iPadOS Settings" note, so only a granted request clears it.
             guard on else {
-                notificationsBlocked = false
                 PrintNotifier.cancel()
                 return
             }
             Task {
-                if !(await PrintNotifier.requestPermission()) {
-                    notifyWhenDue = false
+                if await PrintNotifier.requestPermission() {
+                    notificationsBlocked = false
+                } else {
                     notificationsBlocked = true
+                    notifyWhenDue = false
                 }
             }
         }
@@ -768,6 +771,7 @@ private struct HistorySettings: View {
 }
 
 private struct StorageSettings: View {
+    @Environment(ExploreModel.self) private var explore
     @State private var imageCache: Int64 = 0
     @State private var tempFiles: Int64 = 0
     @State private var confirmReset = false
@@ -793,7 +797,8 @@ private struct StorageSettings: View {
                     Self.clearTemporary()
                     finish("Temporary files cleared")
                 }
-                .disabled(tempFiles == 0)
+                // A site download being prepared lives in the temporary folder.
+                .disabled(tempFiles == 0 || explore.importStage != nil)
             } footer: {
                 Text("Downloads and slices left over from earlier prints. Your library, queue and printer settings are kept.")
             }

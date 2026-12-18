@@ -290,9 +290,9 @@ struct LayerPreview: View {
     }
 
     static func time(_ seconds: Float) -> String {
-        let minutes = Int((seconds / 60).rounded())
+        let minutes = Format.minutes(seconds: Double(seconds))
         if minutes < 1 { return "under 1 min" }
-        return Format.duration(minutes: UInt32(minutes))
+        return Format.duration(minutes: minutes)
     }
 
     // MARK: Keyboard
@@ -409,7 +409,9 @@ struct LayerPreview: View {
 
     private func legendRows(_ items: [PathLegend]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(items, id: \.name) { legendLine($0) }
+            // Two slots can hold the same material ("PLA Basic"), so names
+            // aren't unique ids.
+            ForEach(Array(items.enumerated()), id: \.offset) { legendLine($0.element) }
             travelLine
         }
     }
@@ -469,11 +471,11 @@ struct LayerPreview: View {
                 .fill(LinearGradient(colors: path.speedRamp.map(Self.color), startPoint: .leading, endPoint: .trailing))
                 .frame(height: 12)
             HStack {
-                Text("\(Int(low)) mm/s")
+                Text("\(Format.whole(low)) mm/s")
                 Spacer()
-                if high > low { Text("\(Int((low + high) / 2))") }
+                if high > low { Text("\(Format.whole((low + high) / 2))") }
                 Spacer()
-                Text("\(Int(high)) mm/s")
+                Text("\(Format.whole(high)) mm/s")
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
@@ -483,12 +485,13 @@ struct LayerPreview: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Speed from \(Int(low)) to \(Int(high)) millimetres a second")
+        .accessibilityLabel("Speed from \(Format.whole(low)) to \(Format.whole(high)) millimetres a second")
     }
 
     /// "1h 12m", "45m", "40s".
     static func shortTime(_ seconds: Float) -> String {
-        let s = Int(seconds.rounded())
+        // At most 100,000 hours, so the sums below can't overflow.
+        let s = min(max(Format.whole(seconds), 0), 360_000_000)
         if s < 60 { return "\(s)s" }
         let m = (s + 30) / 60
         return m < 60 ? "\(m)m" : "\(m / 60)h \(m % 60)m"
@@ -507,7 +510,7 @@ struct LayerPreview: View {
     }
 
     static func share(_ f: Double) -> String {
-        f >= 0.995 ? "100%" : f < 0.01 ? "<1%" : "\(Int((f * 100).rounded()))%"
+        f >= 0.995 ? "100%" : f < 0.01 ? "<1%" : "\(Format.whole(f * 100))%"
     }
 
     static func ordinal(_ n: Int) -> String {
@@ -519,7 +522,9 @@ struct LayerPreview: View {
     }
 
     static func color(_ hex: String) -> Color {
-        guard let v = UInt32(hex, radix: 16) else { return .gray }
+        // Slicers write RRGGBB or RRGGBBAA, sometimes with a leading #.
+        let digits = hex.hasPrefix("#") ? hex.dropFirst() : Substring(hex)
+        guard digits.count >= 6, let v = UInt32(digits.prefix(6), radix: 16) else { return .gray }
         return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255,
                      blue: Double(v & 0xFF) / 255)
     }

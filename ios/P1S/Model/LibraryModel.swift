@@ -112,14 +112,20 @@ final class LibraryModel {
         }
     }
 
+    /// Import a file picked in Files. The read happens off the main thread,
+    /// so a big file from iCloud doesn't freeze the screen.
     func add(contentsOf url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            add(data, name: url.deletingPathExtension().deletingPathExtension().lastPathComponent)
-        } catch {
-            printer.show(error)
+        let name = url.deletingPathExtension().deletingPathExtension().lastPathComponent
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<Data, Error> in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return Result { try Data(contentsOf: url, options: .mappedIfSafe) }
+            }.value
+            switch result {
+            case .success(let data): add(data, name: name)
+            case .failure(let error): printer.show(error)
+            }
         }
     }
 
@@ -144,6 +150,14 @@ final class LibraryModel {
     /// Remove models from the library, with their queued prints. They go
     /// out of sight at once and can be undone for `removalGrace`.
     func remove(_ models: [SavedModel]) {
+        let printing = Set(queue.filter { $0.state == .printing }.map(\.modelId))
+        let busy = models.filter { printing.contains($0.id) }
+        if !busy.isEmpty {
+            printer.show(text: busy.count == 1 ? "\(busy[0].name) is printing right now, so it stays in the library"
+                                               : "\(busy.count) of these are printing right now, so they stay in the library",
+                         isError: true)
+        }
+        let models = models.filter { !printing.contains($0.id) }
         let ids = models.map(\.id)
         guard !ids.isEmpty else { return }
         let queued = queue.filter { ids.contains($0.modelId) }.count
@@ -184,10 +198,11 @@ final class LibraryModel {
         removal.task.cancel()
         history.forget(token)
         hiddenIDs = Set(removals.values.flatMap(\.ids))
-        run { lib in
-            for id in removal.ids { try lib.removeModel(id: id) }
+        // One at a time, so a model that can't go (it started printing)
+        // doesn't keep the others.
+        for id in removal.ids {
+            if run({ try $0.removeModel(id: id) }) { ImageCache.shared.remove(Self.thumbnailKey(id)) }
         }
-        for id in removal.ids { ImageCache.shared.remove(Self.thumbnailKey(id)) }
     }
 
     /// Delete every removal still waiting. Called before the queue starts a
@@ -213,12 +228,13 @@ final class LibraryModel {
     func enqueue(_ models: [SavedModel]) {
         guard let library, !models.isEmpty else { return }
         var added: [String] = []
-        let ids = models.map(\.id)
+        // Each model's first sliced plate: plate 1 isn't always one.
+        let picks = models.map { ($0.id, $0.plates.first?.index ?? 1) }
         func add() {
             added = []
-            for id in ids {
+            for (id, plate) in picks {
                 do {
-                    added.append(try library.enqueue(modelId: id, request: preferredPrintRequest(plate: 1), copies: 1).id)
+                    added.append(try library.enqueue(modelId: id, request: preferredPrintRequest(plate: plate), copies: 1).id)
                 } catch {
                     printer.show(error)
                 }
@@ -230,7 +246,8 @@ final class LibraryModel {
         history.record(models.count == 1 ? "Add to queue" : "Add \(models.count) to queue",
                        undo: { [weak self] in _ = self?.run { lib in for id in added { try lib.removeItem(id: id) } } },
                        redo: { add() })
-        printer.show(text: added.count == 1 ? "Added \(models[0].name) to the queue" : "Added \(added.count) models to the queue",
+        printer.show(text: added.count == 1 && models.count == 1 ? "Added \(models[0].name) to the queue"
+                         : added.count == 1 ? "Added 1 model to the queue" : "Added \(added.count) models to the queue",
                      isError: false, undo: history)
     }
 
@@ -288,19 +305,55 @@ final class LibraryModel {
                                        : "Added \(copies) × \(model.name) to the queue", isError: false, undo: history)
     }
 
-    func remove(_ entry: QueueEntry) { run { try $0.removeItem(id: entry.id) } }
-    func retry(_ entry: QueueEntry) { run { try $0.retryItem(id: entry.id) } }
-    func clearFinished() { run { try $0.clearFinished() } }
+    /// Take a print out of the queue. Rust keeps it, with its settings, so
+    /// undo puts it back where it was.
+    func remove(_ entry: QueueEntry) {
+        let id = entry.id
+        guard entry.state != .printing, run({ try $0.removeItem(id: id) }) else { return }
+        history.record("Remove from queue",
+                       undo: { [weak self] in _ = self?.run { _ = try $0.restoreItems(ids: [id]) } },
+                       redo: { [weak self] in _ = self?.run { try $0.removeItem(id: id) } })
+        let name = entry.modelName.isEmpty ? "the print" : entry.modelName
+        printer.show(text: "Removed \(name) from the queue", isError: false, undo: history)
+    }
 
+    func retry(_ entry: QueueEntry) { run { try $0.retryItem(id: entry.id) } }
+
+    /// Clear finished and failed prints, as one undo step.
+    func clearFinished() {
+        var ids: [String] = []
+        guard run({ ids = try $0.clearFinished() }), !ids.isEmpty else { return }
+        history.record("Clear finished",
+                       undo: { [weak self] in _ = self?.run { _ = try $0.restoreItems(ids: ids) } },
+                       redo: { [weak self] in _ = self?.run { lib in for id in ids { try? lib.removeItem(id: id) } } })
+        printer.show(text: ids.count == 1 ? "Cleared 1 finished print" : "Cleared \(ids.count) finished prints",
+                     isError: false, undo: history)
+    }
+
+    /// Reorder the queue. The list on screen can hide prints of models
+    /// that are waiting to be deleted, so its row numbers aren't Rust's:
+    /// the move is placed before the visible row that ends up after it.
     func move(from source: IndexSet, to destination: Int) {
-        guard let from = source.first, queue.indices.contains(from) else { return }
+        guard let library, let from = source.first, queue.indices.contains(from) else { return }
         let id = queue[from].id
-        // SwiftUI's destination counts the moved row itself when moving down.
-        let target = destination > from ? destination - 1 : destination
-        guard target != from, run({ try $0.moveItem(id: id, toIndex: UInt32(target)) }) else { return }
+        var visible = queue.map(\.id)
+        visible.move(fromOffsets: source, toOffset: destination)
+        guard visible != queue.map(\.id) else { return }
+        let full = library.queue().map(\.id)
+        guard let oldIndex = full.firstIndex(of: id), let at = visible.firstIndex(of: id) else { return }
+        let rest = full.filter { $0 != id }
+        let newIndex: Int
+        if at + 1 < visible.count, let after = rest.firstIndex(of: visible[at + 1]) {
+            newIndex = after
+        } else if at > 0, let before = rest.firstIndex(of: visible[at - 1]) {
+            newIndex = before + 1
+        } else {
+            newIndex = rest.count
+        }
+        guard newIndex != oldIndex, run({ try $0.moveItem(id: id, toIndex: UInt32(newIndex)) }) else { return }
         history.record("Move in queue",
-                       undo: { [weak self] in _ = self?.run { try $0.moveItem(id: id, toIndex: UInt32(from)) } },
-                       redo: { [weak self] in _ = self?.run { try $0.moveItem(id: id, toIndex: UInt32(target)) } })
+                       undo: { [weak self] in _ = self?.run { try $0.moveItem(id: id, toIndex: UInt32(oldIndex)) } },
+                       redo: { [weak self] in _ = self?.run { try $0.moveItem(id: id, toIndex: UInt32(newIndex)) } })
     }
 
     /// The Rust library, for the Explore tab to save downloads into.

@@ -1,15 +1,32 @@
 import SwiftUI
 
 enum Format {
+    /// A whole number for display. `Int(x)` traps on NaN, infinity or a
+    /// value past Int's range, and a printer report or a damaged file can
+    /// carry any of them; this gives 0 or the nearest end instead.
+    static func whole(_ x: Double) -> Int {
+        guard x.isFinite else { return 0 }
+        let r = x.rounded()
+        if r >= Double(Int.max) { return Int.max }
+        if r <= Double(Int.min) { return Int.min }
+        return Int(r)
+    }
+
+    static func whole(_ x: Float) -> Int { whole(Double(x)) }
+
+    /// Seconds as whole minutes for `duration(minutes:)`: never negative.
+    static func minutes(seconds: Double) -> UInt32 {
+        UInt32(clamping: max(0, whole(seconds / 60)))
+    }
     /// A printer temperature (always Celsius) in the unit chosen in Settings.
     static func temp(_ value: Float?) -> String {
         guard let value else { return "–" }
-        return "\(Int(display(value).rounded()))°"
+        return "\(whole(display(value)))°"
     }
 
     static func tempWithTarget(_ value: Float?, _ target: Float?) -> String {
         guard let target, target > 0 else { return temp(value) }
-        return "\(temp(value)) / \(Int(display(target).rounded()))°"
+        return "\(temp(value)) / \(whole(display(target)))°"
     }
 
     /// Celsius → the chosen unit, as a number (for rolling digits).
@@ -37,7 +54,7 @@ enum Format {
     }
 
     static func bytes(_ value: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(value), countStyle: .file)
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .file)
     }
 
     static func percent(_ value: UInt8?) -> String {
@@ -69,7 +86,10 @@ enum Format {
 extension Color {
     /// `RRGGBB` hex from the printer or slicer.
     init?(hex: String?) {
-        guard let hex, hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
+        // RRGGBB, or RRGGBBAA with or without a leading #: the colour part.
+        guard let raw = hex?.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) else { return nil }
+        let digits = raw.prefix(6)
+        guard digits.count == 6, raw.count == 6 || raw.count == 8, let v = UInt32(digits, radix: 16) else { return nil }
         self.init(
             red: Double((v >> 16) & 0xFF) / 255,
             green: Double((v >> 8) & 0xFF) / 255,

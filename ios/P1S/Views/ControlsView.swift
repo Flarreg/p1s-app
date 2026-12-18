@@ -27,7 +27,7 @@ struct ControlsView: View {
 
             Section("Temperature") {
                 TemperatureRow(title: "Nozzle", current: s?.nozzleTemp, target: s?.nozzleTarget, range: 0...300,
-                               presets: [("Off", 0), ("PLA", 220), ("PETG", 250), ("ABS", 270)]) { value in
+                               presets: [("Off", 0), ("PLA", 220), ("PETG", 250), ("ABS", 260)]) { value in
                     model.perform("Nozzle temperature") { try await $0.setNozzleTemp(celsius: value) }
                 }
                 TemperatureRow(title: "Bed", current: s?.bedTemp, target: s?.bedTarget, range: 0...100,
@@ -166,7 +166,10 @@ private struct TemperatureRow: View {
     let apply: (UInt16) -> Void
 
     @State private var value: Int = 0
-    @State private var edited = false
+    /// The value last sent or read. Set is enabled when the stepper differs:
+    /// a flag set in onChange also fired for the value that onAppear and the
+    /// preset buttons put in, so Set looked enabled with nothing changed.
+    @State private var applied: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -184,22 +187,21 @@ private struct TemperatureRow: View {
                         .contentTransition(.numericText(value: Double(value)))
                         .animation(.dsPop, value: value)
                 }
-                .onChange(of: value) { _, _ in edited = true }
                 .dsHaptic(.selection, trigger: value)
                 Button("Set") {
-                    apply(UInt16(value))
-                    edited = false
+                    apply(UInt16(clamping: value))
+                    applied = value
                 }
                 .primaryActionStyle()
-                .disabled(!edited)
+                .disabled(value == applied)
             }
             HStack {
                 ForEach(presets.indices, id: \.self) { i in
                     let preset = presets[i]
                     Button(preset.0) {
                         value = Int(preset.1)
+                        applied = value
                         apply(preset.1)
-                        edited = false
                     }
                     .secondaryActionStyle()
                     .controlSize(.small)
@@ -208,8 +210,9 @@ private struct TemperatureRow: View {
         }
         .padding(.vertical, 4)
         .onAppear {
-            value = Int((target ?? 0).rounded())
-            edited = false
+            let t = target.flatMap { $0.isFinite ? Int($0.rounded()) : nil } ?? 0
+            value = min(range.upperBound, max(range.lowerBound, t))
+            applied = value
         }
     }
 }

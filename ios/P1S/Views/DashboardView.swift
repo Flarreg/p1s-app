@@ -343,7 +343,7 @@ private struct LightTile: View {
             model.perform("Light") { try await $0.setLight(on: next) }
         } label: {
             StatTile(title: "Light", icon: on == true ? "lightbulb.fill" : "lightbulb",
-                     value: on == nil ? "–" : (on! ? "On" : "Off"), detail: "Tap to switch",
+                     value: on.map { $0 ? "On" : "Off" } ?? "–", detail: "Tap to switch",
                      tint: on == true ? .yellow : nil)
         }
         .buttonStyle(.pressable)
@@ -359,7 +359,8 @@ private struct AlertsCard: View {
             if let code = status.errorCode {
                 row(text: "Print error \(code)", color: .red, url: status.errorHelpUrl)
             }
-            ForEach(status.alerts, id: \.code) { alert in
+            // The printer can report the same code twice (two AMS units).
+            ForEach(Array(status.alerts.enumerated()), id: \.offset) { _, alert in
                 row(text: "\(label(alert.severity)) \(alert.code)", color: color(alert.severity), url: alert.helpUrl)
             }
         }

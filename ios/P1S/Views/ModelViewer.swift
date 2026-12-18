@@ -74,6 +74,11 @@ struct ModelViewer: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator
         view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        // The colour follows light and dark mode, which can change while the
+        // preview is open.
+        if c.material?.diffuse.contents as? UIColor != color {
+            c.material?.diffuse.contents = color
+        }
         c.snapshotIfNeeded(snapshotID, deliver: onSnapshot)
         if c.lastCommand != command {
             c.lastCommand = command
@@ -87,9 +92,13 @@ struct ModelViewer: UIViewRepresentable {
     }
 
     final class Coordinator: PlateStage {
+        private(set) var material: SCNMaterial?
+
         func build(in view: SCNView, shape: ModelShape, color: UIColor, lowPower: Bool) {
             setUp(in: view, lowPower: lowPower)
-            let model = SCNNode(geometry: Self.geometry(shape, color: color))
+            let geometry = Self.geometry(shape, color: color)
+            material = geometry.firstMaterial
+            let model = SCNNode(geometry: geometry)
             // Keep the model where the file puts it when it lies on a P1S
             // plate; files with another origin (often centred on 0) go in
             // the middle.
@@ -226,7 +235,10 @@ class PlateStage: NSObject {
     func frame(centerX: Float, centerY: Float, width: Float, depth: Float, height: Float) {
         // In SceneKit's Y-up space the box's centre is (x, height/2, -y).
         target = SCNVector3(centerX, height / 2, -centerY)
-        let radius = 0.5 * (width * width + depth * depth + height * height).squareRoot()
+        var radius = 0.5 * (width * width + depth * depth + height * height).squareRoot()
+        // A broken file can give NaN or infinite sizes; frame the plate instead.
+        if !radius.isFinite { radius = 180 }
+        if !target.x.isFinite || !target.y.isFinite || !target.z.isFinite { target = SCNVector3(Float(128), Float(20), Float(-128)) }
         let fov = Float(camera.camera?.fieldOfView ?? 30)
         distance = max(radius, 5) / sin(fov / 2 * Float.pi / 180) * 1.12
         move(to: .standard, animated: false)

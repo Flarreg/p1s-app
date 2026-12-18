@@ -53,6 +53,11 @@ final class PrinterModel {
         /// Set when the banner confirms an edit that can be undone: the
         /// banner then has an Undo button.
         var undo: UndoHistory?
+        /// The step that Undo takes back; see `UndoHistory.lastStepID`.
+        var undoStep: UUID?
+
+        /// Undo still takes back this banner's edit, not a later one.
+        var canUndo: Bool { undo != nil && undo?.lastStepID == undoStep }
 
         static func == (a: Banner, b: Banner) -> Bool { a.id == b.id }
     }
@@ -115,7 +120,7 @@ final class PrinterModel {
     func save(_ newSettings: PrinterSettings) throws {
         try validateSettings(settings: newSettings)
         var s = newSettings
-        // A different printer or address: trust its certificate afresh.
+        // A different printer: trust its certificate afresh.
         if let old = settings, old.serial != s.serial { s.certFingerprint = nil }
         try SettingsStore.save(s)
         connect(s)
@@ -149,6 +154,10 @@ final class PrinterModel {
         SettingsStore.clear()
         settings = nil
     }
+
+    /// Callbacks from a session that was replaced (`connect`, `disconnect`)
+    /// can still arrive while it closes; only the current bridge counts.
+    fileprivate func isCurrent(_ bridge: ObserverBridge) -> Bool { bridge === observer }
 
     fileprivate func receive(_ state: ConnectionState) {
         connection = state
@@ -264,12 +273,15 @@ final class PrinterModel {
 
     /// Receives a frame that `CameraBridge` already decoded off the main
     /// thread; this only swaps the pointer the camera view draws.
-    fileprivate func receiveFrame(_ image: UIImage) {
-        guard cameraRunning else { return }
+    fileprivate func receiveFrame(_ image: UIImage, from bridge: CameraBridge) {
+        guard cameraRunning, bridge === camera else { return }
         cameraImage = image
     }
 
-    fileprivate func cameraStopped(_ message: String) {
+    fileprivate func cameraStopped(_ message: String, from bridge: CameraBridge) {
+        // A stream stopped before the camera was started again must not
+        // mark the new one stopped.
+        guard bridge === camera else { return }
         cameraRunning = false
         cameraMessage = message
     }
@@ -285,7 +297,7 @@ final class PrinterModel {
     func show(text: String, isError: Bool, force: Bool = false, undo: UndoHistory? = nil) {
         // An edit that can be undone always says so, so the Undo button is there.
         if !isError && !force && undo == nil && !Prefs.successBanners { return }
-        let banner = Banner(text: text, isError: isError, undo: undo)
+        let banner = Banner(text: text, isError: isError, undo: undo, undoStep: undo?.lastStepID)
         self.banner = banner
         let seconds = Prefs.bannerDuration.seconds(isError: isError)
         Task {
@@ -316,11 +328,17 @@ private final class ObserverBridge: PrinterObserver, @unchecked Sendable {
     init(model: PrinterModel) { self.model = model }
 
     func onStatus(status: StatusSnapshot) {
-        Task { @MainActor [weak model] in model?.receive(status) }
+        Task { @MainActor [weak model, self] in
+            guard let model, model.isCurrent(self) else { return }
+            model.receive(status)
+        }
     }
 
     func onConnection(state: ConnectionState) {
-        Task { @MainActor [weak model] in model?.receive(state) }
+        Task { @MainActor [weak model, self] in
+            guard let model, model.isCurrent(self) else { return }
+            model.receive(state)
+        }
     }
 }
 
@@ -359,7 +377,7 @@ private final class CameraBridge: CameraObserver, @unchecked Sendable {
             return
         }
         Task { @MainActor [weak self, weak model] in
-            model?.receiveFrame(image)
+            if let self { model?.receiveFrame(image, from: self) }
             self?.finish()
         }
     }
@@ -371,7 +389,9 @@ private final class CameraBridge: CameraObserver, @unchecked Sendable {
     }
 
     func onCameraStopped(message: String) {
-        Task { @MainActor [weak model] in model?.cameraStopped(message) }
+        Task { @MainActor [weak model, weak self] in
+            if let self { model?.cameraStopped(message, from: self) }
+        }
     }
 }
 

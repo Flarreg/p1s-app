@@ -10,6 +10,8 @@ struct ReadyToPrintView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var plate: UInt32 = 1
     @State private var sending = false
+    /// Set by Not now and Print, so closing the sheet afterwards adds nothing.
+    @State private var handled = false
 
     private var ready: ReadyToPrint { review.ready }
     private var model: SavedModel { ready.model }
@@ -40,11 +42,14 @@ struct ReadyToPrintView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Not now") { explore.keepForLater(review); dismiss() }
+                    Button("Not now") { handled = true; explore.keepForLater(review); dismiss() }
                 }
             }
         }
         .onAppear { plate = model.plates.first?.index ?? 1 }
+        // A swipe down is the same as Not now, so the person still hears
+        // that the model is kept.
+        .onDisappear { if !handled { explore.keepForLater(review) } }
         .interactiveDismissDisabled(sending)
     }
 
@@ -89,7 +94,8 @@ struct ReadyToPrintView: View {
 
             if !ready.warnings.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(ready.warnings, id: \.self) { w in
+                    // Two warnings can read the same, so they go by position.
+                    ForEach(Array(ready.warnings.enumerated()), id: \.offset) { _, w in
                         Label(w, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
                             .symbolRenderingMode(.multicolor)
@@ -103,9 +109,10 @@ struct ReadyToPrintView: View {
             VStack(spacing: 10) {
                 Button {
                     sending = true
+                    handled = true
                     Task {
                         await explore.send(model, plate: plate, note: ExploreModel.conversionNote(ready))
-                        explore.pendingReview = nil
+                        if explore.pendingReview?.id == review.id { explore.pendingReview = nil }
                         dismiss()
                     }
                 } label: {

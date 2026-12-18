@@ -115,6 +115,11 @@ private struct WebView: UIViewRepresentable {
             self.onDownload = onDownload
         }
 
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            // A note about an earlier download stops applying once the person moves on.
+            if !state.downloading { state.note = nil }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             state.canGoBack = webView.canGoBack
             state.canGoForward = webView.canGoForward
@@ -165,28 +170,33 @@ private struct WebView: UIViewRepresentable {
             let name = suggestedFilename.isEmpty ? "model" : suggestedFilename
             guard exploreIsModelDownload(fileName: name, mimeType: response.mimeType) else {
                 files[ObjectIdentifier(download)] = nil
-                state.downloading = false
+                state.downloading = !files.isEmpty
                 state.note = "\(name) isn't a model this app can print"
                 return nil
             }
             if response.expectedContentLength > Self.maxBytes {
                 files[ObjectIdentifier(download)] = nil
-                state.downloading = false
+                state.downloading = !files.isEmpty
                 state.note = "\(name) is too big to print from the iPad"
                 return nil
             }
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("explore-\(UUID().uuidString)", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent((name as NSString).lastPathComponent)
+            // Only the last part of the name, and never "/", "." or "..".
+            let last = (name as NSString).lastPathComponent
+            let safe = ["", "/", ".", ".."].contains(last) ? "model" : last
+            let url = folder.appendingPathComponent(safe)
             files[ObjectIdentifier(download), default: Pending(page: nil)].url = url
             files[ObjectIdentifier(download), default: Pending(page: nil)].name = name
             return url
         }
 
         func downloadDidFinish(_ download: WKDownload) {
-            state.downloading = false
-            guard let file = files.removeValue(forKey: ObjectIdentifier(download)), let url = file.url else { return }
+            // Two downloads can run at once; the spinner stays for the other.
+            let file = files.removeValue(forKey: ObjectIdentifier(download))
+            state.downloading = !files.isEmpty
+            guard let file, let url = file.url else { return }
             defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             // The server may not have sent a length; check what actually arrived.
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -203,8 +213,9 @@ private struct WebView: UIViewRepresentable {
         }
 
         func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-            state.downloading = false
-            if let url = files.removeValue(forKey: ObjectIdentifier(download))?.url {
+            let url = files.removeValue(forKey: ObjectIdentifier(download))?.url
+            state.downloading = !files.isEmpty
+            if let url {
                 try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
             }
             state.note = "Download failed: \(error.localizedDescription)"

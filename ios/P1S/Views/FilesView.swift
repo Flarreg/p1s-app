@@ -105,6 +105,9 @@ struct FilesView: View {
             model.show(text: "The printer is busy with \(s.jobName ?? "a job")", isError: true)
             return
         }
+        // One SD card transfer at a time: the spinner and the printer's
+        // single FTPS session are both shared.
+        guard working == nil else { return }
         working = file.name
         defer { working = nil }
         do {
@@ -123,6 +126,7 @@ struct FilesView: View {
     }
 
     private func save(_ file: SdFile) async {
+        guard working == nil else { return }
         working = file.name
         defer { working = nil }
         do {
@@ -159,6 +163,13 @@ struct FilesView: View {
     }
 
     private func delete(_ file: SdFile) async {
+        // The printer reports the job by its file name without extensions.
+        let stem = [".gcode.3mf", ".3mf", ".gcode"].first { file.name.lowercased().hasSuffix($0) }
+            .map { String(file.name.dropLast($0.count)) } ?? file.name
+        if let s = model.status, s.jobActive, let job = s.jobName, job == stem || job == file.name {
+            model.show(text: "\(file.name) is printing right now", isError: true)
+            return
+        }
         do {
             try await model.deleteFile(file.name)
             files.removeAll { $0.name == file.name }

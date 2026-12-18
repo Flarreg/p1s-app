@@ -404,6 +404,7 @@ struct ExploreSettingsView: View {
 
     private func test() async {
         guard save() else { return }
+        testResult = nil
         testing = true
         defer { testing = false }
         do {

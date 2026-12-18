@@ -11,6 +11,7 @@ import Observation
 @Observable
 final class UndoHistory {
     struct Step {
+        let id = UUID()
         /// What the menu says: "Undo Rename".
         let name: String
         let undo: () -> Void
@@ -26,6 +27,9 @@ final class UndoHistory {
     static let limit = 50
 
     var undoName: String? { undoStack.last?.name }
+    /// The step Undo would take back now. A banner keeps the id of the step
+    /// it confirms, so its Undo button can't take back a later edit.
+    var lastStepID: UUID? { undoStack.last?.id }
     var redoName: String? { redoStack.last?.name }
 
     /// Record an edit that has just been made.
