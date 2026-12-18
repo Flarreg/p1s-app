@@ -1003,8 +1003,13 @@ pub(crate) fn sanitize_file_name(name: &str) -> String {
     };
     out = format!("{stem}{ext}");
     if out.len() > 80 {
-        let keep = 80 - 4;
-        out = format!("{}.3mf", &out[..keep]);
+        // Keep the whole ".gcode.3mf" of a sliced file, not just ".3mf".
+        let suffix = if out.to_ascii_lowercase().ends_with(".gcode.3mf") {
+            ".gcode.3mf"
+        } else {
+            ".3mf"
+        };
+        out = format!("{}{suffix}", &out[..80 - suffix.len()]);
     }
     out
 }
@@ -1022,6 +1027,9 @@ mod tests {
         assert_eq!(sanitize_file_name("../../etc/passwd"), "passwd.3mf");
         assert_eq!(sanitize_file_name("Würfel.3MF"), "W_rfel.3MF");
         assert!(sanitize_file_name(&"a".repeat(200)).len() <= 80);
+        let long = sanitize_file_name(&format!("{}.gcode.3mf", "b".repeat(200)));
+        assert_eq!(long.len(), 80);
+        assert!(long.ends_with(".gcode.3mf"));
         // These used to give ".3mf" and "....3mf", hidden files on the card.
         assert_eq!(sanitize_file_name(""), "print.3mf");
         assert_eq!(sanitize_file_name("..."), "print.3mf");

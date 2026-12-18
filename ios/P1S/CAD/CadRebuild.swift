@@ -88,9 +88,9 @@ final class CadBuilder: @unchecked Sendable {
     static func extent(of bodies: [BuiltBody]) -> Double {
         var lo = V3(repeating: .infinity), hi = V3(repeating: -.infinity)
         for b in bodies {
-            guard let p = Kernel.properties(b.shape) else { continue }
-            lo = simd_min(lo, p.min)
-            hi = simd_max(hi, p.max)
+            guard let box = Kernel.bounds(b.shape) else { continue }
+            lo = simd_min(lo, box.min)
+            hi = simd_max(hi, box.max)
         }
         guard lo.x.isFinite, hi.x.isFinite else { return 100 }
         return max(simd_length(hi - lo) * 2 + 20, 100)
@@ -182,7 +182,11 @@ final class CadBuilder: @unchecked Sendable {
             // The body the curve touches: the first one the rib joins.
             var made = false
             var lastError: Error?
-            for b in s.bodies.indices where !s.bodies[b].shape.isSurface {
+            // Bodies the curve's box touches go first, so a rib drawn on the
+            // second body doesn't get tried against the first one.
+            let solids = s.bodies.indices.filter { !s.bodies[$0].shape.isSurface }
+            let touching = Set(overlapping(wire, s.bodies))
+            for b in solids.filter({ touching.contains($0) }) + solids.filter({ !touching.contains($0) }) {
                 do {
                     s.bodies[b].shape = try Kernel.rib(s.bodies[b].shape, wire: wire, frame: sk.frame, thickness: r.thickness)
                     made = true
@@ -386,10 +390,12 @@ final class CadBuilder: @unchecked Sendable {
     }
 
     private func overlapping(_ tool: BRep, _ bodies: [BuiltBody]) -> [Int] {
-        guard let t = Kernel.properties(tool) else { return Array(bodies.indices) }
+        // Boxes only: the volume integration `properties` also does is
+        // wasted here, and this runs for every body on every boolean.
+        guard let t = Kernel.bounds(tool) else { return Array(bodies.indices) }
         let pad = 1e-3
         return bodies.indices.filter { i in
-            guard let b = Kernel.properties(bodies[i].shape) else { return false }
+            guard let b = Kernel.bounds(bodies[i].shape) else { return false }
             return t.min.x <= b.max.x + pad && t.max.x >= b.min.x - pad && t.min.y <= b.max.y + pad
                 && t.max.y >= b.min.y - pad && t.min.z <= b.max.z + pad && t.max.z >= b.min.z - pad
         }

@@ -148,7 +148,7 @@ struct ExploreView: View {
 
     @ViewBuilder private var thingiverse: some View {
         SectionHeading(title: "Thingiverse",
-                       subtitle: explore.query.isEmpty ? "Popular right now" : "Results for \u{201C}\(explore.query)\u{201D}") {
+                       subtitle: explore.lastQuery.isEmpty ? "Popular right now" : "Results for \u{201C}\(explore.lastQuery)\u{201D}") {
             if explore.searching && !explore.results.isEmpty {
                 ProgressView().controlSize(.small)
             }
@@ -175,7 +175,7 @@ struct ExploreView: View {
                 }
                 .transition(.opacity)
             } else if explore.results.isEmpty && explore.searchError == nil {
-                ContentUnavailableView.search(text: explore.query)
+                ContentUnavailableView.search(text: explore.lastQuery)
                     .frame(minHeight: 220)
             } else {
                 LazyVGrid(columns: columns, spacing: 24) {

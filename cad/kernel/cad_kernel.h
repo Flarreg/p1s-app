@@ -198,6 +198,8 @@ typedef struct {
     double bbox_min[3], bbox_max[3];
 } CadProperties;
 int32_t cad_properties(const CadShape *s, CadProperties *out);
+/// The shape's bounding box, quickly (no mass properties). 0 if empty.
+int32_t cad_bounds(const CadShape *s, double lo[3], double hi[3]);
 /// Minimum distance between two shapes, with the closest points.
 double cad_distance(const CadShape *a, const CadShape *b, double p1[3], double p2[3]);
 

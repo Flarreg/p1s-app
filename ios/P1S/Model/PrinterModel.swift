@@ -230,6 +230,13 @@ final class PrinterModel {
         observer = nil
         status = nil
         connection = .closed
+        // Nothing from the old printer carries over to the next one.
+        cameraImage = nil
+        cameraMessage = nil
+        watchVerdict = nil
+        watchAlert = nil
+        watchJob = nil
+        lastSent = nil
     }
 
     func reconnect() {
@@ -324,6 +331,9 @@ final class PrinterModel {
     func startPrint(_ data: Data, fileName: String, request: PrintRequest,
                     progress: @escaping @MainActor (Double) -> Void) async throws -> CommandResult {
         guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
+        // The upload reports every chunk; a hop to the main actor for each
+        // would queue thousands of updates for a large file. Only whole
+        // tenths of a percent, and the end, go through.
         let bridge = ProgressBridge { sent, total in
             let fraction = total == 0 ? 0 : Double(sent) / Double(total)
             Task { @MainActor in progress(fraction) }
@@ -358,8 +368,12 @@ final class PrinterModel {
 
     // MARK: Camera
 
+    /// Which screen started the camera, when it says; see `stopCamera`.
+    @ObservationIgnored private var cameraOwner: UUID?
+
     /// A screen wants the camera.
-    func startCamera() {
+    func startCamera(owner: UUID? = nil) {
+        cameraOwner = owner
         cameraWanted = true
         cameraMessage = nil
         if cameraOptOutJob != nil { cameraOptOutJob = nil }
@@ -371,7 +385,11 @@ final class PrinterModel {
     /// The screen is done with the camera, or the person pressed Stop. The
     /// stream keeps running when detection is watching a print and the
     /// person didn't stop it themselves.
-    func stopCamera(byPerson: Bool = false) {
+    /// With `owner`, only stops when that screen still has the camera, so a
+    /// screen closing after another one opened it doesn't turn it off.
+    func stopCamera(byPerson: Bool = false, owner: UUID? = nil) {
+        if let owner, owner != cameraOwner { return }
+        cameraOwner = nil
         cameraWanted = false
         cameraRunning = false
         if byPerson, let job = status?.jobName { cameraOptOutJob = job }
@@ -638,6 +656,15 @@ private final class CameraBridge: CameraObserver, @unchecked Sendable {
 
 private final class ProgressBridge: ProgressObserver, @unchecked Sendable {
     private let handler: (UInt64, UInt64) -> Void
+    private let lock = NSLock()
+    private var lastStep: UInt64 = .max
     init(_ handler: @escaping (UInt64, UInt64) -> Void) { self.handler = handler }
-    func onProgress(sentBytes: UInt64, totalBytes: UInt64) { handler(sentBytes, totalBytes) }
+    func onProgress(sentBytes: UInt64, totalBytes: UInt64) {
+        let step = totalBytes == 0 ? 0 : sentBytes * 1000 / totalBytes
+        lock.lock()
+        let changed = step != lastStep
+        lastStep = step
+        lock.unlock()
+        if changed || sentBytes == totalBytes { handler(sentBytes, totalBytes) }
+    }
 }

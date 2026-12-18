@@ -500,11 +500,12 @@ struct TrayView: View {
 
 private struct CameraPanel: View {
     @Environment(PrinterModel.self) private var model
+    @State private var id = UUID()
 
     var body: some View {
         Panel(title: "Camera") {
             Button(model.cameraRunning ? "Stop" : "Start") {
-                model.cameraRunning ? model.stopCamera(byPerson: true) : model.startCamera()
+                model.cameraRunning ? model.stopCamera(byPerson: true) : model.startCamera(owner: id)
             }
             .buttonStyle(.borderless)
         } content: {
@@ -528,6 +529,9 @@ private struct CameraPanel: View {
             .aspectRatio(16 / 9, contentMode: .fit)
             .animation(.dsSpring, value: model.cameraRunning)
         }
+        // Decoding frames nobody sees costs battery: stop when the dashboard
+        // goes away, unless another screen has the camera by then.
+        .onDisappear { model.stopCamera(owner: id) }
     }
 }
 

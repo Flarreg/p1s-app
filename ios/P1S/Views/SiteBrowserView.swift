@@ -83,6 +83,7 @@ struct SiteBrowserView: View {
                 .padding(.leading, 12)
                 .padding(.trailing, 30)
                 .opacity(addressFocused ? 1 : 0)
+                .accessibilityHidden(!addressFocused)
             if addressFocused {
                 if !address.isEmpty {
                     HStack {
@@ -243,7 +244,11 @@ struct SiteBrowserView: View {
                 if let tab = browser.selected { browser.close(tab) }
             }
             .keyboardShortcut("w", modifiers: .command)
-            Button("Close browser") { browser.isPresented = false }.keyboardShortcut(.escape, modifiers: [])
+            Button("Close browser") {
+                // Escape first leaves the address field, as in Safari.
+                if addressFocused { addressFocused = false } else { browser.isPresented = false }
+            }
+            .keyboardShortcut(.escape, modifiers: [])
         }
         .opacity(0)
         .frame(width: 0, height: 0)

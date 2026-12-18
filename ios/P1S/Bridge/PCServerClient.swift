@@ -37,8 +37,12 @@ final class PCServerClient: NSObject, URLSessionDelegate, @unchecked Sendable {
     private var frameInFlight = false
     /// After a failure, frames stay on the iPad until then.
     private var offlineUntil: Date = .distantPast
-    private(set) var lastError: String?
-    private(set) var framesSent = 0
+    private var _lastError: String?
+    private var _framesSent = 0
+    /// Why the last frame stayed on the iPad, if it did.
+    var lastError: String? { lock.withLock { _lastError } }
+    /// Frames the PC has measured since launch.
+    var framesSent: Int { lock.withLock { _framesSent } }
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -99,7 +103,10 @@ final class PCServerClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         let pairSession = URLSession(configuration: .ephemeral, delegate: checker, delegateQueue: nil)
         defer { pairSession.finishTasksAndInvalidate() }
 
-        var request = URLRequest(url: URL(string: url + "/v1/pair")!)
+        guard let endpoint = URL(string: url + "/v1/pair") else {
+            throw PairFailure.message("\(url) isn't an address the app can use")
+        }
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 10
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -127,13 +134,17 @@ final class PCServerClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         if let encoded = try? JSONEncoder().encode(pairing) {
             UserDefaults.standard.set(encoded, forKey: Self.pairingKey)
         }
-        lock.lock()
-        self.pairing = pairing
-        self.token = token
-        offlineUntil = .distantPast
-        lastError = nil
-        lock.unlock()
+        remember(pairing, token: token)
         return pairing
+    }
+
+    private func remember(_ pairing: PCPairing, token: String) {
+        lock.withLock {
+            self.pairing = pairing
+            self.token = token
+            offlineUntil = .distantPast
+            _lastError = nil
+        }
     }
 
     func unpair() {
@@ -160,6 +171,10 @@ final class PCServerClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         let hasPort: Bool
         if s.hasPrefix("[") {
             hasPort = s.contains("]:")
+        } else if s.filter({ $0 == ":" }).count > 1 {
+            // A bare IPv6 address needs brackets before a port can follow.
+            s = "[\(s)]"
+            hasPort = false
         } else {
             hasPort = s.split(separator: ":").count == 2 && Int(s.split(separator: ":")[1]) != nil
         }
@@ -177,7 +192,8 @@ final class PCServerClient: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     func health() async throws -> Health {
         guard let p = current, let token = deviceToken else { throw PairFailure.message("Not paired") }
-        var request = URLRequest(url: URL(string: p.url + "/v1/health")!)
+        guard let endpoint = URL(string: p.url + "/v1/health") else { throw PairFailure.message("Pair again") }
+        var request = URLRequest(url: endpoint)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 5
         let (data, response) = try await session.data(for: request)
@@ -232,12 +248,12 @@ final class PCServerClient: NSObject, URLSessionDelegate, @unchecked Sendable {
         lock.lock()
         frameInFlight = false
         if ok {
-            framesSent += 1
-            lastError = nil
+            _framesSent += 1
+            _lastError = nil
         } else {
             // A sleeping PC costs one timeout a minute, not one per frame.
             offlineUntil = Date().addingTimeInterval(60)
-            lastError = error?.localizedDescription ?? (status == 401 ? "The PC no longer knows this iPad" : "HTTP \(status)")
+            _lastError = error?.localizedDescription ?? (status == 401 ? "The PC no longer knows this iPad" : "HTTP \(status)")
         }
         lock.unlock()
     }

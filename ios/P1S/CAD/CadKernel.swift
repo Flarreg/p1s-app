@@ -393,6 +393,14 @@ enum Kernel {
         return MassProperties(volume: p.volume, area: p.area, center: v3(p.center), min: v3(p.bbox_min), max: v3(p.bbox_max))
     }
 
+    /// The bounding box alone, without the volume and area integration
+    /// `properties` does: cheap enough to call after every feature.
+    static func bounds(_ s: BRep) -> (min: V3, max: V3)? {
+        var lo = [Double](repeating: 0, count: 3), hi = [Double](repeating: 0, count: 3)
+        guard cad_bounds(s.raw, &lo, &hi) != 0 else { return nil }
+        return (V3(lo[0], lo[1], lo[2]), V3(hi[0], hi[1], hi[2]))
+    }
+
     /// The shortest distance between two shapes and where it is.
     static func distance(_ a: BRep, _ b: BRep) -> (distance: Double, a: V3, b: V3)? {
         var p1 = [Double](repeating: 0, count: 3), p2 = [Double](repeating: 0, count: 3)

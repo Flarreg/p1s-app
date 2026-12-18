@@ -1399,6 +1399,18 @@ int32_t cad_properties(const CadShape *s, CadProperties *out) {
     });
 }
 
+int32_t cad_bounds(const CadShape *s, double lo[3], double hi[3]) {
+    return guard_int("Measure", [&]() -> int32_t {
+        // The quick box (from the geometry's own bounds, slightly loose)
+        // is enough for sizing "through all"; no volume integration.
+        Bnd_Box b;
+        BRepBndLib::Add(s->shape, b, Standard_False);
+        if (b.IsVoid()) return 0;
+        b.Get(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+        return 1;
+    });
+}
+
 double cad_distance(const CadShape *a, const CadShape *b, double p1[3], double p2[3]) {
     g_error.clear();
     try {

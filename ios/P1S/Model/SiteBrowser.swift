@@ -70,14 +70,10 @@ final class SiteBrowser {
             let samePage = preloaded && spareSite?.url == url
             let tab = BrowserTab(source: source, url: url, webView: makeWebView(), browser: self, load: !samePage)
             UserDefaults.standard.set(source.id, forKey: PrefKey.browserLastSite)
-            if Self.blocker == nil, blocksTrackers {
-                // The first site can open before the rules are ready; they
-                // apply from its next page.
-                Task {
-                    if let list = await Self.loadBlocker() {
-                        tab.webView.configuration.userContentController.add(list)
-                    }
-                }
+            if blocksTrackers {
+                // A page that opened before the rules were ready gets them
+                // from its next load.
+                Task { await setBlocking(true, on: tab.webView) }
             }
             tabs.append(tab)
             select(tab)
@@ -146,6 +142,10 @@ final class SiteBrowser {
 
     private func makeConfiguration() -> WKWebViewConfiguration {
         let config = Self.configuration()
+        if let list = Self.blocker, blocksTrackers {
+            config.userContentController.add(list)
+            blocked.add(config.userContentController)
+        }
         config.userContentController.add(links, name: LinkFinder.name)
         config.userContentController.addUserScript(LinkFinder.script)
         links.browser = self
@@ -213,19 +213,37 @@ final class SiteBrowser {
                 UserDefaults.standard.set(newValue, forKey: PrefKey.browserBlockTrackers)
             }
             Task {
-                let list = await Self.loadBlocker()
-                for tab in self.tabs {
-                    let controller = tab.webView.configuration.userContentController
-                    if let list {
-                        if newValue { controller.add(list) } else { controller.remove(list) }
-                    }
+                for tab in self.tabs where await self.setBlocking(newValue, on: tab.webView) {
                     tab.webView.reload()
                 }
+                // The spare was set up for the old choice.
+                self.spare = nil
+                self.spareSite = nil
             }
         }
     }
 
     private static var blocker: WKContentRuleList?
+    /// Content controllers that have the rule list, so it's never added twice.
+    @ObservationIgnored private let blocked = NSHashTable<WKUserContentController>.weakObjects()
+
+    /// Add or remove the rule list on one page. Returns whether anything changed.
+    @discardableResult
+    private func setBlocking(_ on: Bool, on webView: WKWebView) async -> Bool {
+        guard let list = await Self.loadBlocker() else { return false }
+        let controller = webView.configuration.userContentController
+        if on, !blocked.contains(controller) {
+            controller.add(list)
+            blocked.add(controller)
+            return true
+        }
+        if !on, blocked.contains(controller) {
+            controller.remove(list)
+            blocked.remove(controller)
+            return true
+        }
+        return false
+    }
 
     /// Third-party ad and tracking hosts. Model sites are heavy with them,
     /// and skipping them is most of the speed-up on an A14.
@@ -302,9 +320,6 @@ final class SiteBrowser {
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.allowsInlineMediaPlayback = true
         config.dataDetectorTypes = []
-        if let blocker, UserDefaults.standard.object(forKey: PrefKey.browserBlockTrackers) as? Bool ?? true {
-            config.userContentController.add(blocker)
-        }
         return config
     }
 }
@@ -402,6 +417,7 @@ final class BrowserTab: Identifiable {
 
     fileprivate func tearDown() {
         observations.removeAll()
+        webView.scrollView.refreshControl = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: LinkFinder.name)
         webView.stopLoading()
         delegate.cancelAll()
@@ -506,8 +522,15 @@ private final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     /// The page's process was ended (often by iOS for memory): load it again
     /// rather than leave a blank page.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // A page that keeps crashing would reload forever: once a minute at most.
+        if let last = lastRestart, Date.now.timeIntervalSince(last) < 60 {
+            browser?.flash("This page keeps closing. Pull down to try again.", seconds: 5)
+            return
+        }
+        lastRestart = .now
         webView.reload()
     }
+    private var lastRestart: Date?
 
     /// Links that open a new window (target="_blank") open in this tab.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -583,7 +606,9 @@ private final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        if let url = forget(download)?.url {
+        // Downloads turned down in decideDestination were already reported.
+        guard let file = forget(download) else { return }
+        if let url = file.url {
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
         }
         browser?.downloadEnded("Download failed: \(error.localizedDescription)")
@@ -608,7 +633,7 @@ private final class LinkFinder: NSObject, WKScriptMessageHandler {
     /// anything. Rescans at most every 0.8 s while the page changes.
     static let script = WKUserScript(source: """
     (function () {
-      var ext = /\\.(3mf|stl|obj|step|stp|zip|ply|amf|gltf|glb|off|7z|rar)$/i;
+      var ext = /\\.(3mf|stl|obj|step|stp|ply|off|amf|gltf|glb|zip|tar|tgz|gz)$/i;
       var last = "", timer = null;
       function scan() {
         timer = null;
@@ -618,7 +643,8 @@ private final class LinkFinder: NSObject, WKScriptMessageHandler {
           var a = links[i], u;
           try { u = new URL(a.href, location.href); } catch (e) { continue; }
           if (u.protocol !== "https:" && u.protocol !== "http:") continue;
-          var file = decodeURIComponent(u.pathname.split("/").pop() || "");
+          var file = u.pathname.split("/").pop() || "";
+          try { file = decodeURIComponent(file); } catch (e) {}
           var named = a.getAttribute("download") || "";
           if (!ext.test(file) && !ext.test(named)) continue;
           if (seen[u.href]) continue;

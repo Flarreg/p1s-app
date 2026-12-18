@@ -5,6 +5,9 @@ struct CameraView: View {
     @AppStorage(PrefKey.cameraAutoStart) private var autoStart = true
     @State private var fullScreen = false
     @Environment(\.scenePhase) private var scenePhase
+    @State private var id = UUID()
+    /// On screen: a tab kept alive in the background must not start the camera.
+    @State private var visible = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -23,7 +26,7 @@ struct CameraView: View {
                         Text(model.cameraMessage ?? "Camera is off")
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
-                        Button("Start camera") { model.startCamera() }
+                        Button("Start camera") { model.startCamera(owner: id) }
                             .primaryActionStyle()
                     }
                     .foregroundStyle(.white)
@@ -83,14 +86,20 @@ struct CameraView: View {
             }
             .accessibilityLabel("Chamber light")
         }
-        .onAppear { if autoStart { model.startCamera() } }
+        .onAppear {
+            visible = true
+            if autoStart { model.startCamera(owner: id) }
+        }
         // A full-screen cover hides this view without leaving it, so keep the
         // stream running for the cover.
-        .onDisappear { if !fullScreen { model.stopCamera() } }
+        .onDisappear {
+            visible = false
+            if !fullScreen { model.stopCamera(owner: id) }
+        }
         // The app stops the camera in the background; pick it up again on
         // return when this screen is the one showing.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active && autoStart { model.startCamera() }
+            if phase == .active && autoStart && visible { model.startCamera(owner: id) }
         }
     }
 

@@ -428,7 +428,25 @@ final class CadStore {
         }
     }
 
+    /// Drawn sketches by feature, with what they were drawn from. Meshing a
+    /// sketch's regions goes through the kernel, so an unchanged sketch is
+    /// reused instead of being drawn again on every rebuild (every drag
+    /// step of an extrude, say). Only touched on `Kernel.queue`.
+    nonisolated(unsafe) private static var drawnSketches: [UUID: (frame: CadFrame, data: SketchData, name: String, scene: SceneSketch)] = [:]
+
     nonisolated private static func sceneSketch(_ f: CadFeature, _ sk: BuiltSketch) -> SceneSketch {
+        if let hit = drawnSketches[f.id], hit.frame == sk.frame, hit.name == f.name, hit.data == sk.data {
+            var scene = hit.scene
+            scene.report = sk.report
+            return scene
+        }
+        let scene = drawSketch(f, sk)
+        if drawnSketches.count > 64 { drawnSketches.removeAll() }
+        drawnSketches[f.id] = (sk.frame, sk.data, f.name, scene)
+        return scene
+    }
+
+    nonisolated private static func drawSketch(_ f: CadFeature, _ sk: BuiltSketch) -> SceneSketch {
         var regions: [SceneRegion] = []
         for r in sk.regions {
             var tris: [Float] = []

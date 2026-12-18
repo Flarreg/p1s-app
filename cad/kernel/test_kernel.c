@@ -453,6 +453,14 @@ int main(void) {
         CHECK(!cad_coil((double[3]){0, 0, 0}, (double[3]){0, 0, 1}, 10, 1.5, 25, 1, 0), "touching turns refused");
     }
 
+    // Quick bounds of a box.
+    {
+        CadShape *bx = cad_box((double[3]){1, 2, 3}, 10, 20, 30);
+        double lo[3], hi[3];
+        CHECK(bx && cad_bounds(bx, lo, hi) == 1, "bounds: %s", cad_last_error());
+        CHECK(NEAR(lo[0], 1, 0.01) && NEAR(hi[2], 33, 0.01), "bounds values %f %f", lo[0], hi[2]);
+    }
+
     // Errors come back as messages, not crashes.
     CadShape *bad = cad_fillet(box, (int32_t[1]){999}, 1, 1, 0);
     CHECK(!bad && cad_last_error()[0], "bad edge id gives an error");

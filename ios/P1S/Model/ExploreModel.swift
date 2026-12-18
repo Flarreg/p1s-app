@@ -58,7 +58,8 @@ final class ExploreModel {
     private let library: LibraryModel
     private let explore: Explore
     private var page: UInt32 = 1
-    private var lastQuery = ""
+    /// The search the results are for; `query` is what is typed now.
+    private(set) var lastQuery = ""
     /// Bumped by each new search, so a slow older one can't add its
     /// results to the new list.
     private var searchGeneration = 0
@@ -159,7 +160,11 @@ final class ExploreModel {
     /// Download the best file for this model, slice it if needed, save it to
     /// the library and print it.
     func print(_ model: RemoteModel) async {
-        guard stages[model.id] == nil, let lib = library.printLibrary else { return }
+        guard stages[model.id] == nil else { return }
+        guard let lib = library.printLibrary else {
+            printer.show(text: "The library couldn't open, so \(model.name) has nowhere to be saved", isError: true)
+            return
+        }
         stages[model.id] = .downloading
         defer { stages[model.id] = nil }
         do {
@@ -187,7 +192,21 @@ final class ExploreModel {
     /// elsewhere: same steps as `print`. With `print` false it's only saved
     /// to the library (Library › Add a file).
     func importAndPrint(_ data: Data, fileName: String, pageURL: String?, print: Bool = true) async {
-        guard importStage == nil, let lib = library.printLibrary else { return }
+        // One at a time: a second file dropped or downloaded during an
+        // import waits its turn instead of being lost.
+        let previous = importChain
+        let task = Task { await previous?.value; await runImport(data, fileName: fileName, pageURL: pageURL, print: print) }
+        importChain = task
+        await task.value
+    }
+
+    private var importChain: Task<Void, Never>?
+
+    private func runImport(_ data: Data, fileName: String, pageURL: String?, print: Bool) async {
+        guard let lib = library.printLibrary else {
+            printer.show(text: "The library couldn't open, so \(fileName) wasn't saved", isError: true)
+            return
+        }
         let token = UUID()
         importToken = token
         importStage = .unpacking
@@ -223,9 +242,9 @@ final class ExploreModel {
 
     private func markSent(_ id: String) {
         justSent.insert(id)
-        Task {
+        Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
-            justSent.remove(id)
+            self?.justSent.remove(id)
         }
     }
 

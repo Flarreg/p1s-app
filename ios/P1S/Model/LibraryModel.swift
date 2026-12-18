@@ -503,8 +503,19 @@ final class LibraryModel {
     }
 }
 
+/// Passes on upload progress in tenths of a percent, not every chunk, so a
+/// large file doesn't queue thousands of main-actor updates.
 private final class QueueProgressBridge: ProgressObserver, @unchecked Sendable {
     private let handler: (UInt64, UInt64) -> Void
+    private let lock = NSLock()
+    private var lastStep: UInt64 = .max
     init(_ handler: @escaping (UInt64, UInt64) -> Void) { self.handler = handler }
-    func onProgress(sentBytes: UInt64, totalBytes: UInt64) { handler(sentBytes, totalBytes) }
+    func onProgress(sentBytes: UInt64, totalBytes: UInt64) {
+        let step = totalBytes == 0 ? 0 : sentBytes * 1000 / totalBytes
+        lock.lock()
+        let changed = step != lastStep
+        lastStep = step
+        lock.unlock()
+        if changed || sentBytes == totalBytes { handler(sentBytes, totalBytes) }
+    }
 }

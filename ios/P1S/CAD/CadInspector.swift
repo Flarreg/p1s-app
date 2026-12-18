@@ -77,7 +77,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .sphere: .primitive(PrimitiveFeature(kind: .sphere))
         case .cone: .primitive(PrimitiveFeature(kind: .cone))
         case .torus: .primitive(PrimitiveFeature(kind: .torus))
-        case .coil: .primitive(PrimitiveFeature(kind: .coil, radius: 10, radius2: 1, height: 25))
+        case .coil: .primitive(PrimitiveFeature(kind: .coil, radius: 10, radius2: 1, height: 25, pitch: 5, leftHand: false))
         case .plane: .plane(PlaneFeature())
         case .joint: .joint(JointFeature())
         case .sheetMetal: .sheetMetal(SheetMetalFeature(profile: profile))
