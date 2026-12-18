@@ -482,19 +482,15 @@ extension SketchEditorModel {
             return
         }
         let u = simd_normalize(b - a)
-        func reflect(_ q: SIMD2<Double>) -> SIMD2<Double> {
-            let v = q - a
-            return a + u * (2 * simd_dot(v, u)) - v
-        }
-        func onAxis(_ q: SIMD2<Double>) -> Bool { abs(cross2(q - a, u)) < 1e-7 }
         change { d in
             var map: [Int: Int] = [:]
             func image(_ i: Int?) -> Int? {
                 guard let i, d.points.indices.contains(i) else { return nil }
                 if let m = map[i] { return m }
                 let q = d.points[i].v
-                if onAxis(q) { map[i] = i; return i }
-                let n = d.addPoint(reflect(q))
+                if abs(cross2(q - a, u)) < 1e-7 { map[i] = i; return i }
+                let v = q - a
+                let n = d.addPoint(a + u * (2 * simd_dot(v, u)) - v)
                 map[i] = n
                 d.constraints.append(SketchConstraint(kind: .symmetric, p: i, q: n, line: axis))
                 return n
