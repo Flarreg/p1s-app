@@ -279,6 +279,9 @@ final class CadBuilder: @unchecked Sendable {
         case .plane(let p):
             s.planes[f.id] = try datumFrame(p, s)
 
+        case .joint(let j):
+            try applyJoint(j, &s)
+
         case .importSTEP(let imp):
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(f.id.uuidString).step")
             try imp.data.write(to: url)

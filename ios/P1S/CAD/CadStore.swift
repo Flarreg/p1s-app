@@ -117,6 +117,7 @@ struct EditSession: Equatable {
 
 enum PickField: String, Equatable {
     case profile, profiles, path, axis, edges, faces, face, plane, bodies, target, tools, features, direction, direction2
+    case jointMoving, jointFixed
 }
 
 struct CadDocSummary: Codable, Identifiable, Equatable {

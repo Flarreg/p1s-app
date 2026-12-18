@@ -29,6 +29,7 @@ struct CadView: View {
     @State private var renamingFeature: CadFeature?
     @State private var featureName = ""
     @State private var showParameters = false
+    @State private var showInterference = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -59,6 +60,7 @@ struct CadView: View {
         }
         .sheet(item: $exportFile) { file in ShareSheet(url: file.url).ignoresSafeArea() }
         .sheet(isPresented: $showParameters) { ParametersView(store: store) }
+        .sheet(isPresented: $showInterference) { InterferenceSheet(store: store) }
         .fileImporter(isPresented: $importing, allowedContentTypes: stepTypes) { result in importSTEP(result) }
         .alert("Rename design", isPresented: $renamingDoc) {
             TextField("Name", text: $docName)
@@ -327,6 +329,9 @@ struct CadView: View {
                         extra: [.box, .cylinder, .sphere, .cone, .torus])
             featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .pushPull, .split, .combine, .move])
             featureMenu("Pattern", "square.grid.3x3", [.pattern, .mirror])
+            Button { store.start(.joint) } label: { Label("Joint", systemImage: "link") }
+                .help("Place one body against another with a joint")
+                .disabled(store.edit != nil || store.scene.bodies.count < 2)
 
             Button { showParameters = true } label: { Label("Parameters", systemImage: "function") }
                 .help("Named values that drive dimensions and features")
@@ -335,6 +340,9 @@ struct CadView: View {
             Menu {
                 Toggle(isOn: $measuring) { Label("Measure", systemImage: "ruler") }
                 Toggle(isOn: $sectionOn) { Label("Section view", systemImage: "square.split.diagonal") }
+                Divider()
+                Button { showInterference = true } label: { Label("Check Interference", systemImage: "exclamationmark.triangle") }
+                    .disabled(store.scene.bodies.filter { !$0.hidden }.count < 2)
             } label: {
                 Label("Inspect", systemImage: "ruler")
             }

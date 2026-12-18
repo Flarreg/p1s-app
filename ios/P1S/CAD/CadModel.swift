@@ -585,6 +585,7 @@ enum FeatureKind: Codable, Equatable {
     case move(MoveFeature)
     case importSTEP(ImportFeature)
     case plane(PlaneFeature)
+    case joint(JointFeature)
 
     var typeName: String {
         switch self {
@@ -606,6 +607,7 @@ enum FeatureKind: Codable, Equatable {
         case .move: "Move"
         case .importSTEP: "Import"
         case .plane: "Plane"
+        case .joint(let j): "\(j.kind.title) joint"
         }
     }
 
@@ -629,6 +631,7 @@ enum FeatureKind: Codable, Equatable {
         case .move: "move.3d"
         case .importSTEP: "square.and.arrow.down"
         case .plane: "square.dashed"
+        case .joint: "link"
         }
     }
 

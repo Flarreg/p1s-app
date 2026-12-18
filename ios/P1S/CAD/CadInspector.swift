@@ -9,7 +9,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
     case extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, pushPull
     case pattern, mirror, combine, split, move
     case box, cylinder, sphere, cone, torus
-    case plane
+    case plane, joint
 
     var id: String { rawValue }
 
@@ -35,6 +35,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .cone: "Cone"
         case .torus: "Torus"
         case .plane: "Construction Plane"
+        case .joint: "Joint"
         }
     }
 
@@ -62,6 +63,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .cone: .primitive(PrimitiveFeature(kind: .cone))
         case .torus: .primitive(PrimitiveFeature(kind: .torus))
         case .plane: .plane(PlaneFeature())
+        case .joint: .joint(JointFeature())
         }
     }
 }
@@ -164,6 +166,12 @@ extension CadStore {
                 x.base = PlaneRef(base: .datum(d), offset: 10)
             }
             kind = .plane(x)
+        case .joint(var x):
+            let origins = picks.compactMap { jointOrigin(for: $0) }
+            if let m = origins.first { x.moving = m }
+            if origins.count > 1, let f = origins.last, jointBody(f) != jointBody(x.moving) { x.fixed = f }
+            kind = .joint(x)
+            field = !x.moving.isSet ? .jointMoving : !x.fixed.isSet ? .jointFixed : nil
         default:
             break
         }
@@ -184,6 +192,7 @@ extension CadStore {
         case .plane: return [.planarFaces, .datums]
         case .bodies, .target, .tools: return .bodies
         case .features: return []
+        case .jointMoving, .jointFixed: return [.faces, .edges]
         }
     }
 
@@ -318,6 +327,23 @@ extension CadStore {
         case (.axis, .plane(var x)):
             if let a = axis() { x.axis = a; nextField = nil }
             kind = .plane(x)
+        case (.jointMoving, .joint(var x)):
+            if let o = jointOrigin(for: pick) {
+                x.moving = o
+                if x.fixed.isSet, jointBody(x.fixed) == jointBody(o) { x.fixed = JointOrigin() }
+                nextField = x.fixed.isSet ? nil : .jointFixed
+            }
+            kind = .joint(x)
+        case (.jointFixed, .joint(var x)):
+            if let o = jointOrigin(for: pick) {
+                guard jointBody(o) != jointBody(x.moving) else {
+                    message = "Pick a face or edge on the other body"
+                    return
+                }
+                x.fixed = o
+                nextField = x.moving.isSet ? nil : .jointMoving
+            }
+            kind = .joint(x)
         case (.bodies, .pattern(var x)):
             if let b = pick.body { toggle(&x.bodies, b); x.features = [] }
             kind = .pattern(x)
@@ -342,6 +368,22 @@ extension CadStore {
         updateEdit { $0.kind = kind }
         if nextField != field { setField(nextField) }
     }
+
+    /// A joint origin from a tap: a flat or round face, or a straight or round edge.
+    func jointOrigin(for pick: CadPick) -> JointOrigin? {
+        switch pick {
+        case .face(let b, let f):
+            guard let info = faceInfo(pick), info.planar || info.cylindrical, let r = faceRef(b, f) else { return nil }
+            return JointOrigin(face: r)
+        case .edge(let b, let e):
+            guard let info = edgeInfo(pick), info.kind <= 1, let r = edgeRef(b, e) else { return nil }
+            return JointOrigin(edge: r)
+        default:
+            return nil
+        }
+    }
+
+    func jointBody(_ o: JointOrigin) -> Int? { o.face?.body ?? o.edge?.body }
 
     /// Adds or removes a feature from a pattern or mirror, from the timeline.
     func toggleFeatureInEdit(_ id: UUID) {
@@ -425,6 +467,7 @@ struct CadInspector: View {
         case .combine(let x): !x.tools.isEmpty
         case .move(let x): !x.bodies.isEmpty
         case .plane(let x): x.kind != .midplane || x.faces.count == 2
+        case .joint(let x): x.moving.isSet && x.fixed.isSet
         default: true
         }
     }
@@ -658,6 +701,9 @@ struct CadInspector: View {
             Section {
                 Toggle("Flip normal", isOn: x.base.flip)
             }
+        case .joint(let v):
+            let x = bind(v, { .joint($0) }, { guard case .joint(let y) = $0 else { return nil }; return y })
+            jointContent(v, x, e)
         case .sketch, .importSTEP:
             EmptyView()
         }
@@ -837,5 +883,89 @@ struct NumberField: View {
             }
         }
         if v != value { value = v } else { refresh() }
+    }
+}
+
+// MARK: - Joints
+
+extension CadInspector {
+    private func originSummary(_ o: JointOrigin) -> String {
+        if let f = o.face { return "Face on \(bodyName(f.body))" }
+        if let ed = o.edge { return "Edge on \(bodyName(ed.body))" }
+        return "Tap a face or edge"
+    }
+
+    @ViewBuilder
+    fileprivate func jointContent(_ v: JointFeature, _ x: Binding<JointFeature>, _ e: EditSession) -> some View {
+        Section {
+            Picker("Type", selection: x.kind) {
+                ForEach(JointKind.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+            }
+            .pickerStyle(.menu)
+        }
+        Section {
+            pickRow("Moving part", originSummary(v.moving), .jointMoving, e)
+            pickRow("Attach to", originSummary(v.fixed), .jointFixed, e)
+        } footer: {
+            Text("Pick a flat or round face, or a straight or round edge, on each body. The first body moves.")
+        }
+        if v.kind == .revolute || v.kind == .slider || v.kind == .cylindrical || v.kind == .rigid {
+            Section {
+                Picker(v.kind == .slider ? "Slide along" : "Turn about", selection: x.axis) {
+                    ForEach(JointAxis.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        Section("Position") {
+            switch v.kind {
+            case .rigid:
+                NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true, key: "angle")
+            case .revolute:
+                JointDriveRow(store: store, value: v.angle, range: (v.minimum ?? -180)...(v.maximum ?? 180), unit: "°")
+                NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true, key: "angle")
+            case .slider:
+                JointDriveRow(store: store, value: v.distance, range: (v.minimum ?? -50)...(v.maximum ?? 50), unit: "mm")
+                NumberField(title: "Distance", value: x.distance, allowNegative: true, key: "distance")
+            case .cylindrical:
+                JointDriveRow(store: store, value: v.angle, range: (v.minimum ?? -180)...(v.maximum ?? 180), unit: "°")
+                NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true, key: "angle")
+                NumberField(title: "Distance", value: x.distance, allowNegative: true, key: "distance")
+            case .planar:
+                NumberField(title: "X", value: x.distance, allowNegative: true, key: "distance")
+                NumberField(title: "Y", value: x.distance2, allowNegative: true, key: "distance2")
+                NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true, key: "angle")
+            case .ball:
+                NumberField(title: "Yaw", value: x.angle, unit: "°", allowNegative: true, key: "angle")
+                NumberField(title: "Pitch", value: x.pitch, unit: "°", allowNegative: true, key: "pitch")
+                NumberField(title: "Roll", value: x.roll, unit: "°", allowNegative: true, key: "roll")
+            }
+            NumberField(title: "Gap", value: x.offset, allowNegative: true, key: "offset")
+            Toggle("Flip", isOn: x.flip)
+        }
+        if v.kind == .revolute || v.kind == .slider || v.kind == .cylindrical {
+            Section("Limits") {
+                Toggle("Limit motion", isOn: Binding(
+                    get: { v.minimum != nil },
+                    set: { on in
+                        var j = v
+                        if on {
+                            let angle = v.kind.drivesAngle
+                            j.minimum = angle ? 0 : 0
+                            j.maximum = angle ? 90 : 20
+                        } else {
+                            j.minimum = nil
+                            j.maximum = nil
+                        }
+                        x.wrappedValue = j
+                    }))
+                if v.minimum != nil {
+                    NumberField(title: "Minimum", value: Binding(get: { v.minimum ?? 0 }, set: { x.wrappedValue.minimum = $0 }),
+                                unit: v.kind.drivesAngle ? "°" : "mm", allowNegative: true)
+                    NumberField(title: "Maximum", value: Binding(get: { v.maximum ?? 0 }, set: { x.wrappedValue.maximum = $0 }),
+                                unit: v.kind.drivesAngle ? "°" : "mm", allowNegative: true)
+                }
+            }
+        }
     }
 }
