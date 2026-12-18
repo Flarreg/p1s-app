@@ -54,7 +54,7 @@ struct ExploreView: View {
         .task {
             // Start the browser's web processes once the tab has drawn.
             try? await Task.sleep(for: .seconds(1))
-            explore.browser.prewarm()
+            explore.prewarmBrowser()
         }
     }
 

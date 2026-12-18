@@ -46,6 +46,9 @@ struct SiteBrowserView: View {
             addressField.frame(maxWidth: 620)
             Spacer(minLength: 8)
 
+            if let tab = browser.selected, !tab.modelLinks.isEmpty {
+                filesMenu(tab)
+            }
             if let tab = browser.selected {
                 Button { tab.reloadOrStop() } label: {
                     Image(systemName: tab.isLoading ? "xmark" : "arrow.clockwise")
@@ -133,6 +136,23 @@ struct SiteBrowserView: View {
     private func beginEditing() {
         address = browser.selected?.url?.absoluteString ?? ""
         addressFocused = true
+    }
+
+    /// Every model file linked on the page; one tap downloads and prints.
+    private func filesMenu(_ tab: BrowserTab) -> some View {
+        Menu {
+            Section("Files on this page") {
+                ForEach(tab.modelLinks) { link in
+                    Button(link.name, systemImage: "arrow.down.circle") { tab.download(link) }
+                }
+            }
+        } label: {
+            Label("Files \(tab.modelLinks.count)", systemImage: "arrow.down.circle")
+                .labelStyle(.titleAndIcon)
+                .font(.subheadline.weight(.semibold))
+        }
+        .disabled(browser.downloading)
+        .accessibilityLabel("\(tab.modelLinks.count) model files on this page")
     }
 
     private var moreMenu: some View {

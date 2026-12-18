@@ -142,6 +142,13 @@ final class ExploreModel {
         browser.open(source, url: url)
     }
 
+    /// Get the browser ready, loading the site used last time.
+    func prewarmBrowser() {
+        let last = browser.lastSiteID.flatMap { id in browserSources.first { $0.id == id } }
+        let preload = last.flatMap { source in browseURL(for: source).map { (source: source, url: $0) } }
+        browser.prewarm(preload: preload)
+    }
+
     func browseURL(for source: ExploreSource) -> URL? {
         let text = exploreBrowseUrl(sourceId: source.id, query: query) ?? source.homeUrl
         return URL(string: text)

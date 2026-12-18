@@ -32,12 +32,16 @@ final class SiteBrowser {
     static let maxTabs = 4
 
     @ObservationIgnored private var spare: WKWebView?
+    /// The site and page already loading in `spare`, if any.
+    @ObservationIgnored private var spareSite: (id: String, url: URL)?
+    @ObservationIgnored private let links: LinkFinder
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     @ObservationIgnored private var memoryObserver: NSObjectProtocol?
 
     var selected: BrowserTab? { tabs.first { $0.id == selectedID } }
 
     init() {
+        links = LinkFinder()
         memoryObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -60,7 +64,12 @@ final class SiteBrowser {
             if tabs.count >= Self.maxTabs, let oldest = tabs.filter({ $0.id != selectedID }).min(by: { $0.lastUsed < $1.lastUsed }) {
                 close(oldest)
             }
-            let tab = BrowserTab(source: source, url: url, webView: makeWebView(), browser: self)
+            // The last site used is loaded ahead of time; use that page if
+            // it's the one asked for.
+            let preloaded = spareSite?.id == source.id
+            let samePage = preloaded && spareSite?.url == url
+            let tab = BrowserTab(source: source, url: url, webView: makeWebView(), browser: self, load: !samePage)
+            UserDefaults.standard.set(source.id, forKey: PrefKey.browserLastSite)
             if Self.blocker == nil, blocksTrackers {
                 // The first site can open before the rules are ready; they
                 // apply from its next page.
@@ -96,27 +105,62 @@ final class SiteBrowser {
         }
     }
 
+    /// The site opened last time, to load ahead with `prewarm(preload:)`.
+    var lastSiteID: String? { UserDefaults.standard.string(forKey: PrefKey.browserLastSite) }
+
     /// Start the web processes before the first site is opened, so the
-    /// first page appears sooner. Cheap to call more than once.
-    func prewarm() {
-        guard spare == nil else { return }
-        let view = WKWebView(frame: .zero, configuration: Self.configuration())
-        view.loadHTMLString("", baseURL: nil)
-        spare = view
+    /// first page appears sooner. With `preload`, that site's page loads in
+    /// the background too, so opening it is close to instant. Nothing is
+    /// preloaded in Low Power Mode, or when that site is already open.
+    /// Cheap to call more than once.
+    func prewarm(preload: (source: ExploreSource, url: URL)? = nil) {
         Task { await Self.loadBlocker() }
+        guard spare == nil else { return }
+        let view = WKWebView(frame: .zero, configuration: makeConfiguration())
+        if let preload, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+           !tabs.contains(where: { $0.source.id == preload.source.id }) {
+            view.load(URLRequest(url: preload.url))
+            spareSite = (preload.source.id, preload.url)
+        } else {
+            view.loadHTMLString("", baseURL: nil)
+            spareSite = nil
+        }
+        spare = view
     }
 
     private func makeWebView() -> WKWebView {
+        defer {
+            // Keep the next one ready, after this page has had a head start.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                if self?.tabs.count ?? Self.maxTabs < Self.maxTabs { self?.prewarm() }
+            }
+        }
         if let spare {
             self.spare = nil
+            spareSite = nil
             return spare
         }
-        return WKWebView(frame: .zero, configuration: Self.configuration())
+        return WKWebView(frame: .zero, configuration: makeConfiguration())
+    }
+
+    private func makeConfiguration() -> WKWebViewConfiguration {
+        let config = Self.configuration()
+        config.userContentController.add(links, name: LinkFinder.name)
+        config.userContentController.addUserScript(LinkFinder.script)
+        links.browser = self
+        return config
+    }
+
+    fileprivate func found(_ found: [ModelLink], in webView: WKWebView) {
+        guard let tab = tabs.first(where: { $0.webView === webView }), tab.modelLinks != found else { return }
+        tab.modelLinks = found
     }
 
     /// Low memory: close every tab but the one in view.
     private func trimForMemory() {
         spare = nil
+        spareSite = nil
         for tab in tabs where tab.id != selectedID { close(tab) }
     }
 
@@ -196,17 +240,23 @@ final class SiteBrowser {
         "fullstory.com", "mouseflow.com", "crazyegg.com", "newrelic.com", "nr-data.net",
     ]
 
+    static let hiddenSelectors = [
+        "ins.adsbygoogle", ".adsbygoogle", "[id^='div-gpt-ad']", "[id^='google_ads_']",
+        "iframe[src*='doubleclick.net']", "iframe[src*='googlesyndication.com']",
+        "[data-ad-slot]", "[data-google-query-id]",
+    ]
+
     /// The rule list, compiled once and kept by WebKit between launches.
     @discardableResult
     static func loadBlocker() async -> WKContentRuleList? {
         if let blocker { return blocker }
-        let id = "p1s-blocker-v1"
+        let id = "p1s-blocker-v2"
         guard let store = WKContentRuleListStore.default() else { return nil }
         if let found = await lookUp(id, in: store) {
             blocker = found
             return found
         }
-        let rules = blockedHosts.map { host -> [String: Any] in
+        var rules = blockedHosts.map { host -> [String: Any] in
             let escaped = host.replacingOccurrences(of: ".", with: "\\.")
             return [
                 "trigger": [
@@ -216,6 +266,11 @@ final class SiteBrowser {
                 "action": ["type": "block"],
             ]
         }
+        // Empty ad slots still take layout time and leave gaps: hide them.
+        rules.append([
+            "trigger": ["url-filter": ".*"],
+            "action": ["type": "css-display-none", "selector": hiddenSelectors.joined(separator: ", ")],
+        ])
         guard let json = try? JSONSerialization.data(withJSONObject: rules),
               let text = String(data: json, encoding: .utf8),
               let list = await compile(text, id: id, in: store)
@@ -270,13 +325,15 @@ final class BrowserTab: Identifiable {
     private(set) var isLoading = false
     private(set) var canGoBack = false
     private(set) var canGoForward = false
+    /// Model files linked on the page, for the Files button.
+    fileprivate(set) var modelLinks: [ModelLink] = []
     /// Desktop or mobile layout; the site's own choice by default.
     var contentMode: WKWebpagePreferences.ContentMode = .recommended
 
     @ObservationIgnored fileprivate let delegate: TabDelegate
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
-    init(source: ExploreSource, url: URL, webView: WKWebView, browser: SiteBrowser) {
+    init(source: ExploreSource, url: URL, webView: WKWebView, browser: SiteBrowser, load: Bool = true) {
         self.source = source
         self.webView = webView
         self.openedURL = url
@@ -290,7 +347,19 @@ final class BrowserTab: Identifiable {
         refresh.addAction(UIAction { [weak webView] _ in webView?.reload() }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
         observe()
-        webView.load(URLRequest(url: url))
+        if load { webView.load(URLRequest(url: url)) }
+        // A preloaded page may have finished already: read its state now.
+        title = webView.title ?? ""
+        self.url = webView.url
+        isLoading = webView.isLoading
+        progress = webView.estimatedProgress
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+    }
+
+    /// Download one of the files linked on the page.
+    func download(_ link: ModelLink) {
+        webView.load(URLRequest(url: link.url))
     }
 
     /// The address to show: the host, without "www.".
@@ -333,6 +402,7 @@ final class BrowserTab: Identifiable {
 
     fileprivate func tearDown() {
         observations.removeAll()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: LinkFinder.name)
         webView.stopLoading()
         delegate.cancelAll()
         webView.navigationDelegate = nil
@@ -517,5 +587,67 @@ private final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
         }
         browser?.downloadEnded("Download failed: \(error.localizedDescription)")
+    }
+}
+
+/// A model file linked on a page.
+struct ModelLink: Identifiable, Equatable {
+    let url: URL
+    let name: String
+    var id: URL { url }
+}
+
+/// Finds the links to model files on each page, including ones added later
+/// by the page's own scripts, and reports them to the browser.
+@MainActor
+private final class LinkFinder: NSObject, WKScriptMessageHandler {
+    static let name = "p1sModelLinks"
+    weak var browser: SiteBrowser?
+
+    /// Runs in the page. Only reads links; it never clicks or changes
+    /// anything. Rescans at most every 0.8 s while the page changes.
+    static let script = WKUserScript(source: """
+    (function () {
+      var ext = /\\.(3mf|stl|obj|step|stp|zip|ply|amf|gltf|glb|off|7z|rar)$/i;
+      var last = "", timer = null;
+      function scan() {
+        timer = null;
+        var seen = {}, out = [];
+        var links = document.querySelectorAll("a[href]");
+        for (var i = 0; i < links.length && out.length < 50; i++) {
+          var a = links[i], u;
+          try { u = new URL(a.href, location.href); } catch (e) { continue; }
+          if (u.protocol !== "https:" && u.protocol !== "http:") continue;
+          var file = decodeURIComponent(u.pathname.split("/").pop() || "");
+          var named = a.getAttribute("download") || "";
+          if (!ext.test(file) && !ext.test(named)) continue;
+          if (seen[u.href]) continue;
+          seen[u.href] = true;
+          out.push({ url: u.href, name: (ext.test(named) ? named : file).slice(0, 120) });
+        }
+        var text = JSON.stringify(out);
+        if (text !== last) {
+          last = text;
+          window.webkit.messageHandlers.p1sModelLinks.postMessage(out);
+        }
+      }
+      scan();
+      new MutationObserver(function () {
+        if (!timer) timer = setTimeout(scan, 800);
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    })();
+    """, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let webView = message.webView, let items = message.body as? [[String: Any]] else { return }
+        let found: [ModelLink] = items.prefix(50).compactMap { item in
+            guard let text = item["url"] as? String, let url = URL(string: text),
+                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                  let name = item["name"] as? String, !name.isEmpty,
+                  exploreIsModelDownload(fileName: name, mimeType: nil)
+            else { return nil }
+            return ModelLink(url: url, name: name)
+        }
+        browser?.found(found, in: webView)
     }
 }

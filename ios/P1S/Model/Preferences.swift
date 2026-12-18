@@ -59,6 +59,7 @@ enum PrefKey {
     static let librarySort = "pref.library.sort"
     // Site browser
     static let browserBlockTrackers = "pref.browser.blockTrackers"
+    static let browserLastSite = "pref.browser.lastSite"
     // Demo printer
     static let demoActive = "pref.demo.active"
     static let demoPace = "pref.demo.pace"
