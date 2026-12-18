@@ -150,6 +150,7 @@ final class CadStore {
     @ObservationIgnored private let builder = CadBuilder()
     @ObservationIgnored private var meshCache: [ObjectIdentifier: (BRep, KernelMesh, [FaceInfo], [EdgeInfo], MassProperties?)] = [:]
     @ObservationIgnored private var buildPending = false
+    @ObservationIgnored private var gestureStart: CadDocument?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// The state the scene came from, for references (kernel queue only).
     @ObservationIgnored private(set) var lastState = BuildState()
@@ -274,13 +275,37 @@ final class CadStore {
         var next = doc
         change(&next)
         guard next != doc else { return }
-        undoStack.append((name, doc))
-        if undoStack.count > 100 { undoStack.removeFirst(undoStack.count - 100) }
+        if gestureStart == nil {
+            undoStack.append((name, doc))
+            if undoStack.count > 100 { undoStack.removeFirst(undoStack.count - 100) }
+        }
         redoStack.removeAll()
         next.modified = Date()
         doc = next
         save()
         if again { rebuild() }
+    }
+
+    /// Starts a drag whose many small changes undo as one step.
+    func beginGesture() { gestureStart = doc }
+
+    func endGesture(_ name: String) {
+        guard let start = gestureStart else { return }
+        gestureStart = nil
+        if start != doc {
+            undoStack.append((name, start))
+            if undoStack.count > 100 { undoStack.removeFirst(undoStack.count - 100) }
+        }
+    }
+
+    /// A change that follows from another one (like dimensions moving with
+    /// the model), so it isn't an undo step of its own.
+    func mutateQuietly(_ change: (inout CadDocument) -> Void) {
+        var next = doc
+        change(&next)
+        guard next != doc else { return }
+        doc = next
+        save()
     }
 
     func undo() {

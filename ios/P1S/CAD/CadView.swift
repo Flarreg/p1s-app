@@ -30,6 +30,7 @@ struct CadView: View {
     @State private var featureName = ""
     @State private var showParameters = false
     @State private var showInterference = false
+    @State private var openDrawing: DrawingTarget?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -61,6 +62,7 @@ struct CadView: View {
         .sheet(item: $exportFile) { file in ShareSheet(url: file.url).ignoresSafeArea() }
         .sheet(isPresented: $showParameters) { ParametersView(store: store) }
         .sheet(isPresented: $showInterference) { InterferenceSheet(store: store) }
+        .fullScreenCover(item: $openDrawing) { t in DrawingScreen(store: store, sheetID: t.id) }
         .fileImporter(isPresented: $importing, allowedContentTypes: stepTypes) { result in importSTEP(result) }
         .alert("Rename design", isPresented: $renamingDoc) {
             TextField("Name", text: $docName)
@@ -350,6 +352,20 @@ struct CadView: View {
             }
 
             Menu {
+                ForEach(store.doc.drawingList) { sheet in
+                    Button(sheet.name) { openDrawing = DrawingTarget(id: sheet.id) }
+                }
+                if !store.doc.drawingList.isEmpty { Divider() }
+                Button { newDrawing() } label: { Label("New Drawing", systemImage: "plus") }
+            } label: {
+                Label("Drawing", systemImage: "doc.richtext")
+            } primaryAction: {
+                if let first = store.doc.drawingList.first { openDrawing = DrawingTarget(id: first.id) } else { newDrawing() }
+            }
+            .help("2D drawings with views, dimensions and PDF or DXF export")
+            .disabled(store.edit != nil || store.scene.bodies.isEmpty)
+
+            Menu {
                 Button { export(.threeMF) } label: { Label("3MF", systemImage: "cube") }
                 Button { export(.stl) } label: { Label("STL", systemImage: "triangle") }
                 Button { export(.step) } label: { Label("STEP", systemImage: "gearshape.2") }
@@ -364,6 +380,15 @@ struct CadView: View {
                 .disabled(working != nil || store.scene.bodies.allSatisfy(\.hidden))
                 .help("Slice the visible bodies and print them")
         }
+    }
+
+    private func newDrawing() {
+        var sheet = DrawingSheet()
+        sheet.name = "Drawing \(store.doc.drawingList.count + 1)"
+        sheet.title = store.doc.name
+        let id = sheet.id
+        store.mutate("New drawing", rebuild: false) { $0.drawingList.append(sheet) }
+        openDrawing = DrawingTarget(id: id)
     }
 
     /// Where a new sketch goes: the one selected flat face or construction plane.
@@ -692,4 +717,10 @@ enum CadMeasure {
         }
         return lines
     }
+}
+
+
+/// Which drawing sheet is open full screen.
+struct DrawingTarget: Identifiable {
+    let id: UUID
 }

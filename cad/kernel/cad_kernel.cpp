@@ -42,6 +42,9 @@
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <GProp_GProps.hxx>
+#include <HLRAlgo_Projector.hxx>
+#include <HLRBRep_Algo.hxx>
+#include <HLRBRep_HLRToShape.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Interface_Static.hxx>
 #include <LocOpe_DPrism.hxx>
@@ -991,6 +994,96 @@ void cad_mesh_free(CadMesh *m) {
     std::free(m->edge_points);
     std::free(m->edge_starts);
     std::free(m);
+}
+
+namespace {
+void collect_lines(const TopoDS_Shape &c, int kind, double deflection, std::vector<double> &pts,
+                   std::vector<int32_t> &starts, std::vector<int32_t> &kinds) {
+    if (c.IsNull()) return;
+    for (TopExp_Explorer ex(c, TopAbs_EDGE); ex.More(); ex.Next()) {
+        TopoDS_Edge e = TopoDS::Edge(ex.Current());
+        if (BRep_Tool::Degenerated(e)) continue;
+        BRepAdaptor_Curve curve(e);
+        size_t before = pts.size();
+        if (curve.GetType() == GeomAbs_Line) {
+            gp_Pnt a = curve.Value(curve.FirstParameter()), b = curve.Value(curve.LastParameter());
+            pts.insert(pts.end(), {a.X(), a.Y(), b.X(), b.Y()});
+        } else {
+            GCPnts_TangentialDeflection sample(curve, 0.1, deflection);
+            for (int i = 1; i <= sample.NbPoints(); i++) {
+                gp_Pnt p = sample.Value(i);
+                pts.push_back(p.X());
+                pts.push_back(p.Y());
+            }
+        }
+        if (pts.size() - before >= 4) {
+            starts.push_back((int32_t)(pts.size() / 2));
+            kinds.push_back(kind);
+        } else {
+            pts.resize(before);
+        }
+    }
+}
+}  // namespace
+
+CadDrawing *cad_hlr(const CadShape *s, const double dir[3], const double up[3], double deflection, int32_t with_hidden) {
+    g_error.clear();
+    quiet();
+    try {
+        if (!s || s->shape.IsNull()) {
+            set_error("Nothing to draw");
+            return nullptr;
+        }
+        gp_Vec z(-dir[0], -dir[1], -dir[2]);
+        gp_Vec y(up[0], up[1], up[2]);
+        gp_Vec x = y.Crossed(z);
+        if (z.Magnitude() < 1e-12 || x.Magnitude() < 1e-12) {
+            set_error("The view direction and up direction can't be parallel");
+            return nullptr;
+        }
+        HLRAlgo_Projector projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(z), gp_Dir(x)));
+        Handle(HLRBRep_Algo) algo = new HLRBRep_Algo();
+        algo->Add(s->shape);
+        algo->Projector(projector);
+        algo->Update();
+        algo->Hide();
+        HLRBRep_HLRToShape out(algo);
+        std::vector<double> pts;
+        std::vector<int32_t> starts{0}, kinds;
+        collect_lines(out.VCompound(), 0, deflection, pts, starts, kinds);
+        collect_lines(out.Rg1LineVCompound(), 1, deflection, pts, starts, kinds);
+        collect_lines(out.OutLineVCompound(), 2, deflection, pts, starts, kinds);
+        int32_t visible = (int32_t)kinds.size();
+        if (with_hidden) {
+            collect_lines(out.HCompound(), 0, deflection, pts, starts, kinds);
+            collect_lines(out.OutLineHCompound(), 2, deflection, pts, starts, kinds);
+        }
+        CadDrawing *d = (CadDrawing *)std::calloc(1, sizeof(CadDrawing));
+        d->visible_count = visible;
+        d->hidden_count = (int32_t)kinds.size() - visible;
+        d->point_count = (int32_t)(pts.size() / 2);
+        d->points = (double *)std::malloc(sizeof(double) * (pts.size() + 1));
+        d->starts = (int32_t *)std::malloc(sizeof(int32_t) * starts.size());
+        d->kinds = (int32_t *)std::malloc(sizeof(int32_t) * (kinds.size() + 1));
+        if (!pts.empty()) std::memcpy(d->points, pts.data(), sizeof(double) * pts.size());
+        std::memcpy(d->starts, starts.data(), sizeof(int32_t) * starts.size());
+        if (!kinds.empty()) std::memcpy(d->kinds, kinds.data(), sizeof(int32_t) * kinds.size());
+        return d;
+    } catch (const Standard_Failure &e) {
+        const char *m = e.GetMessageString();
+        set_error(std::string("Drawing view failed") + (m && *m ? std::string(": ") + m : std::string()));
+    } catch (...) {
+        set_error("Drawing view failed");
+    }
+    return nullptr;
+}
+
+void cad_drawing_free(CadDrawing *d) {
+    if (!d) return;
+    std::free(d->points);
+    std::free(d->starts);
+    std::free(d->kinds);
+    std::free(d);
 }
 
 int32_t cad_properties(const CadShape *s, CadProperties *out) {

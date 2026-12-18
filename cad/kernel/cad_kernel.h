@@ -149,6 +149,21 @@ typedef struct {
 CadMesh *cad_mesh(const CadShape *s, double linear_deflection, double angular_deflection);
 void cad_mesh_free(CadMesh *m);
 
+/// Hidden-line projection for drawings. `dir` is the way the eye looks
+/// (towards the model) and `up` points up on the sheet. Polylines come back in
+/// sheet millimetres: x to the right, y up. Visible lines first (sharp edges,
+/// tangent edges and silhouettes), then hidden ones.
+typedef struct {
+    int32_t visible_count;
+    int32_t hidden_count;
+    int32_t point_count;
+    double *points;   // 2 per point
+    int32_t *starts;  // visible_count + hidden_count + 1 offsets into points
+    int32_t *kinds;   // per polyline: 0 sharp, 1 tangent, 2 silhouette
+} CadDrawing;
+CadDrawing *cad_hlr(const CadShape *s, const double dir[3], const double up[3], double deflection, int32_t with_hidden);
+void cad_drawing_free(CadDrawing *d);
+
 /// Measurement.
 typedef struct {
     double volume, area;

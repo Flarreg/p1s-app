@@ -242,6 +242,25 @@ int main(void) {
     CHECK(cad_write_stl(plate, "/tmp/cad_test.stl", 0.05), "stl");
     CHECK(cad_write_brep(plate, "/tmp/cad_test.brep") && cad_read_brep("/tmp/cad_test.brep"), "brep");
 
+    // Drawing views: a 30x20x15 box seen from the front shows a 30x15 rectangle.
+    CadDrawing *dv = cad_hlr(box, (double[3]){0, 1, 0}, (double[3]){0, 0, 1}, 0.05, 1);
+    CHECK(dv && dv->visible_count >= 4, "front view lines %d", dv ? dv->visible_count : -1);
+    if (dv) {
+        double lo[2] = {1e9, 1e9}, hi[2] = {-1e9, -1e9};
+        for (int i = 0; i < dv->starts[dv->visible_count]; i++)
+            for (int k = 0; k < 2; k++) {
+                double v = dv->points[2 * i + k];
+                if (v < lo[k]) lo[k] = v;
+                if (v > hi[k]) hi[k] = v;
+            }
+        CHECK(NEAR(hi[0] - lo[0], 30, 1e-6) && NEAR(hi[1] - lo[1], 15, 1e-6), "front view size %f x %f", hi[0] - lo[0], hi[1] - lo[1]);
+        CHECK(dv->starts[dv->visible_count + dv->hidden_count] == dv->point_count, "drawing offsets");
+        cad_drawing_free(dv);
+    }
+    CadDrawing *iso = cad_hlr(ring, (double[3]){-1, 1, -1}, (double[3]){0, 0, 1}, 0.05, 1);
+    CHECK(iso && iso->hidden_count > 0, "iso view has hidden lines");
+    cad_drawing_free(iso);
+
     // Errors come back as messages, not crashes.
     CadShape *bad = cad_fillet(box, (int32_t[1]){999}, 1, 1, 0);
     CHECK(!bad && cad_last_error()[0], "bad edge id gives an error");

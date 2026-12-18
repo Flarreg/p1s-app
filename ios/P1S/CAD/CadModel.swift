@@ -669,6 +669,8 @@ struct CadDocument: Codable, Equatable, Identifiable {
     var bodyColors: [Int: String] = [:]
     /// Named parameters; nil in documents from before they existed.
     var parameters: [CadParameter]?
+    /// Drawing sheets; nil in documents from before they existed.
+    var drawings: [DrawingSheet]?
 
     /// A name like "Extrude 3" that isn't taken yet.
     func nextName(for kind: FeatureKind) -> String {
