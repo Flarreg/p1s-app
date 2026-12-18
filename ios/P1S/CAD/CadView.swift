@@ -192,11 +192,13 @@ struct CadView: View {
         case .edges: return "Tap edges"
         case .faces: return "Tap faces to remove"
         case .face: return "Tap a flat face"
-        case .plane: return "Tap a flat face"
+        case .plane: return "Tap a flat face or construction plane"
         case .bodies: return "Tap bodies"
         case .target: return "Tap the body to change"
         case .tools: return "Tap the bodies to combine with it"
         case .features: return "Tap features in the history"
+        case .jointMoving: return "Tap a face or edge on the part that moves"
+        case .jointFixed: return "Tap a face or edge on the part it attaches to"
         }
     }
 
