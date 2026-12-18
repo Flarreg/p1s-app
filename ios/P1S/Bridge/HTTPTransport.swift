@@ -27,9 +27,14 @@ final class URLSessionTransport: NSObject, HttpTransport, URLSessionTaskDelegate
         }
         if !request.body.isEmpty { urlRequest.httpBody = request.body }
 
+        // A download task writes the body to a file first, so its size can
+        // be checked before it's loaded. A data task holds the whole body in
+        // memory, and a wrong link to a multi-gigabyte file would get the app
+        // killed before Rust's own size check ran.
         let done = DispatchSemaphore(value: 0)
         let box = ResultBox()
-        let task = session.dataTask(with: urlRequest) { data, response, error in
+        let limit = Self.maxBodyBytes
+        let task = session.downloadTask(with: urlRequest) { file, response, error in
             defer { done.signal() }
             if let error {
                 box.result = .failure(TransportError.Failed(message: error.localizedDescription))
@@ -39,16 +44,33 @@ final class URLSessionTransport: NSObject, HttpTransport, URLSessionTaskDelegate
                 box.result = .failure(TransportError.Failed(message: "not an HTTP answer"))
                 return
             }
+            var body = Data()
+            if let file {
+                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard size <= limit else {
+                    box.result = .failure(TransportError.Failed(message: "the file is too big for the iPad (over 500 MB)"))
+                    return
+                }
+                do {
+                    body = try Data(contentsOf: file, options: .mappedIfSafe)
+                } catch {
+                    box.result = .failure(TransportError.Failed(message: "couldn't read the download: \(error.localizedDescription)"))
+                    return
+                }
+            }
             let headers = http.allHeaderFields.compactMap { key, value -> HttpHeader? in
                 guard let name = key as? String else { return nil }
                 return HttpHeader(name: name, value: "\(value)")
             }
-            box.result = .success(HttpResponse(status: UInt16(http.statusCode), headers: headers, body: data ?? Data()))
+            box.result = .success(HttpResponse(status: UInt16(clamping: http.statusCode), headers: headers, body: body))
         }
         task.resume()
         done.wait()
         return try box.result.get()
     }
+
+    /// Same limit as the Rust side (`MAX_DOWNLOAD`, 500 MB).
+    static let maxBodyBytes = 500 * 1024 * 1024
 
     /// Written once by the URLSession callback, read after the semaphore.
     private final class ResultBox: @unchecked Sendable {

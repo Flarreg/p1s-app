@@ -189,6 +189,14 @@ fn reason(status: u16) -> &'static str {
 }
 
 const MAX_HEADER: usize = 16 * 1024;
+const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long an upload of `len` bytes may take: two minutes, plus time at
+/// 64 KB/s (about 0.5 Mbit/s). One limit for every size used to cut off a
+/// 100 MB mesh on slow Wi-Fi after two minutes.
+fn body_timeout(len: usize) -> Duration {
+    Duration::from_secs(120 + (len / (64 * 1024)) as u64)
+}
 
 /// Read one request. `Err` carries the response to send instead.
 ///
@@ -201,23 +209,29 @@ async fn read_request<T>(
     before_body: impl FnOnce(&HttpRequest) -> Result<T, HttpResponse>,
 ) -> Result<(HttpRequest, T), HttpResponse> {
     let mut buf = Vec::with_capacity(4096);
-    let header_end = loop {
-        let mut chunk = [0u8; 4096];
-        let n = stream
-            .read(&mut chunk)
-            .await
-            .map_err(|_| error(400, "connection error"))?;
-        if n == 0 {
-            return Err(error(400, "connection closed early"));
+    // The headers are small: a client that can't send them in this time is
+    // stuck or stalling on purpose.
+    let header_end = tokio::time::timeout(HEADER_TIMEOUT, async {
+        loop {
+            let mut chunk = [0u8; 4096];
+            let n = stream
+                .read(&mut chunk)
+                .await
+                .map_err(|_| error(400, "connection error"))?;
+            if n == 0 {
+                return Err(error(400, "connection closed early"));
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                return Ok(i);
+            }
+            if buf.len() > MAX_HEADER {
+                return Err(error(400, "headers too long"));
+            }
         }
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i;
-        }
-        if buf.len() > MAX_HEADER {
-            return Err(error(400, "headers too long"));
-        }
-    };
+    })
+    .await
+    .map_err(|_| error(408, "the request was too slow"))??;
     let head = std::str::from_utf8(&buf[..header_end]).map_err(|_| error(400, "bad request"))?;
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or("").split(' ');
@@ -256,8 +270,9 @@ async fn read_request<T>(
     if body.len() < len {
         body.reserve(len - body.len());
         let mut rest = stream.take((len - body.len()) as u64);
-        rest.read_to_end(&mut body)
+        tokio::time::timeout(body_timeout(len), rest.read_to_end(&mut body))
             .await
+            .map_err(|_| error(408, "the upload was too slow"))?
             .map_err(|_| error(400, "connection error"))?;
     }
     if body.len() < len {
@@ -351,15 +366,9 @@ impl Server {
             }
             Ok(None)
         };
-        let response = match tokio::time::timeout(
-            Duration::from_secs(120),
-            read_request(&mut stream, self.config.max_body, gate),
-        )
-        .await
-        {
-            Err(_) => error(408, "the upload was too slow"),
-            Ok(Err(r)) => r,
-            Ok(Ok((req, _permit))) => self.handle(req).await,
+        let response = match read_request(&mut stream, self.config.max_body, gate).await {
+            Err(r) => r,
+            Ok((req, _permit)) => self.handle(req).await,
         };
         let head = format!(
             "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

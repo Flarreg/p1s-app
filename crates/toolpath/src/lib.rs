@@ -238,10 +238,10 @@ pub fn from_3mf<R: Read + Seek>(reader: R, plate: u32, budget: usize) -> Result<
     let mut zip = zip::ZipArchive::new(reader)?;
     let plate = plate.max(1);
     let info = match zip.by_name("Metadata/slice_info.config") {
-        Ok(mut f) => {
+        Ok(f) => {
+            // A few kilobytes in real files; capped so a zip bomb can't fill memory.
             let mut xml = String::new();
-            f.read_to_string(&mut xml)?;
-            drop(f);
+            f.take(16 * 1024 * 1024).read_to_string(&mut xml)?;
             threemf::parse_slice_info(&xml).ok()
         }
         Err(_) => None,

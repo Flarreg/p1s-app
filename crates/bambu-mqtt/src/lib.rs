@@ -397,7 +397,9 @@ impl PrinterClient {
 
     /// Disconnect and stop reconnecting.
     pub async fn close(&self) {
-        let _ = self.inner.client.disconnect().await;
+        // Bounded: if the connection task is stuck in a backoff wait, the
+        // request channel isn't drained and this would never return.
+        let _ = tokio::time::timeout(Duration::from_secs(1), self.inner.client.disconnect()).await;
         if let Some(t) = self.inner.task.lock().unwrap_or_else(|e| e.into_inner()).take() {
             t.abort();
         }
@@ -497,12 +499,14 @@ async fn run(
             Ok(rumqttc::Event::Incoming(Packet::ConnAck(_))) => {
                 attempt = 0;
                 tracing::info!("connected to printer");
-                if let Err(e) = client.subscribe(&report_topic, QoS::AtMostOnce).await {
+                // try_ variants: this task is the one that drains the request
+                // channel, so awaiting room in it here could wait forever.
+                if let Err(e) = client.try_subscribe(&report_topic, QoS::AtMostOnce) {
                     tracing::warn!(error = %e, "subscribe failed");
                 }
                 shared.store.lock().unwrap_or_else(|e| e.into_inner()).expect_snapshot();
                 let pushall = serde_json::to_vec(&Command::PushAll.to_json(0)).expect("serializes");
-                if let Err(e) = client.publish(&request_topic, QoS::AtMostOnce, false, pushall).await {
+                if let Err(e) = client.try_publish(&request_topic, QoS::AtMostOnce, false, pushall) {
                     tracing::warn!(error = %e, "pushall failed");
                 }
                 shared.set_connection(Connection::Connected);

@@ -548,7 +548,7 @@ fn describe_tray(status: &PrinterStatus, index: i32) -> String {
             t.name.clone().or(t.material.clone()).unwrap_or_default(),
             t.color
                 .as_deref()
-                .map(|c| format!("#{}", &c[..6.min(c.len())]))
+                .map(|c| format!("#{}", c.chars().take(6).collect::<String>()))
                 .unwrap_or_default()
         ),
         None => format!("tray {index}"),
@@ -656,7 +656,9 @@ fn print_status(s: &PrinterStatus) {
                     "  slot {}   {} #{}{left}{active}",
                     t.id + 1,
                     t.name.clone().or(t.material.clone()).unwrap_or_default(),
-                    t.color.as_deref().map(|c| &c[..6.min(c.len())]).unwrap_or("??????")
+                    t.color
+                        .as_deref()
+                        .map_or_else(|| "??????".to_string(), |c| c.chars().take(6).collect())
                 );
             } else {
                 println!("  slot {}   empty", t.id + 1);

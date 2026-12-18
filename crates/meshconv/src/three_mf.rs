@@ -19,9 +19,13 @@ use quick_xml::{Reader, XmlVersion};
 use crate::{bad, Error, Mesh, Result, MAX_TRIANGLES};
 
 /// Biggest uncompressed model file we read.
-const MAX_PART: u64 = 1024 * 1024 * 1024;
+const MAX_PART: u64 = 512 * 1024 * 1024;
 /// Components nest; deeper than this is a loop or a broken file.
 const MAX_DEPTH: usize = 16;
+/// Most objects placed in all. An object can list the same component many
+/// times at every level, which multiplies within the depth limit; a forged
+/// file could otherwise keep the preview busy for ever.
+const MAX_PLACEMENTS: usize = 1_000_000;
 
 /// A 3x4 affine transform as 3MF writes it: `m00 m01 m02 m10 m11 m12 m20 m21
 /// m22 m30 m31 m32`, applied to row vectors (`p' = [x y z 1] * M`).
@@ -252,6 +256,7 @@ fn parse_settings(xml: &[u8]) -> Settings {
 struct Package {
     zip: zip::ZipArchive<Cursor<Vec<u8>>>,
     files: HashMap<String, ModelFile>,
+    placements: usize,
 }
 
 impl Package {
@@ -289,6 +294,10 @@ impl Package {
     ) -> Result<()> {
         if depth > MAX_DEPTH {
             return Err(bad("the 3MF's objects refer to each other in a loop"));
+        }
+        self.placements += 1;
+        if self.placements > MAX_PLACEMENTS {
+            return Err(Error::TooBig("the 3MF model".into()));
         }
         self.load(path)?;
         let file = &self.files[path];
@@ -361,6 +370,7 @@ pub fn read(bytes: &[u8], plate: u32) -> Result<Mesh> {
     let mut pkg = Package {
         zip,
         files: HashMap::new(),
+        placements: 0,
     };
     let rels = pkg.read_entry("_rels/.rels");
     let root = root_path(rels.as_deref());

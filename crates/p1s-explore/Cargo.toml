@@ -17,4 +17,5 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 [dev-dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

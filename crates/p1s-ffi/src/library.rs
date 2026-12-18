@@ -1,5 +1,6 @@
 //! Saved models, favorites and the print queue, for Swift.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use p1s_library::{ItemState, Library, NextStep, QueueEvent, QueueOptions};
@@ -83,6 +84,8 @@ pub struct QueueEntry {
     pub copies: u32,
     pub print_minutes: Option<u32>,
     pub state: QueueState,
+    /// The settings it prints with, as it was queued.
+    pub request: PrintRequest,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -144,11 +147,22 @@ pub enum QueueNotice {
 #[derive(uniffi::Object)]
 pub struct PrintLibrary {
     inner: Mutex<Library>,
+    /// Set while a queue print uploads, so two taps can't send two prints.
+    starting: AtomicBool,
 }
 
 impl PrintLibrary {
     fn lock(&self) -> MutexGuard<'_, Library> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Clears `starting` however `start_next` ends, including a cancelled future.
+struct StartGuard<'a>(&'a AtomicBool);
+
+impl Drop for StartGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -186,6 +200,7 @@ impl PrintLibrary {
     pub fn open(directory: String) -> Result<Arc<Self>, P1sError> {
         Ok(Arc::new(Self {
             inner: Mutex::new(Library::open(directory)?),
+            starting: AtomicBool::new(false),
         }))
     }
 
@@ -263,19 +278,32 @@ impl PrintLibrary {
         lib.queue().into_iter().map(|q| entry(&lib, q)).collect()
     }
 
+    /// Remove a queue item. `restore_items` puts it back, settings and all,
+    /// until the app quits.
     pub fn remove_item(&self, id: String) -> Result<(), P1sError> {
         Ok(self.lock().remove_item(&id)?)
     }
 
+    /// Put removed queue items back where they were. Returns how many came
+    /// back; items whose model has since been deleted can't.
+    pub fn restore_items(&self, ids: Vec<String>) -> Result<u32, P1sError> {
+        let n = self.lock().restore_items(&ids)?;
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
     pub fn move_item(&self, id: String, to_index: u32) -> Result<(), P1sError> {
-        Ok(self.lock().move_item(&id, to_index as usize)?)
+        Ok(self
+            .lock()
+            .move_item(&id, usize::try_from(to_index).unwrap_or(usize::MAX))?)
     }
 
     pub fn retry_item(&self, id: String) -> Result<(), P1sError> {
         Ok(self.lock().retry_item(&id)?)
     }
 
-    pub fn clear_finished(&self) -> Result<(), P1sError> {
+    /// Remove finished and failed items. Returns their ids, for
+    /// `restore_items`.
+    pub fn clear_finished(&self) -> Result<Vec<String>, P1sError> {
         Ok(self.lock().clear_finished()?)
     }
 
@@ -385,6 +413,12 @@ impl PrintLibrary {
         session: Arc<PrinterSession>,
         progress: Option<Arc<dyn ProgressObserver>>,
     ) -> Result<CommandResult, P1sError> {
+        if self.starting.swap(true, Ordering::AcqRel) {
+            return Err(P1sError::Busy {
+                message: "a print is already being sent to the printer".into(),
+            });
+        }
+        let _guard = StartGuard(&self.starting);
         let (item, bytes, name) = {
             let lib = self.lock();
             let status = session.printer.current_status();
@@ -418,15 +452,24 @@ impl PrintLibrary {
         let mut lib = self.lock();
         match result {
             Ok(outcome) => {
-                lib.mark_started(&item.id, &sd_name)?;
+                // The print is running whatever the queue says now. If the
+                // item was removed during the upload there is nothing to
+                // mark; a failed save must not turn a started print into an
+                // error either.
+                let _ = lib.mark_started(&item.id, &sd_name);
                 Ok(outcome.into())
             }
             Err(e) => {
                 let err: P1sError = e.into();
-                // Refusals before upload leave the item waiting; anything the
-                // printer saw is marked failed so it isn't repeated blindly.
+                // A refusal from the printer or a network failure part way
+                // may have left something on the printer, so the item is
+                // marked failed and isn't sent again blindly. Errors found
+                // before anything was sent (not printable, busy) leave it
+                // waiting. The item may have been removed during the upload;
+                // then there's nothing to mark, and the person still sees
+                // the real error rather than "no such item".
                 if matches!(err, P1sError::Refused { .. } | P1sError::Network { .. }) {
-                    lib.mark_start_failed(&item.id, &err.to_string())?;
+                    let _ = lib.mark_start_failed(&item.id, &err.to_string());
                 }
                 Err(err)
             }
@@ -443,6 +486,7 @@ fn entry(lib: &Library, q: p1s_library::QueueItem) -> QueueEntry {
             .and_then(|p| p.print_minutes),
         id: q.id,
         model_id: q.model_id,
+        request: request_from(q.plate, &q.options),
         plate: q.plate,
         copies: q.copies,
         state: match q.state {

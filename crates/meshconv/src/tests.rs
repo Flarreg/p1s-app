@@ -695,3 +695,85 @@ fn shape_of_a_3mf_applies_component_then_item_transforms() {
     assert!(close(s.size_mm, [20.0, 10.0, 5.0]), "{:?}", s.size_mm);
     assert!(close(s.offset_mm, [90.0, 100.0, 0.0]), "{:?}", s.offset_mm);
 }
+
+// Bug sweep, round 13: forged files must fail fast, not allocate or spin.
+
+#[test]
+fn gltf_with_a_huge_count_and_no_buffer_view_is_refused() {
+    // No buffer view means zeros; the count used to size that allocation.
+    let json = r#"{"asset":{"version":"2.0"},"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "accessors":[{"componentType":5126,"count":1000000000000000,"type":"VEC3"}]}"#;
+    assert!(convert("a.gltf", json.as_bytes(), &none).is_err());
+}
+
+#[test]
+fn gltf_with_an_overflowing_stride_is_refused() {
+    let bin = gltf_bin();
+    let mut json = gltf_json(
+        Some(&format!("data:application/octet-stream;base64,{}", b64(&bin))),
+        bin.len(),
+    );
+    json = json.replace(
+        r#""byteOffset":0,"byteLength":36}"#,
+        r#""byteOffset":0,"byteLength":36,"byteStride":18446744073709551615}"#,
+    );
+    assert!(convert("a.gltf", json.as_bytes(), &none).is_err());
+    // A stride shorter than one element is broken too.
+    let json = gltf_json(
+        Some(&format!("data:application/octet-stream;base64,{}", b64(&bin))),
+        bin.len(),
+    )
+    .replace(
+        r#""byteOffset":0,"byteLength":36}"#,
+        r#""byteOffset":0,"byteLength":36,"byteStride":0}"#,
+    );
+    assert!(convert("a.gltf", json.as_bytes(), &none).is_err());
+}
+
+#[test]
+fn gltf_node_tree_that_doubles_at_every_level_is_refused_quickly() {
+    // 60 levels, each node listing the next one twice: 2^60 visits uncapped.
+    let mut nodes = Vec::new();
+    for i in 0..60 {
+        nodes.push(format!(r#"{{"children":[{},{}]}}"#, i + 1, i + 1));
+    }
+    nodes.push("{}".into());
+    let json = format!(
+        r#"{{"asset":{{"version":"2.0"}},"scenes":[{{"nodes":[0]}}],"nodes":[{}]}}"#,
+        nodes.join(",")
+    );
+    let start = std::time::Instant::now();
+    assert!(convert("a.gltf", json.as_bytes(), &none).is_err());
+    assert!(start.elapsed().as_secs() < 10);
+}
+
+#[test]
+fn amf_triangle_missing_a_corner_is_an_error() {
+    let amf = AMF.replacen("<v3>2</v3>", "", 1);
+    let err = convert("part.amf", amf.as_bytes(), &none).unwrap_err();
+    assert!(err.to_string().contains("missing a corner"), "{err}");
+}
+
+#[test]
+fn threemf_components_that_multiply_are_refused_quickly() {
+    // Object k lists object k+1 ten times; 16 levels is 10^16 placements.
+    let rels = r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"#;
+    let mut model = String::from(
+        r#"<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>"#,
+    );
+    for k in 1..16 {
+        model += &format!(r#"<object id="{k}" type="model"><components>"#);
+        for _ in 0..10 {
+            model += &format!(r#"<component objectid="{}"/>"#, k + 1);
+        }
+        model += "</components></object>";
+    }
+    // An empty leaf, so the triangle limit never stops the walk.
+    model += r#"<object id="16" type="model"><mesh><vertices/><triangles/></mesh></object>"#;
+    model += r#"</resources><build><item objectid="1"/></build></model>"#;
+    let zip = zip_of(&[("_rels/.rels", rels.as_bytes()), ("3D/3dmodel.model", model.as_bytes())]);
+    let start = std::time::Instant::now();
+    assert!(shape("a.3mf", &zip, 1, &none, PREVIEW_TRIANGLES).is_err());
+    assert!(start.elapsed().as_secs() < 10);
+}

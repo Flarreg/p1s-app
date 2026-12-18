@@ -250,7 +250,11 @@ impl PrinterStatus {
         let mut out: Vec<(u32, &AmsTray)> = self
             .ams
             .iter()
-            .flat_map(|u| u.trays.iter().map(move |t| (u.id * 4 + t.id, t)))
+            .flat_map(|u| {
+                u.trays
+                    .iter()
+                    .map(move |t| (u.id.saturating_mul(4).saturating_add(t.id), t))
+            })
             .filter(|(_, t)| t.is_loaded())
             .collect();
         if let Some(ext) = self.external_spool.as_ref().filter(|t| t.is_loaded()) {

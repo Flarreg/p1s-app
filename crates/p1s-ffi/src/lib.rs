@@ -386,7 +386,11 @@ impl StatusSnapshot {
                     index: u.id,
                     humidity_level: u.humidity_level,
                     temperature: u.temperature,
-                    trays: u.trays.iter().map(|t| tray(u.id * 4 + t.id, t)).collect(),
+                    trays: u
+                        .trays
+                        .iter()
+                        .map(|t| tray(u.id.saturating_mul(4).saturating_add(t.id), t))
+                        .collect(),
                 })
                 .collect(),
             external_spool: s.external_spool.as_ref().map(|t| tray(254, t)),
@@ -957,9 +961,20 @@ pub(crate) fn sanitize_file_name(name: &str) -> String {
             }
         })
         .collect();
-    if !out.to_ascii_lowercase().ends_with(".3mf") {
-        out.push_str(".3mf");
-    }
+    // A leading dot hides the file on the SD card, and an empty name gave
+    // just ".3mf"; both get a plain name instead.
+    let (stem, ext) = if out.to_ascii_lowercase().ends_with(".3mf") {
+        out.split_at(out.len() - 4)
+    } else {
+        (out.as_str(), ".3mf")
+    };
+    let stem = stem.trim_start_matches('.');
+    let stem = if stem.trim_matches(['.', '_']).is_empty() {
+        "print"
+    } else {
+        stem
+    };
+    out = format!("{stem}{ext}");
     if out.len() > 80 {
         let keep = 80 - 4;
         out = format!("{}.3mf", &out[..keep]);
@@ -980,5 +995,11 @@ mod tests {
         assert_eq!(sanitize_file_name("../../etc/passwd"), "passwd.3mf");
         assert_eq!(sanitize_file_name("Würfel.3MF"), "W_rfel.3MF");
         assert!(sanitize_file_name(&"a".repeat(200)).len() <= 80);
+        // These used to give ".3mf" and "....3mf", hidden files on the card.
+        assert_eq!(sanitize_file_name(""), "print.3mf");
+        assert_eq!(sanitize_file_name("..."), "print.3mf");
+        assert_eq!(sanitize_file_name(".3mf"), "print.3mf");
+        assert_eq!(sanitize_file_name("???.3mf"), "print.3mf");
+        assert_eq!(sanitize_file_name(".hidden.3mf"), "hidden.3mf");
     }
 }

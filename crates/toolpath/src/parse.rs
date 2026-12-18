@@ -13,6 +13,12 @@ const ARC_MAX_STEP_RAD: f32 = 12.0 * std::f32::consts::PI / 180.0;
 /// Paths are simplified this much while reading: well under a line width,
 /// so nothing visible changes, but arcs written as many short moves shrink.
 pub(crate) const READ_TOLERANCE_MM: f32 = 0.015;
+/// Most points kept while reading (about 360 MB). Real prints stay far
+/// below this after simplifying; a forged file of full-circle arcs could
+/// otherwise turn a few hundred megabytes of text into tens of gigabytes.
+pub(crate) const MAX_POINTS: usize = 30_000_000;
+/// Coordinates further out than this (a kilometre) are ignored.
+const MAX_COORD_MM: f32 = 1.0e6;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Path {
@@ -96,6 +102,12 @@ pub(crate) fn read<R: BufRead>(mut input: R) -> std::io::Result<Parsed> {
             break;
         }
         r.line(&line);
+        if r.out.points.len() + r.current.len() > MAX_POINTS {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "the G-code has too many moves to preview on the iPad",
+            ));
+        }
     }
     r.end_path();
     if let Some(l) = r.layer {
@@ -160,7 +172,9 @@ impl Reader {
     fn comment(&mut self, c: &[u8]) {
         let c = trim(c);
         let text = std::str::from_utf8(c).unwrap_or("");
-        let upper_starts = |p: &str| text.len() >= p.len() && text[..p.len()].eq_ignore_ascii_case(p);
+        // `get`, not slicing: a comment with a multi-byte letter where the
+        // prefix ends (";TYPE€") would panic on `text[..p.len()]`.
+        let upper_starts = |p: &str| text.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p));
         if upper_starts("FEATURE:") {
             self.feature = Feature::from_comment(&text[8..]);
         } else if upper_starts("TYPE:") {
@@ -225,6 +239,13 @@ impl Reader {
                 self.feed_mm_s = f / 60.0;
             }
         }
+        // Relative moves can add up past what an f32 holds, and squared
+        // distances overflow long before that; a position a kilometre out
+        // isn't on any printer, so ignore the move rather than let infinity
+        // poison the bounds, times and drawing after it.
+        if !to.iter().all(|c| c.abs() <= MAX_COORD_MM) {
+            to = self.pos;
+        }
         (to, de)
     }
 
@@ -256,7 +277,7 @@ impl Reader {
         self.out.filament_mm += de as f64;
         let c = [from[0] + m.i, from[1] + m.j];
         let r = ((from[0] - c[0]).powi(2) + (from[1] - c[1]).powi(2)).sqrt();
-        if r.is_nan() || r <= 1e-4 || !r.is_finite() {
+        if r.is_nan() || r <= 1e-4 || r > MAX_COORD_MM {
             self.step(to, extruding);
             if de > 0.0 {
                 self.add_extrusion(de);
@@ -456,6 +477,41 @@ pub(crate) fn simplify_into(pts: &[[f32; 3]], tol: f32, out: &mut Vec<[f32; 3]>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comments_with_multibyte_letters_dont_panic() {
+        let g = "G1 X0 Y0\n;TYPE\u{20ac}\n;FEATURE\u{e9}x\n;LAY\u{20ac}\nG1 X10 Y0 E1\n";
+        read(g.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn relative_moves_that_overflow_stay_finite() {
+        let g = "G91\nG1 X3e38 E1\nG1 X3e38 E1\nG1 X3e38 E1\n";
+        let p = read(g.as_bytes()).unwrap();
+        assert!(p.points.iter().flatten().all(|c| c.is_finite()));
+        assert!(p.total_s.is_finite());
+    }
+
+    #[test]
+    fn too_many_points_is_an_error_not_gigabytes() {
+        // Full circles, each cut into hundreds of points.
+        struct Circles(usize);
+        impl std::io::Read for Circles {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                const LINE: &[u8] = b"G2 X0 Y0 I500 J0 E1\n";
+                let mut n = 0;
+                while self.0 > 0 && n + LINE.len() <= buf.len() {
+                    buf[n..n + LINE.len()].copy_from_slice(LINE);
+                    n += LINE.len();
+                    self.0 -= 1;
+                }
+                Ok(n)
+            }
+        }
+        let input = std::io::Read::chain(&b"M83\n"[..], Circles(200_000));
+        let input = std::io::BufReader::new(input);
+        assert!(read(input).is_err());
+    }
 
     #[test]
     fn simplify_keeps_corners_and_drops_straight_runs() {

@@ -10,6 +10,10 @@ use crate::{bad, Error, Mesh, Result, MAX_TRIANGLES};
 const GLB_JSON: u32 = 0x4E4F_534A;
 const GLB_BIN: u32 = 0x004E_4942;
 
+/// Most node visits while walking a scene. Real files have thousands of
+/// nodes at most.
+const MAX_NODE_VISITS: usize = 1_000_000;
+
 type Mat = [f64; 16];
 const IDENTITY: Mat = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
 
@@ -57,9 +61,17 @@ pub fn read(bytes: &[u8], glb: bool, resolve: &dyn Fn(&str) -> Option<Vec<u8>>) 
         }
     } else {
         let mut stack: Vec<(usize, Mat, usize)> = roots.into_iter().map(|r| (r, IDENTITY, 0)).collect();
+        // A node listed as a child more than once, or by several parents,
+        // multiplies the walk; a forged file can make it astronomically
+        // long within the depth limit, so the walk itself is capped too.
+        let mut visits = 0usize;
         while let Some((i, parent, depth)) = stack.pop() {
             if depth > 64 {
                 return Err(bad("the glTF node tree is too deep (or loops)"));
+            }
+            visits += 1;
+            if visits > MAX_NODE_VISITS {
+                return Err(bad("the glTF node tree is too big (or loops)"));
             }
             let node = nodes
                 .get(i)
@@ -241,7 +253,13 @@ impl Ctx<'_> {
         if a.get("type").and_then(Value::as_str) != Some(want_type) {
             return Err(bad(format!("a glTF accessor isn't {want_type}")));
         }
-        let count = a.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let count = usize::try_from(a.get("count").and_then(Value::as_u64).unwrap_or(0)).unwrap_or(usize::MAX);
+        // The count comes from the file. Without this, a tiny file could ask
+        // for petabytes (no buffer view means zeros, by the specification)
+        // or overflow the bounds check below.
+        if count > MAX_TRIANGLES * 3 {
+            return Err(Error::TooBig("the glTF file".into()));
+        }
         let ctype = a.get("componentType").and_then(Value::as_u64).unwrap_or(0);
         let normalized = a.get("normalized").and_then(Value::as_bool).unwrap_or(false);
         let csize = match ctype {
@@ -267,13 +285,24 @@ impl Ctx<'_> {
         let stride = view
             .get("byteStride")
             .and_then(Value::as_u64)
-            .map_or(elem, |s| s as usize);
-        let acc_offset = a.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+            .map_or(elem, |s| usize::try_from(s).unwrap_or(usize::MAX));
+        if stride < elem {
+            return Err(bad("a glTF buffer view's stride is shorter than its elements"));
+        }
+        let acc_offset =
+            usize::try_from(a.get("byteOffset").and_then(Value::as_u64).unwrap_or(0)).unwrap_or(usize::MAX);
         let data = buffer
             .get(view_offset..view_offset.saturating_add(view_len))
             .ok_or_else(|| bad("a glTF buffer view runs past its buffer"))?;
-        if count > 0 && acc_offset + (count - 1) * stride + elem > data.len() {
-            return Err(bad("a glTF accessor runs past its buffer view"));
+        let end = count.checked_sub(1).map(|last| {
+            last.checked_mul(stride)
+                .and_then(|o| o.checked_add(acc_offset))
+                .and_then(|o| o.checked_add(elem))
+        });
+        if let Some(end) = end {
+            if end.is_none_or(|e| e > data.len()) {
+                return Err(bad("a glTF accessor runs past its buffer view"));
+            }
         }
         let mut out = Vec::with_capacity(count * comps);
         for i in 0..count {

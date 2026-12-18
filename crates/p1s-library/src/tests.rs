@@ -253,3 +253,157 @@ fn print_now_goes_ahead_of_waiting_items_but_not_the_running_one() {
     let only = lib.enqueue_next(&m.id, 1, 1, QueueOptions::default()).unwrap();
     assert_eq!(lib.queue()[0].id, only.id);
 }
+
+// ---- Round 13: undo for queue removals, and the bug sweep.
+
+#[test]
+fn removed_items_come_back_where_they_were_with_their_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1, 2], false), "A", None, None).unwrap();
+    let a = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    let opts = QueueOptions {
+        timelapse: true,
+        ..QueueOptions::default()
+    };
+    let b = lib.enqueue(&m.id, 2, 3, opts.clone()).unwrap();
+    let c = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+
+    lib.remove_item(&b.id).unwrap();
+    assert_eq!(lib.queue().len(), 2);
+    assert_eq!(lib.restore_items(std::slice::from_ref(&b.id)).unwrap(), 1);
+    let q = lib.queue();
+    assert_eq!(
+        q.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+        [&a.id, &b.id, &c.id]
+    );
+    assert_eq!((q[1].plate, q[1].copies, &q[1].options), (2, 3, &opts));
+    // It's saved, not only in memory.
+    let reopened = Library::open(dir.path()).unwrap();
+    assert_eq!(reopened.queue()[1].id, b.id);
+    // A second restore of the same item finds nothing.
+    assert!(matches!(
+        lib.restore_items(std::slice::from_ref(&b.id)),
+        Err(Error::NoItem(_))
+    ));
+
+    // Removing two and restoring both keeps the original order.
+    lib.remove_item(&a.id).unwrap();
+    lib.remove_item(&c.id).unwrap();
+    assert_eq!(lib.restore_items(&[c.id.clone(), a.id.clone()]).unwrap(), 2);
+    let order: Vec<_> = lib.queue().into_iter().map(|q| q.id).collect();
+    assert_eq!(order, [a.id.clone(), b.id.clone(), c.id.clone()]);
+}
+
+#[test]
+fn restore_skips_items_whose_model_was_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "A", None, None).unwrap();
+    let a = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    lib.remove_item(&a.id).unwrap();
+    lib.remove_model(&m.id).unwrap();
+    assert!(
+        lib.restore_items(std::slice::from_ref(&a.id)).is_err(),
+        "dropped from the trash with its model"
+    );
+    assert!(lib.queue().is_empty());
+}
+
+#[test]
+fn clear_finished_returns_ids_that_can_be_restored() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "A", None, None).unwrap();
+    let done = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    let waiting = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    let failed = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    lib.state.queue[0].state = ItemState::Done { finished_unix: 1 };
+    lib.state.queue[2].state = ItemState::Failed { reason: "x".into() };
+    let ids = lib.clear_finished().unwrap();
+    assert_eq!(ids, [done.id.clone(), failed.id.clone()]);
+    assert_eq!(lib.queue().len(), 1);
+    assert!(lib.clear_finished().unwrap().is_empty());
+    assert_eq!(lib.restore_items(&ids).unwrap(), 2);
+    let order: Vec<_> = lib.queue().into_iter().map(|q| q.id).collect();
+    assert_eq!(order, [done.id, waiting.id, failed.id]);
+}
+
+#[test]
+fn a_running_print_restored_after_another_started_comes_back_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "A", None, None).unwrap();
+    let a = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    let b = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    lib.mark_started(&a.id, "a.3mf").unwrap();
+    lib.remove_item(&a.id).unwrap();
+    lib.mark_started(&b.id, "b.3mf").unwrap();
+    lib.restore_items(std::slice::from_ref(&a.id)).unwrap();
+    let q = lib.queue();
+    let back = q.iter().find(|i| i.id == a.id).unwrap();
+    assert!(matches!(back.state, ItemState::Failed { .. }), "{:?}", back.state);
+    // Only one print is tracked as running.
+    assert_eq!(
+        q.iter()
+            .filter(|i| matches!(i.state, ItemState::Printing { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_print_the_printer_never_starts_fails_after_the_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "A", None, None).unwrap();
+    let a = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    lib.mark_started(&a.id, "a.3mf").unwrap();
+    // Idle, a minute later: still waiting for the printer to take it.
+    assert!(lib.observe(&status("IDLE", "", 0)).unwrap().is_empty());
+    // Sixteen minutes later: given up on, instead of blocking the queue for ever.
+    if let ItemState::Printing { started_unix, .. } = &mut lib.state.queue[0].state {
+        *started_unix -= 16 * 60;
+    }
+    let events = lib.observe(&status("IDLE", "", 0)).unwrap();
+    assert!(matches!(events.as_slice(), [QueueEvent::Failed { .. }]), "{events:?}");
+    assert!(matches!(lib.queue()[0].state, ItemState::Failed { .. }));
+}
+
+#[test]
+fn names_lose_extensions_in_any_case() {
+    assert_eq!(clean_name("Benchy.GCODE.3MF"), "Benchy");
+    assert_eq!(clean_name("Clip.3Mf"), "Clip");
+    assert_eq!(clean_name("Würfel.3mf"), "Würfel");
+    assert_eq!(clean_name("3mf"), "3mf");
+}
+
+#[test]
+fn thumbnails_are_only_read_for_ids_in_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(dir.path()).unwrap();
+    fs::write(dir.path().join("secret.png"), b"x").unwrap();
+    assert!(lib.thumbnail("../secret").is_none());
+    assert!(lib.thumbnail("../../etc/passwd").is_none());
+}
+
+#[test]
+fn a_failed_save_leaves_memory_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "A", None, None).unwrap();
+    let a = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    // A non-empty directory where the state file goes: the rename fails.
+    let state = state_file(dir.path());
+    fs::remove_file(&state).unwrap();
+    fs::create_dir(&state).unwrap();
+    fs::write(state.join("block"), b"x").unwrap();
+    assert!(lib.remove_item(&a.id).is_err());
+    assert_eq!(lib.queue().len(), 1, "the item is still there, as on disk");
+    assert!(lib.set_favorite(&m.id, true).is_err());
+    assert!(!lib.model(&m.id).unwrap().favorite);
+    assert!(
+        lib.restore_items(std::slice::from_ref(&a.id)).is_err(),
+        "nothing was thrown away"
+    );
+}

@@ -10,7 +10,7 @@ use quick_xml::Reader;
 use crate::{bad, Error, Mesh, Result, MAX_TRIANGLES};
 
 /// Biggest uncompressed AMF we read out of a ZIP.
-const MAX_XML: u64 = 1024 * 1024 * 1024;
+const MAX_XML: u64 = 512 * 1024 * 1024;
 
 /// The mesh in millimetres, and the unit the file declared.
 pub fn read(bytes: &[u8]) -> Result<(Mesh, String)> {
@@ -73,6 +73,8 @@ fn parse(xml: &[u8]) -> Result<(Mesh, String)> {
     let mut object = Mesh::default();
     let mut vertex = [0f32; 3];
     let mut tri = [0u32; 3];
+    // Which of v1, v2 and v3 the current triangle has given, one bit each.
+    let mut corners = 0u8;
     // Which element the next text belongs to.
     let mut field: Option<u8> = None;
     let mut in_coordinates = false;
@@ -91,7 +93,10 @@ fn parse(xml: &[u8]) -> Result<(Mesh, String)> {
                 }
                 "object" => object = Mesh::default(),
                 "coordinates" => in_coordinates = true,
-                "triangle" => in_triangle = true,
+                "triangle" => {
+                    in_triangle = true;
+                    corners = 0;
+                }
                 "x" if in_coordinates => field = Some(0),
                 "y" if in_coordinates => field = Some(1),
                 "z" if in_coordinates => field = Some(2),
@@ -107,6 +112,7 @@ fn parse(xml: &[u8]) -> Result<(Mesh, String)> {
                         vertex[f as usize] = s.parse().map_err(|_| bad("an AMF coordinate isn't a number"))?;
                     } else {
                         tri[(f - 10) as usize] = s.parse().map_err(|_| bad("an AMF triangle index isn't a number"))?;
+                        corners |= 1 << (f - 10);
                     }
                 }
             }
@@ -120,6 +126,11 @@ fn parse(xml: &[u8]) -> Result<(Mesh, String)> {
                     }
                     "triangle" => {
                         in_triangle = false;
+                        // Without this a triangle missing a corner would reuse
+                        // the previous triangle's.
+                        if corners != 0b111 {
+                            return Err(bad("an AMF triangle is missing a corner"));
+                        }
                         if object.triangles.len() >= MAX_TRIANGLES {
                             return Err(Error::TooBig("the AMF file".into()));
                         }

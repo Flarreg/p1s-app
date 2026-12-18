@@ -180,11 +180,26 @@ fn plate_number(name: &str, suffix: &str) -> Option<u32> {
     name.strip_prefix("Metadata/plate_")?.strip_suffix(suffix)?.parse().ok()
 }
 
+/// Largest metadata entry or plate picture read into memory. Real ones are
+/// a few hundred kilobytes; the cap stops a zip bomb.
+pub const MAX_ENTRY: u64 = 64 * 1024 * 1024;
+
+/// Highest filament slot honoured. Bambu Studio and OrcaSlicer allow far
+/// fewer; a larger id in a damaged file would otherwise size a huge array.
+pub const MAX_FILAMENT_SLOT: u32 = 64;
+
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Result<Option<Vec<u8>>, Error> {
     match zip.by_name(name) {
-        Ok(mut f) => {
+        Ok(f) => {
             let mut buf = Vec::with_capacity(f.size().min(16 * 1024 * 1024) as usize);
-            f.read_to_end(&mut buf)?;
+            let mut limited = f.take(MAX_ENTRY + 1);
+            limited.read_to_end(&mut buf)?;
+            if buf.len() as u64 > MAX_ENTRY {
+                return Err(Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("{name} is larger than {} MB", MAX_ENTRY / (1024 * 1024)),
+                )));
+            }
             Ok(Some(buf))
         }
         Err(zip::result::ZipError::FileNotFound) => Ok(None),
@@ -286,7 +301,12 @@ impl AmsMapping {
 /// Match each filament to a loaded tray of the same material, preferring the
 /// closest colour and avoiding reusing a tray when another fits.
 pub fn auto_ams_mapping(filaments: &[Filament], trays: &[LoadedTray]) -> AmsMapping {
-    let slots = filaments.iter().map(|f| f.id).max().unwrap_or(0) as usize;
+    let slots = filaments
+        .iter()
+        .map(|f| f.id)
+        .filter(|id| *id <= MAX_FILAMENT_SLOT)
+        .max()
+        .unwrap_or(0) as usize;
     let mut mapping = vec![-1; slots];
     let mut unmatched = Vec::new();
     let mut used: Vec<i32> = Vec::new();
@@ -303,7 +323,7 @@ pub fn auto_ams_mapping(filaments: &[Filament], trays: &[LoadedTray]) -> AmsMapp
             })
             .min();
         match best {
-            Some((_, idx)) if f.id >= 1 => {
+            Some((_, idx)) if (1..=MAX_FILAMENT_SLOT).contains(&f.id) => {
                 mapping[(f.id - 1) as usize] = idx;
                 used.push(idx);
             }
@@ -315,7 +335,9 @@ pub fn auto_ams_mapping(filaments: &[Filament], trays: &[LoadedTray]) -> AmsMapp
 
 fn parse_rgb(s: &str) -> Option<[u8; 3]> {
     let h = s.trim().trim_start_matches('#');
-    if h.len() < 6 || !h.is_char_boundary(6) {
+    // Checking the bytes, not just the length, also keeps the slices below
+    // on character boundaries for non-ASCII input.
+    if h.len() < 6 || !h.as_bytes()[..6].iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
     let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
@@ -395,6 +417,47 @@ mod tests {
         assert_eq!(p1.gcode_path(), "Metadata/plate_1.gcode");
         assert!(!p.plates[1].sliced);
         assert_eq!(p.sliced_plates().count(), 1);
+    }
+
+    #[test]
+    fn colours_with_non_ascii_bytes_dont_panic() {
+        assert_eq!(parse_rgb("a€bcdef"), None);
+        assert_eq!(parse_rgb("#é12345"), None);
+        assert_eq!(parse_rgb("#00ae42"), Some([0, 0xAE, 0x42]));
+    }
+
+    #[test]
+    fn huge_filament_ids_dont_allocate() {
+        let f = Filament {
+            id: u32::MAX,
+            material: "PLA".into(),
+            ..Default::default()
+        };
+        let t = LoadedTray {
+            index: 0,
+            material: "PLA".into(),
+            color: String::new(),
+        };
+        let m = auto_ams_mapping(&[f], &[t]);
+        assert!(m.mapping.is_empty());
+        assert_eq!(m.unmatched.len(), 1);
+    }
+
+    #[test]
+    fn oversized_entries_are_refused() {
+        // A highly compressible picture that unpacks past the cap.
+        let big = vec![0u8; (MAX_ENTRY + 10) as usize];
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            z.start_file("Metadata/plate_1.gcode", o).unwrap();
+            z.write_all(b"G28").unwrap();
+            z.start_file("Metadata/plate_1.png", o).unwrap();
+            z.write_all(&big).unwrap();
+            z.finish().unwrap();
+        }
+        assert!(Project::from_bytes(&buf.into_inner()).is_err());
     }
 
     #[test]

@@ -107,15 +107,29 @@ pub fn escape(s: &str) -> String {
 }
 
 /// The last path part of `name`, without control characters or leading dots,
-/// at most 120 characters. `None` if nothing usable is left.
+/// at most 120 characters. `None` if nothing usable is left. A long name is
+/// cut in its stem, so the extension that says what the file is survives.
 pub fn safe_file_name(name: &str) -> Option<String> {
+    const MAX: usize = 120;
     let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let clean: String = last.chars().filter(|c| !c.is_control()).collect();
     let clean = clean.trim().trim_start_matches('.').trim();
     if clean.is_empty() {
         return None;
     }
-    Some(clean.chars().take(120).collect())
+    if clean.chars().count() <= MAX {
+        return Some(clean.to_string());
+    }
+    match clean.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && (1..=10).contains(&ext.chars().count()) => {
+            let keep = MAX - 1 - ext.chars().count();
+            Some(format!(
+                "{}.{ext}",
+                stem.chars().take(keep).collect::<String>().trim_end()
+            ))
+        }
+        _ => Some(clean.chars().take(MAX).collect()),
+    }
 }
 
 fn content_disposition_name(value: &str) -> Option<String> {
@@ -191,6 +205,11 @@ mod tests {
     #[test]
     fn caps_long_names() {
         let long = format!("{}.stl", "x".repeat(300));
-        assert_eq!(safe_file_name(&long).unwrap().chars().count(), 120);
+        let name = safe_file_name(&long).unwrap();
+        assert_eq!(name.chars().count(), 120);
+        // The extension says what the file is; cutting it off broke format detection.
+        assert!(name.ends_with(".stl"), "{name}");
+        let no_ext = "y".repeat(300);
+        assert_eq!(safe_file_name(&no_ext).unwrap().chars().count(), 120);
     }
 }
