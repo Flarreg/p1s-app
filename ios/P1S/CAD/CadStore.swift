@@ -151,15 +151,16 @@ final class CadStore {
     nonisolated private static func url(for id: UUID) -> URL { folder.appendingPathComponent("\(id.uuidString).p1scad") }
 
     private init() {
-        documents = (try? JSONDecoder().decode([CadDocSummary].self, from: Data(contentsOf: Self.indexURL))) ?? []
-        documents.sort { $0.modified > $1.modified }
-        if let last = documents.first,
+        var list = (try? JSONDecoder().decode([CadDocSummary].self, from: Data(contentsOf: Self.indexURL))) ?? []
+        list.sort { $0.modified > $1.modified }
+        var first = CadDocument(name: "Part 1")
+        if let last = list.first,
            let data = try? Data(contentsOf: Self.url(for: last.id)),
            let d = try? JSONDecoder().decode(CadDocument.self, from: data) {
-            doc = d
-        } else {
-            doc = CadDocument(name: "Part 1")
+            first = d
         }
+        doc = first
+        documents = list
         rebuild()
     }
 
