@@ -47,6 +47,11 @@ pub enum DemoEvent {
     GoOffline,
     /// The running print finishes at once.
     FinishNow,
+    /// The print turns to spaghetti. Only the camera shows it, as on a real
+    /// printer: try the failure detection with it.
+    Spaghetti,
+    /// The part breaks loose and slides aside. Only the camera shows it.
+    PartLoose,
 }
 
 /// A sliced 3MF to try printing with.
@@ -128,6 +133,8 @@ pub fn trigger_demo_event(event: DemoEvent) -> Result<(), P1sError> {
         DemoEvent::NozzleTemperatureFault => m.inject(Fault::NozzleTemperature).map_err(refused),
         DemoEvent::HeatbreakFanFault => m.inject(Fault::HeatbreakFan).map_err(refused),
         DemoEvent::FinishNow => m.finish_now().map_err(refused),
+        DemoEvent::Spaghetti => m.inject(Fault::Spaghetti).map_err(refused),
+        DemoEvent::PartLoose => m.inject(Fault::PartLoose).map_err(refused),
         DemoEvent::GoOffline => {
             let _guard = crate::RUNTIME.enter();
             m.go_offline(Duration::from_secs(15));

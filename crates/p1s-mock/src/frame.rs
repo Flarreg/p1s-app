@@ -1,7 +1,7 @@
 //! Camera pictures for the demo printer: a simple drawing of the chamber
 //! with the part growing layer by layer in the loaded filament's colour.
 
-use crate::sim::SimState;
+use crate::sim::{SimState, VisualFailure};
 
 pub const WIDTH: usize = 640;
 pub const HEIGHT: usize = 360;
@@ -71,6 +71,27 @@ fn noise(x: i32, y: i32, seed: u32) -> f32 {
     ((h ^ (h >> 16)) & 0xFFFF) as f32 / 65_535.0
 }
 
+/// Loose strands of filament: random curled lines in `area`, the same from
+/// one frame to the next so they pile up instead of flickering.
+fn strands(c: &mut Canvas, xs: (i32, i32), ys: (i32, i32), count: u32, color: Rgb, light: f32, seed: u32) {
+    for i in 0..count {
+        let r = |k: u32| noise(i as i32, k as i32, seed.wrapping_mul(7919));
+        let mut x = xs.0 as f32 + r(1) * (xs.1 - xs.0) as f32;
+        let mut y = ys.0 as f32 + r(2) * (ys.1 - ys.0) as f32;
+        let mut angle = r(3) * std::f32::consts::TAU;
+        let tone = shade(color, (0.55 + 0.45 * r(4)) * light);
+        for k in 0..14 {
+            angle += (r(10 + k) - 0.5) * 1.6;
+            for _ in 0..5 {
+                x += angle.cos();
+                y += angle.sin() * 0.7;
+                c.set(x as i32, y as i32, tone);
+                c.set(x as i32, y as i32 + 1, shade(tone, 0.8));
+            }
+        }
+    }
+}
+
 /// Draw frame number `n` of the chamber as `sim` describes it, as JPEG.
 pub fn render(sim: &SimState, n: u32) -> Vec<u8> {
     let mut c = Canvas::new();
@@ -117,7 +138,33 @@ pub fn render(sim: &SimState, n: u32) -> Vec<u8> {
         .unwrap_or([0.85, 0.85, 0.85]);
     let (cx, base, half, full) = (320, 300, 56, 132);
     let top = base - (full as f32 * done) as i32;
-    if done > 0.0 {
+    let visual = if active || sim.gcode_state == "FAILED" {
+        sim.visual
+    } else {
+        None
+    };
+    // A part that broke loose lies on its side to the left; the head keeps
+    // printing in the air where it was.
+    if let Some(VisualFailure::PartLoose { since }) = visual {
+        let h = (full as f32 * (since as f32 / 100.0)).max(14.0) as i32;
+        let (lx, ly) = (cx - 150, base);
+        for y in ly - half / 2..ly {
+            for x in lx - h / 2..lx + h / 2 {
+                let edge = 1.0 - 0.2 * ((y - (ly - half / 4)) as f32 / (half / 2) as f32).abs();
+                c.set(x, y, shade(color, 0.7 * edge * light));
+            }
+        }
+        let air = (done as f64 * 100.0 - since).max(0.0);
+        strands(
+            &mut c,
+            (cx - half, cx + half),
+            (base - 40, base),
+            20 + (air * 30.0) as u32,
+            color,
+            light,
+            3,
+        );
+    } else if done > 0.0 {
         for y in top..base {
             // Faint layer lines.
             let band = if (y - base) % 3 == 0 { 0.9 } else { 1.0 };
@@ -133,6 +180,20 @@ pub fn render(sim: &SimState, n: u32) -> Vec<u8> {
             (cx as f32 - half as f32 + 8.0, cx as f32 + half as f32 - 8.0),
             (cx as f32 - half as f32, cx as f32 + half as f32),
             |_, _| shade(color, 0.95 * light),
+        );
+    }
+
+    if let Some(VisualFailure::Spaghetti { since }) = visual {
+        let grown = (done as f64 * 100.0 - since).max(0.0);
+        let spread = (20.0 + grown * 6.0).min(150.0) as i32;
+        strands(
+            &mut c,
+            (cx - half - spread, cx + half + spread),
+            (top - 20 - spread / 3, base),
+            40 + (grown * 40.0).min(400.0) as u32,
+            color,
+            light,
+            1,
         );
     }
 

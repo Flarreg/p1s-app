@@ -16,10 +16,10 @@ mod json;
 mod report;
 mod status;
 
-pub use command::{Command, Fan, Light, PrintOptions, SpeedLevel, ValidationError};
+pub use command::{limits, tray, Command, Fan, Light, PrintOptions, SpeedLevel, TrayFilament, ValidationError};
 pub use hms::{HmsCode, PrintError, Severity};
 pub use report::{Ack, ModuleVersion, Report};
-pub use status::{AmsTray, AmsUnit, GcodeState, PrintStage, PrinterStatus, StatusStore};
+pub use status::{AmsSettings, AmsTray, AmsUnit, GcodeState, PrintStage, PrinterStatus, StatusStore};
 
 /// MQTT topic the printer publishes reports on.
 pub fn report_topic(serial: &str) -> String {

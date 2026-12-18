@@ -40,6 +40,45 @@ async fn reply<W: AsyncWrite + Unpin>(w: &mut W, line: &str) -> std::io::Result<
     w.flush().await
 }
 
+/// One folder of the flat file map: `dir/name` keys are files in `dir`.
+fn listing(files: &std::collections::BTreeMap<String, Vec<u8>>, dir: &str, names_only: bool) -> String {
+    let dir = dir.trim_end_matches('/');
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
+    let mut dirs = std::collections::BTreeSet::new();
+    let mut out = String::new();
+    for (key, bytes) in files.range(prefix.clone()..) {
+        let Some(rest) = key.strip_prefix(&prefix) else { break };
+        match rest.split_once('/') {
+            Some((sub, _)) => {
+                dirs.insert(sub.to_string());
+            }
+            None if names_only => out.push_str(&format!("{rest}\r\n")),
+            None => out.push_str(&format!(
+                "-rw-rw-rw-   1 root     root     {:>10} Dec 14 10:02 {rest}\r\n",
+                bytes.len()
+            )),
+        }
+    }
+    // The card always has these folders, as a real P1S does.
+    if dir.is_empty() {
+        dirs.insert("timelapse".into());
+    }
+    for d in dirs {
+        if names_only {
+            out.push_str(&format!("{d}\r\n"));
+        } else {
+            out.push_str(&format!(
+                "drwxrwxrwx   1 root     root              0 Dec 14 10:02 {d}\r\n"
+            ));
+        }
+    }
+    out
+}
+
 fn clean(path: &str) -> String {
     path.trim().trim_start_matches('/').to_string()
 }
@@ -174,19 +213,7 @@ async fn session(
                     _ => {
                         let listing: String = {
                             let sim = shared.sim.lock().unwrap_or_else(|e| e.into_inner());
-                            sim.files
-                                .iter()
-                                .map(|(name, bytes)| {
-                                    if cmd == "NLST" {
-                                        format!("{name}\r\n")
-                                    } else {
-                                        format!(
-                                            "-rw-rw-rw-   1 root     root     {:>10} Dec 14 10:02 {name}\r\n",
-                                            bytes.len()
-                                        )
-                                    }
-                                })
-                                .collect()
+                            listing(&sim.files, &path, cmd == "NLST")
                         };
                         data.write_all(listing.as_bytes()).await?;
                     }

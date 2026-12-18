@@ -16,6 +16,7 @@
 //! a started job advances a percent per tick and finishes. It exists to prove
 //! the app's plumbing, not to reproduce every firmware behaviour.
 
+pub mod avi;
 mod camera;
 pub mod demo;
 pub mod frame;
@@ -34,7 +35,7 @@ use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
-pub use sim::{DemoRefusal, Fault, SimState, SimTray};
+pub use sim::{DemoRefusal, Fault, SimState, SimTray, VisualFailure};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -208,7 +209,9 @@ impl MockPrinter {
         let shared = Arc::new(Shared {
             cfg: cfg.clone(),
             sim: Mutex::new(if cfg.demo {
-                SimState::demo(cfg.pace)
+                let mut s = SimState::demo(cfg.pace);
+                s.add_sample_timelapse();
+                s
             } else {
                 SimState::new()
             }),

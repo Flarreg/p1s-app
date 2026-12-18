@@ -895,6 +895,8 @@ dependencies = [
  "p1s-library",
  "p1s-mock",
  "p1s-slicer",
+ "p1s-watch",
+ "serde_json",
  "tempfile",
  "thiserror",
  "threemf",
@@ -954,6 +956,17 @@ dependencies = [
  "threemf",
  "tokio",
  "zip",
+]
+
+[[package]]
+name = "p1s-watch"
+version = "0.1.0"
+dependencies = [
+ "p1s-mock",
+ "serde",
+ "serde_json",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2134,3 +2147,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f423a2c17029964870cfaabb1f13dfab7d092a62a29a89264f4d36990ca414a"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.4.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29ce2c8a9384ad323cf564b67da86e21d3cfdff87908bc1223ed5c99bc792713"
+dependencies = [
+ "zune-core",
+]

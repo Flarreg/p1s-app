@@ -211,14 +211,21 @@ async fn file_management_with_tls_session_reuse() {
             .await
             .unwrap();
     }
-    let names: Vec<String> = ftp.list("/").await.unwrap().into_iter().map(|f| f.name).collect();
+    let names: Vec<String> = ftp
+        .list("/")
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|f| !f.is_dir)
+        .map(|f| f.name)
+        .collect();
     assert_eq!(names, vec!["f0.3mf", "f1.3mf", "f2.3mf", "f3.3mf", "f4.3mf"]);
     assert_eq!(ftp.download("/f3.3mf").await.unwrap(), b"file 3");
     assert_eq!(ftp.size("/f3.3mf").await.unwrap(), 6);
     ftp.delete("/f3.3mf").await.unwrap();
     assert!(ftp.download("/f3.3mf").await.unwrap_err().is_not_found());
     ftp.quit().await.unwrap();
-    assert_eq!(p.list_files().await.unwrap().len(), 4);
+    assert_eq!(p.list_files().await.unwrap().iter().filter(|f| !f.is_dir).count(), 4);
 }
 
 #[tokio::test]
@@ -319,7 +326,7 @@ async fn ftps_works_when_server_only_speaks_tls13() {
             .await
             .unwrap();
     }
-    assert_eq!(ftp.list("/").await.unwrap().len(), 6);
+    assert_eq!(ftp.list("/").await.unwrap().iter().filter(|f| !f.is_dir).count(), 6);
 }
 
 #[tokio::test]

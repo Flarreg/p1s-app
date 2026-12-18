@@ -36,6 +36,8 @@ pub struct SimTray {
     pub remain: Option<f32>,
     pub nozzle_min: u32,
     pub nozzle_max: u32,
+    /// Bambu filament preset id (`tray_info_idx`), e.g. `GFA00`.
+    pub filament_id: String,
 }
 
 impl SimTray {
@@ -47,8 +49,63 @@ impl SimTray {
             remain,
             nozzle_min: nozzle.0,
             nozzle_max: nozzle.1,
+            filament_id: preset_for(material, name).0.into(),
         }
     }
+}
+
+/// Bambu preset id and name for a material, as the AMS reports them.
+fn preset_for(material: &str, name: &str) -> (&'static str, &'static str) {
+    const PRESETS: [(&str, &str, &str); 10] = [
+        ("GFA00", "PLA", "PLA Basic"),
+        ("GFA01", "PLA", "PLA Matte"),
+        ("GFG02", "PETG", "PETG HF"),
+        ("GFL99", "PLA", "Generic PLA"),
+        ("GFG99", "PETG", "Generic PETG"),
+        ("GFB99", "ABS", "Generic ABS"),
+        ("GFB98", "ASA", "Generic ASA"),
+        ("GFU99", "TPU", "Generic TPU"),
+        ("GFC99", "PC", "Generic PC"),
+        ("GFN99", "PA", "Generic PA"),
+    ];
+    PRESETS
+        .iter()
+        .find(|p| p.2 == name)
+        .or_else(|| PRESETS.iter().find(|p| p.1 == material && p.2.starts_with("Generic")))
+        .map_or(("GFL99", "Generic PLA"), |p| (p.0, p.2))
+}
+
+fn preset_name(id: &str) -> Option<&'static str> {
+    [
+        "GFA00", "GFA01", "GFG02", "GFL99", "GFG99", "GFB99", "GFB98", "GFU99", "GFC99", "GFN99",
+    ]
+    .iter()
+    .position(|p| *p == id)
+    .map(|i| {
+        [
+            "PLA Basic",
+            "PLA Matte",
+            "PETG HF",
+            "Generic PLA",
+            "Generic PETG",
+            "Generic ABS",
+            "Generic ASA",
+            "Generic TPU",
+            "Generic PC",
+            "Generic PA",
+        ][i]
+    })
+}
+
+/// A failure the demo camera shows while the job goes on, as a real
+/// printer would: it can't see its own print.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum VisualFailure {
+    /// The part stopped sticking and filament piles up in loose strands.
+    /// `since` is the job progress in percent when it started.
+    Spaghetti { since: f64 },
+    /// The part broke loose and was pushed across the plate.
+    PartLoose { since: f64 },
 }
 
 /// Faults the demo printer can be asked to show.
@@ -61,6 +118,10 @@ pub enum Fault {
     NozzleTemperature,
     /// The heatbreak fan spins too slowly: pause.
     HeatbreakFan,
+    /// The print turns to spaghetti. Nothing pauses: only the camera shows it.
+    Spaghetti,
+    /// The part breaks loose and moves. Only the camera shows it.
+    PartLoose,
 }
 
 /// What a demo-only action needs.
@@ -104,6 +165,20 @@ pub struct SimState {
     pub trays: Vec<Option<SimTray>>,
     /// Slot feeding the nozzle while printing.
     pub tray_now: Option<u32>,
+    /// Slot loaded between jobs (`ams_change_filament`); 254 is the external spool.
+    pub loaded: Option<u32>,
+    /// The external spool's filament, set with `ams_filament_setting`.
+    pub external: Option<SimTray>,
+    /// AMS options: read the RFID when a spool goes in, read all at power on,
+    /// estimate what's left.
+    pub ams_flags: [bool; 3],
+    /// Print options: recover from step loss, switch to a matching spool when one runs out.
+    pub auto_recovery: bool,
+    pub auto_switch_filament: bool,
+    /// What the demo camera shows going wrong.
+    pub visual: Option<VisualFailure>,
+    /// Timelapse frames of the running demo job, one per percent.
+    timelapse: Vec<Vec<u8>>,
 
     // Realistic behaviour for the demo printer. Off in tests, which want
     // jobs to finish in a few ticks.
@@ -147,6 +222,13 @@ impl SimState {
                 None,
             ],
             tray_now: None,
+            loaded: None,
+            external: None,
+            ams_flags: [true, false, true],
+            auto_recovery: true,
+            auto_switch_filament: false,
+            visual: None,
+            timelapse: Vec::new(),
             demo: false,
             pace: 1.0,
             progress: 0.0,
@@ -217,16 +299,21 @@ impl SimState {
                         "remain": t.remain.map_or(-1, |r| r.round() as i64),
                         "nozzle_temp_min": t.nozzle_min.to_string(),
                         "nozzle_temp_max": t.nozzle_max.to_string(),
+                        "tray_info_idx": t.filament_id,
                     })
                 }
                 None => json!({"id": i.to_string()}),
             })
             .collect();
-        let tray_now = match self.tray_now {
-            Some(t) if self.is_active() => t.to_string(),
+        let tray_now = match (self.tray_now, self.loaded) {
+            (Some(t), _) if self.is_active() => t.to_string(),
+            (_, Some(t)) if !self.is_active() => t.to_string(),
             _ => "255".into(),
         };
         json!({
+            "insert_flag": self.ams_flags[0],
+            "power_on_flag": self.ams_flags[1],
+            "calibrate_remain_flag": self.ams_flags[2],
             "ams_exist_bits": "1",
             "tray_exist_bits": format!("{exist:x}"),
             "tray_now": tray_now,
@@ -271,6 +358,22 @@ impl SimState {
         v
     }
 
+    fn external_json(&self) -> Value {
+        match &self.external {
+            Some(t) => json!({
+                "id": "254",
+                "tray_type": t.material,
+                "tray_sub_brands": t.name,
+                "tray_color": t.color,
+                "tray_info_idx": t.filament_id,
+                "nozzle_temp_min": t.nozzle_min.to_string(),
+                "nozzle_temp_max": t.nozzle_max.to_string(),
+                "remain": -1,
+            }),
+            None => json!({"id": "254", "tray_type": "", "tray_color": "00000000"}),
+        }
+    }
+
     /// A full snapshot, as sent after `pushall`.
     pub fn snapshot(&self) -> Value {
         let mut v = self.delta();
@@ -283,7 +386,7 @@ impl SimState {
             "nozzle_type": "stainless_steel",
             "ipcam": {"ipcam_record": "enable", "timelapse": "disable", "resolution": "720p"},
             "ams": self.ams_json(),
-            "vt_tray": {"id": "254", "tray_type": "", "tray_color": "00000000"}
+            "vt_tray": self.external_json()
         });
         if let (Value::Object(m), Value::Object(e)) = (&mut v, extra) {
             m.extend(e);
@@ -331,6 +434,7 @@ impl SimState {
     }
 
     fn finish(&mut self) {
+        self.save_timelapse();
         self.gcode_state = "FINISH".into();
         self.stage = stage::IDLE;
         self.percent = 100;
@@ -371,6 +475,10 @@ impl SimState {
                 let rate = 100.0 / self.job_seconds.max(1.0) * self.speed_factor();
                 self.progress = (self.progress + rate * f64::from(sim_dt)).min(100.0);
                 self.percent = self.progress.floor() as u32;
+                if self.percent as usize >= self.timelapse.len() && self.timelapse.len() < 101 {
+                    let n = self.timelapse.len() as u32;
+                    self.timelapse.push(crate::frame::render(self, 10_000 + n));
+                }
                 self.use_filament(self.progress - before);
                 if self.progress >= 100.0 {
                     self.finish();
@@ -444,6 +552,16 @@ impl SimState {
             }
             Fault::NozzleTemperature => self.pause_for(stage::NOZZLE_TEMP_FAULT),
             Fault::HeatbreakFan => self.pause_for(stage::HEATBREAK_FAN_SLOW),
+            Fault::Spaghetti => {
+                self.visual = Some(VisualFailure::Spaghetti {
+                    since: self.progress.max(f64::from(self.percent)),
+                })
+            }
+            Fault::PartLoose => {
+                self.visual = Some(VisualFailure::PartLoose {
+                    since: self.progress.max(f64::from(self.percent)),
+                })
+            }
         }
         Ok(())
     }
@@ -544,6 +662,73 @@ impl SimState {
                 }
                 Ok(())
             }
+            "ams_change_filament" => {
+                if self.is_active() {
+                    return Err("printer is busy".into());
+                }
+                let target = p.get("target").and_then(Value::as_i64).unwrap_or(-1);
+                self.loaded = match target {
+                    255 => None,
+                    254 => Some(254),
+                    t @ 0..=3 if matches!(self.trays.get(t as usize), Some(Some(_))) => Some(t as u32),
+                    _ => return Err("no filament in that slot".into()),
+                };
+                Ok(())
+            }
+            "ams_filament_setting" => {
+                let num = |k: &str| p.get(k).and_then(Value::as_i64).unwrap_or(-1);
+                let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                let (ams, slot) = (num("ams_id"), num("tray_id"));
+                let id = text("tray_info_idx");
+                let material = text("tray_type");
+                let mut tray = SimTray::new(
+                    &material,
+                    preset_name(&id).unwrap_or(&material),
+                    &text("tray_color"),
+                    None,
+                    (
+                        num("nozzle_temp_min").max(0) as u32,
+                        num("nozzle_temp_max").max(0) as u32,
+                    ),
+                );
+                tray.filament_id = id;
+                match (ams, slot) {
+                    (255, 254) => self.external = Some(tray),
+                    (0, s @ 0..=3) => {
+                        let entry = &mut self.trays[s as usize];
+                        tray.remain = entry.as_ref().and_then(|t| t.remain).or(Some(100.0));
+                        *entry = Some(tray);
+                    }
+                    _ => return Err("no such slot".into()),
+                }
+                Ok(())
+            }
+            "ams_user_setting" => {
+                for (i, key) in ["tray_read_option", "startup_read_option", "calibrate_remain_flag"]
+                    .iter()
+                    .enumerate()
+                {
+                    if let Some(v) = p.get(*key).and_then(Value::as_bool) {
+                        self.ams_flags[i] = v;
+                    }
+                }
+                Ok(())
+            }
+            "print_option" => {
+                if let Some(v) = p.get("auto_recovery").and_then(Value::as_bool) {
+                    self.auto_recovery = v;
+                }
+                if let Some(v) = p.get("auto_switch_filament").and_then(Value::as_bool) {
+                    self.auto_switch_filament = v;
+                }
+                Ok(())
+            }
+            "calibration" => {
+                if self.is_active() {
+                    return Err("printer is busy".into());
+                }
+                Ok(())
+            }
             "print_speed" => {
                 let lvl: u32 = param.parse().map_err(|_| "bad speed level".to_string())?;
                 if !(1..=4).contains(&lvl) {
@@ -573,6 +758,8 @@ impl SimState {
                     return Err(format!("file not found: {name}"));
                 }
                 self.file = name;
+                self.visual = None;
+                self.timelapse.clear();
                 self.job = p
                     .get("subtask_name")
                     .and_then(Value::as_str)
@@ -720,5 +907,105 @@ mod tests {
         assert_eq!(s.bed_target, 60.0);
         assert_eq!(s.nozzle_target, 200.0);
         assert_eq!(s.fans[2], 15);
+    }
+}
+
+impl SimState {
+    /// Write the finished demo job's frames to `timelapse/` as an MJPEG AVI,
+    /// the format a P1S records.
+    fn save_timelapse(&mut self) {
+        if !self.demo || self.timelapse.len() < 2 {
+            self.timelapse.clear();
+            return;
+        }
+        let frames = std::mem::take(&mut self.timelapse);
+        let name = format!("timelapse/video_{}.avi", crate::avi::timestamp_now());
+        let avi = crate::avi::write_mjpeg(&frames, crate::frame::WIDTH as u32, crate::frame::HEIGHT as u32, 30);
+        self.files.insert(name, avi);
+    }
+
+    /// A timelapse of an earlier print, so the list isn't empty at first.
+    pub fn add_sample_timelapse(&mut self) {
+        let mut s = SimState::demo(1.0);
+        s.gcode_state = "RUNNING".into();
+        s.tray_now = Some(2);
+        s.total_layers = 80;
+        let frames: Vec<Vec<u8>> = (0..=40)
+            .map(|i| {
+                s.progress = f64::from(i) * 2.5;
+                crate::frame::render(&s, 20_000 + i)
+            })
+            .collect();
+        let avi = crate::avi::write_mjpeg(&frames, crate::frame::WIDTH as u32, crate::frame::HEIGHT as u32, 30);
+        self.files.insert("timelapse/video_2026-12-15_18-42-07.avi".into(), avi);
+    }
+}
+
+#[cfg(test)]
+mod handy_tests {
+    use super::*;
+
+    #[test]
+    fn ams_and_option_commands() {
+        let mut s = SimState::new();
+        let snap = |s: &SimState| s.snapshot();
+        s.handle(&json!({"print": {"command": "ams_change_filament", "sequence_id": "1", "target": 1, "curr_temp": 220, "tar_temp": 220}}));
+        assert_eq!(snap(&s)["ams"]["tray_now"], "1");
+        let out = s.handle(&json!({"print": {"command": "ams_change_filament", "sequence_id": "2", "target": 3}}));
+        assert_eq!(out[0]["print"]["result"], "fail", "slot 4 is empty");
+        s.handle(&json!({"print": {"command": "ams_change_filament", "sequence_id": "3", "target": 255}}));
+        assert_eq!(snap(&s)["ams"]["tray_now"], "255");
+
+        s.handle(&json!({"print": {"command": "ams_filament_setting", "sequence_id": "4", "ams_id": 0, "tray_id": 3,
+            "tray_info_idx": "GFG99", "tray_color": "2850E0FF", "nozzle_temp_min": 220, "nozzle_temp_max": 260, "tray_type": "PETG"}}));
+        let tray = &snap(&s)["ams"]["ams"][0]["tray"][3];
+        assert_eq!(tray["tray_sub_brands"], "Generic PETG");
+        assert_eq!(tray["tray_info_idx"], "GFG99");
+        assert_eq!(tray["tray_color"], "2850E0FF");
+        s.handle(&json!({"print": {"command": "ams_filament_setting", "sequence_id": "5", "ams_id": 255, "tray_id": 254,
+            "tray_info_idx": "GFU99", "tray_color": "000000FF", "nozzle_temp_min": 200, "nozzle_temp_max": 250, "tray_type": "TPU"}}));
+        assert_eq!(snap(&s)["vt_tray"]["tray_type"], "TPU");
+
+        s.handle(
+            &json!({"print": {"command": "ams_user_setting", "sequence_id": "6", "ams_id": 0,
+            "tray_read_option": false, "startup_read_option": true, "calibrate_remain_flag": false}}),
+        );
+        let ams = snap(&s)["ams"].clone();
+        assert_eq!(
+            (
+                ams["insert_flag"].clone(),
+                ams["power_on_flag"].clone(),
+                ams["calibrate_remain_flag"].clone()
+            ),
+            (json!(false), json!(true), json!(false))
+        );
+
+        s.handle(&json!({"print": {"command": "print_option", "sequence_id": "7", "auto_switch_filament": true}}));
+        assert!(s.auto_switch_filament && s.auto_recovery);
+        s.files.insert("cube.3mf".into(), vec![1]);
+        s.handle(&json!({"print": {"command": "project_file", "sequence_id": "8", "url": "file:///sdcard/cube.3mf"}}));
+        let out = s.handle(&json!({"print": {"command": "calibration", "sequence_id": "9", "option": 2}}));
+        assert_eq!(out[0]["print"]["result"], "fail", "busy while printing");
+    }
+
+    #[test]
+    fn demo_job_records_a_timelapse() {
+        let mut s = SimState::demo(1.0);
+        s.files.insert("cube.3mf".into(), vec![1]);
+        s.handle(&json!({"print": {"command": "project_file", "sequence_id": "1", "url": "file:///sdcard/cube.3mf"}}));
+        s.gcode_state = "RUNNING".into();
+        s.prepare.clear();
+        s.job_seconds = 100.0;
+        for _ in 0..200 {
+            s.step(0, 1.0);
+            if s.gcode_state == "FINISH" {
+                break;
+            }
+        }
+        assert_eq!(s.gcode_state, "FINISH");
+        let (name, avi) = s.files.iter().find(|(k, _)| k.starts_with("timelapse/")).unwrap();
+        assert!(name.ends_with(".avi"));
+        let frames = crate::avi::read(avi).unwrap();
+        assert!(frames.frames.len() >= 90, "{} frames", frames.frames.len());
     }
 }

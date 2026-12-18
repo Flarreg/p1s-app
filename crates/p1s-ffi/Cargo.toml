@@ -22,6 +22,8 @@ meshconv.workspace = true
 toolpath.workspace = true
 threemf.workspace = true
 bambu-proto.workspace = true
+p1s-watch.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 uniffi = { version = "0.33", features = ["cli", "tokio"] }

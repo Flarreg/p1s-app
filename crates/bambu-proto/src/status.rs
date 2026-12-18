@@ -116,6 +116,16 @@ pub struct AmsTray {
     pub remaining_percent: Option<u8>,
     pub nozzle_temp_min: Option<u16>,
     pub nozzle_temp_max: Option<u16>,
+    /// Bambu's filament preset id, e.g. "GFA00".
+    pub filament_id: Option<String>,
+}
+
+/// AMS settings as the printer reports them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AmsSettings {
+    pub insert_detect: Option<bool>,
+    pub power_on_detect: Option<bool>,
+    pub remain_estimate: Option<bool>,
 }
 
 impl AmsTray {
@@ -173,6 +183,7 @@ pub struct PrinterStatus {
     /// external spool, `None` when nothing is loaded.
     pub active_tray: Option<u32>,
     pub external_spool: Option<AmsTray>,
+    pub ams_settings: AmsSettings,
 }
 
 impl PrinterStatus {
@@ -231,6 +242,14 @@ impl PrinterStatus {
                 .unwrap_or_default(),
             active_tray: v.get("ams").and_then(|a| uint(a, "tray_now")).filter(|&t| t != 255),
             external_spool: v.get("vt_tray").and_then(parse_tray),
+            ams_settings: v
+                .get("ams")
+                .map(|a| AmsSettings {
+                    insert_detect: boolean(a, "insert_flag"),
+                    power_on_detect: boolean(a, "power_on_flag"),
+                    remain_estimate: boolean(a, "calibrate_remain_flag"),
+                })
+                .unwrap_or_default(),
         }
     }
 
@@ -294,6 +313,7 @@ fn parse_tray(v: &Value) -> Option<AmsTray> {
             .filter(|r| *r <= 100),
         nozzle_temp_min: uint(v, "nozzle_temp_min").and_then(|t| u16::try_from(t).ok()),
         nozzle_temp_max: uint(v, "nozzle_temp_max").and_then(|t| u16::try_from(t).ok()),
+        filament_id: string(v, "tray_info_idx").filter(|s| !s.is_empty()),
     })
 }
 

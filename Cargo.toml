@@ -17,6 +17,7 @@ bambu-cam = { path = "crates/bambu-cam" }
 threemf = { path = "crates/threemf" }
 p1s-core = { path = "crates/p1s-core" }
 p1s-mock = { path = "crates/p1s-mock" }
+p1s-watch = { path = "crates/p1s-watch" }
 p1s-library = { path = "crates/p1s-library" }
 p1s-explore = { path = "crates/p1s-explore" }
 meshconv = { path = "crates/meshconv" }

@@ -25,6 +25,11 @@ use tokio::task::JoinHandle;
 
 uniffi::setup_scaffolding!();
 
+mod handy;
+mod watch;
+pub use handy::*;
+pub use watch::*;
+
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -245,6 +250,8 @@ pub struct Tray {
     pub remaining_percent: Option<u8>,
     pub nozzle_temp_min: Option<u16>,
     pub nozzle_temp_max: Option<u16>,
+    /// Bambu filament preset id, e.g. `GFA00`.
+    pub filament_id: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -294,6 +301,10 @@ pub struct StatusSnapshot {
     pub ams: Vec<AmsInfo>,
     pub external_spool: Option<Tray>,
     pub active_tray: Option<u32>,
+    /// AMS options as the printer reports them.
+    pub ams_read_on_insert: Option<bool>,
+    pub ams_read_at_power_on: Option<bool>,
+    pub ams_estimate_remaining: Option<bool>,
 }
 
 fn tray(index: u32, t: &AmsTray) -> Tray {
@@ -310,6 +321,7 @@ fn tray(index: u32, t: &AmsTray) -> Tray {
         remaining_percent: t.remaining_percent,
         nozzle_temp_min: t.nozzle_temp_min,
         nozzle_temp_max: t.nozzle_temp_max,
+        filament_id: t.filament_id.clone().filter(|s| !s.is_empty()),
     }
 }
 
@@ -395,6 +407,9 @@ impl StatusSnapshot {
                 .collect(),
             external_spool: s.external_spool.as_ref().map(|t| tray(254, t)),
             active_tray: s.active_tray,
+            ams_read_on_insert: s.ams_settings.insert_detect,
+            ams_read_at_power_on: s.ams_settings.power_on_detect,
+            ams_estimate_remaining: s.ams_settings.remain_estimate,
         }
     }
 }
