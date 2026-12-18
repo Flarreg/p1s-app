@@ -1,0 +1,16 @@
+[Unit]
+Description=P1S PC server: pairing, failure detection and slicing for the P1S iPad app
+Documentation=file:///usr/share/doc/p1s-server/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/p1s-server serve
+Restart=on-failure
+RestartSec=5
+# Files it writes (certificate, key, devices) are readable by you only.
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -92,4 +92,11 @@ final class URLSessionTransport: NSObject, HttpTransport, URLSessionTaskDelegate
         }
         completionHandler(next)
     }
+
+    /// The paired PC (`p1s-server`) has its own certificate: only that one
+    /// is accepted for its address. Every other host gets the system's checks.
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        PCServerClient.answerPinned(challenge, completionHandler)
+    }
 }

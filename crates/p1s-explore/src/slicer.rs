@@ -29,6 +29,13 @@ pub struct Health {
     /// Without them it can only slice 3MF projects that carry their own.
     pub mesh_profiles: bool,
     pub version: String,
+    /// `p1s-server` 2 and later: the computer's name.
+    #[serde(default)]
+    pub name: String,
+    /// `p1s-server` 2 and later: it analyses camera frames for failure
+    /// detection.
+    #[serde(default)]
+    pub detect: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -115,6 +115,7 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func narrow(_ s: StatusSnapshot) -> some View {
+        if s.jobActive { WatchPanel() }
         ConditionsPanel(status: s, showFans: showFans)
         if showDetails { PrinterPanel(status: s) }
     }
@@ -503,7 +504,7 @@ private struct CameraPanel: View {
     var body: some View {
         Panel(title: "Camera") {
             Button(model.cameraRunning ? "Stop" : "Start") {
-                model.cameraRunning ? model.stopCamera() : model.startCamera()
+                model.cameraRunning ? model.stopCamera(byPerson: true) : model.startCamera()
             }
             .buttonStyle(.borderless)
         } content: {

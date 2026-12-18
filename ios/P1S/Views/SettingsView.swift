@@ -67,7 +67,7 @@ struct SettingsView: View {
 
 /// The pages of Settings, with what search matches for each.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, alerts, history, explore, storage, about
+    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, detection, pcServer, alerts, history, explore, storage, about
 
     var id: String { rawValue }
 
@@ -85,7 +85,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var category: Category {
         switch self {
         case .appearance, .performance, .sidebar, .dashboard, .units, .shortcuts: .general
-        case .printer, .demo, .printing, .camera, .alerts, .explore: .printing
+        case .printer, .demo, .printing, .camera, .detection, .pcServer, .alerts, .explore: .printing
         case .history, .storage, .about: .data
         }
     }
@@ -102,6 +102,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .shortcuts: "Keyboard shortcuts"
         case .printing: "Print defaults"
         case .camera: "Camera"
+        case .detection: "Failure detection"
+        case .pcServer: "PC server"
         case .alerts: "Alerts and banners"
         case .history: "Print history"
         case .explore: "Explore and slicer"
@@ -122,6 +124,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .shortcuts: "keyboard.fill"
         case .printing: "slider.horizontal.3"
         case .camera: "video.fill"
+        case .detection: "exclamationmark.triangle.fill"
+        case .pcServer: "desktopcomputer"
         case .alerts: "bell.badge.fill"
         case .history: "clock.arrow.circlepath"
         case .explore: "safari.fill"
@@ -142,6 +146,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .shortcuts: .mint
         case .printing: .gray
         case .camera: .pink
+        case .detection: .orange
+        case .pcServer: .indigo
         case .alerts: .red
         case .history: .purple
         case .explore: .cyan
@@ -163,6 +169,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .shortcuts: "keys keyboard command hotkeys undo redo search palette"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
         case .camera: "video live stream start automatically frame rate fps battery"
+        case .detection: "failure spaghetti detached part pause alert watch sensitivity ai camera"
+        case .pcServer: "pc computer arch linux server pair qr code offload slicing detection"
         case .history: "past prints log finished failed cancelled success rate keep clear"
         case .alerts: "banner notification notify reminder finish done duration confirmation messages"
         case .explore: "thingiverse token slicer orca bambu studio server"
@@ -190,6 +198,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .shortcuts: ShortcutsSettings()
         case .printing: PrintingSettings()
         case .camera: CameraSettings()
+        case .detection: FailureDetectionSettings()
+        case .pcServer: PCServerSettings()
         case .alerts: AlertSettings()
         case .history: HistorySettings()
         case .explore: EmptyView()
@@ -296,6 +306,14 @@ private struct DemoPrinterSettings: View {
                     event("Finish the print now", "Skips to the end, as if the print had completed.", .finishNow)
                 } header: {
                     Text("During a print")
+                }
+                Section {
+                    event("Turn the print to spaghetti", "Strands spread over the plate. Only the camera shows it; failure detection should raise an alert within half a minute.", .spaghetti)
+                    event("Knock the part loose", "The part tips over and slides. Only the camera shows it.", .partLoose)
+                } header: {
+                    Text("Try failure detection")
+                } footer: {
+                    Text("Start a demo print first. The print keeps going, as a real printer would, until you or detection pause it.")
                 }
                 Section {
                     event("Go offline for 15 seconds", "The printer stops answering, then comes back, as after a Wi-Fi drop.", .goOffline)

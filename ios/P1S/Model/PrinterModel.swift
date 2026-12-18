@@ -17,7 +17,31 @@ final class PrinterModel {
     private(set) var connection: ConnectionState = .closed
     private(set) var cameraImage: UIImage?
     private(set) var cameraMessage: String?
+    /// A screen shows the camera. The stream itself can also run for
+    /// failure detection with no screen showing it.
     private(set) var cameraRunning = false
+    @ObservationIgnored private var streamOn = false
+    @ObservationIgnored private var cameraWanted = false
+    /// After the stream stopped by itself, detection waits until then
+    /// before it tries again.
+    @ObservationIgnored private var streamRetryAt: Date = .distantPast
+    /// The person stopped the camera during this print: detection keeps to
+    /// the printer's reports until the next print.
+    @ObservationIgnored private var cameraOptOutJob: String?
+
+    // MARK: Failure detection state
+
+    /// The detector, in Rust. Fed with every status report and a camera
+    /// frame about every two seconds while a print runs.
+    @ObservationIgnored let watch: FailureWatch
+    /// What detection sees now, for the dashboard.
+    private(set) var watchVerdict: WatchVerdict?
+    /// An alert waiting for the person, shown as a sheet.
+    var watchAlert: WatchFinding?
+    /// Kinds already alerted (and paused for) in this print.
+    @ObservationIgnored private var alertedKinds: Set<WatchFindingKind> = []
+    @ObservationIgnored private var pausedKinds: Set<WatchFindingKind> = []
+    @ObservationIgnored private var watchJob: String?
 
     /// Short message shown in a banner, e.g. "Paused" or an error.
     var banner: Banner?
@@ -67,6 +91,7 @@ final class PrinterModel {
     }
 
     init() {
+        watch = FailureWatch(sensitivity: Prefs.watchSensitivity.ffi)
         if Prefs.demoActive {
             // The demo printer's ports change on every launch, so it is
             // started afresh rather than read back from the settings store.
@@ -196,7 +221,8 @@ final class PrinterModel {
     }
 
     func disconnect() {
-        stopCamera()
+        cameraWanted = false
+        endStream()
         if let session {
             Task { await session.close() }
         }
@@ -246,6 +272,9 @@ final class PrinterModel {
     }
 
     fileprivate func receive(_ snapshot: StatusSnapshot) {
+        // Detection sees every report, repeats included: they are what
+        // tells it a layer has stalled.
+        watchStatus(snapshot)
         // The printer repeats its full report about once a second even when
         // nothing moved. Assigning an equal value would still invalidate
         // every view that reads `status`, so identical reports stop here.
@@ -329,18 +358,50 @@ final class PrinterModel {
 
     // MARK: Camera
 
+    /// A screen wants the camera.
     func startCamera() {
-        guard let session, !cameraRunning else { return }
-        let bridge = CameraBridge(model: self, minimumInterval: Prefs.cameraFrameRate.minimumInterval)
-        camera = bridge
-        cameraRunning = true
+        cameraWanted = true
         cameraMessage = nil
+        if cameraOptOutJob != nil { cameraOptOutJob = nil }
+        ensureStream()
+        camera?.setDisplayInterval(Prefs.cameraFrameRate.minimumInterval)
+        cameraRunning = streamOn
+    }
+
+    /// The screen is done with the camera, or the person pressed Stop. The
+    /// stream keeps running when detection is watching a print and the
+    /// person didn't stop it themselves.
+    func stopCamera(byPerson: Bool = false) {
+        cameraWanted = false
+        cameraRunning = false
+        if byPerson, let job = status?.jobName { cameraOptOutJob = job }
+        if watchNeedsCamera {
+            camera?.setDisplayInterval(.infinity)
+        } else {
+            endStream()
+        }
+    }
+
+    /// The app went to the background: everything stops.
+    func suspendCamera() {
+        cameraWanted = false
+        endStream()
+    }
+
+    private func ensureStream() {
+        guard let session, !streamOn else { return }
+        let bridge = CameraBridge(model: self, watch: watch,
+                                  displayInterval: cameraWanted ? Prefs.cameraFrameRate.minimumInterval : .infinity)
+        bridge.setWatching(watchActive)
+        camera = bridge
+        streamOn = true
         session.startCamera(observer: bridge)
     }
 
-    func stopCamera() {
-        session?.stopCamera()
+    private func endStream() {
+        if streamOn { session?.stopCamera() }
         camera = nil
+        streamOn = false
         cameraRunning = false
     }
 
@@ -355,8 +416,82 @@ final class PrinterModel {
         // A stream stopped before the camera was started again must not
         // mark the new one stopped.
         guard bridge === camera else { return }
+        streamOn = false
+        camera = nil
         cameraRunning = false
         cameraMessage = message
+        streamRetryAt = Date().addingTimeInterval(30)
+    }
+
+    // MARK: Failure detection
+
+    /// Detection is on and a print is under way.
+    private var watchActive: Bool {
+        guard Prefs.watchEnabled, isConnected, let s = status, s.jobActive else { return false }
+        return s.state == .printing || s.state == .preparing || s.state == .paused
+    }
+
+    /// Detection wants camera frames now.
+    private var watchNeedsCamera: Bool {
+        guard watchActive, let s = status, s.state == .printing else { return false }
+        return cameraOptOutJob == nil || cameraOptOutJob != s.jobName
+    }
+
+    func setWatchSensitivity(_ choice: WatchSensitivityChoice) {
+        watch.setSensitivity(sensitivity: choice.ffi)
+        refreshVerdict()
+    }
+
+    private func watchStatus(_ snapshot: StatusSnapshot) {
+        if snapshot.jobName != watchJob {
+            watchJob = snapshot.jobName
+            alertedKinds = []
+            pausedKinds = []
+            watchAlert = nil
+            if cameraOptOutJob != snapshot.jobName { cameraOptOutJob = nil }
+        }
+        watch.updateStatus(status: snapshot)
+        let active = watchActive
+        camera?.setWatching(active)
+        if watchNeedsCamera, !streamOn, Date() >= streamRetryAt {
+            ensureStream()
+        } else if streamOn, !cameraWanted, !watchNeedsCamera {
+            endStream()
+        }
+        if active || watchVerdict != nil { refreshVerdict() }
+    }
+
+    /// A frame went into the detector on the camera thread.
+    fileprivate func watchFrameAdded(from bridge: CameraBridge) {
+        guard bridge === camera else { return }
+        refreshVerdict()
+    }
+
+    private func refreshVerdict() {
+        guard Prefs.watchEnabled, status?.jobActive == true else {
+            if watchVerdict != nil { watchVerdict = nil }
+            return
+        }
+        let verdict = watch.verdict()
+        if verdict != watchVerdict { watchVerdict = verdict }
+        guard let worst = verdict.findings.first, worst.level == .alert,
+              !alertedKinds.contains(worst.kind) else { return }
+        alertedKinds.insert(worst.kind)
+        watchAlert = worst
+        FailureNotifier.post(worst, job: status?.jobName)
+        let sensitivity = Prefs.watchSensitivity
+        if Prefs.watchAutoPause, status?.state == .printing,
+           worst.confidence >= sensitivity.pauseConfidence, !pausedKinds.contains(worst.kind) {
+            pausedKinds.insert(worst.kind)
+            perform("Pause", success: "Paused: \(worst.title.lowercased())") { try await $0.pause() }
+        }
+    }
+
+    /// The person says this finding is wrong for the print in hand.
+    func ignoreFinding(_ kind: WatchFindingKind) {
+        watch.dismiss(kind: kind)
+        if watchAlert?.kind == kind { watchAlert = nil }
+        refreshVerdict()
     }
 
     // MARK: Banners
@@ -421,30 +556,63 @@ private final class ObserverBridge: PrinterObserver, @unchecked Sendable {
 /// While one frame is still being decoded or waiting for the main actor,
 /// newer frames are dropped rather than queued, so a slow moment never
 /// builds a backlog of stale pictures in memory.
+///
+/// While a print runs, about one frame every two seconds also goes to the
+/// failure detector, here on the same thread (it decodes at 320 pixels
+/// wide, about a millisecond).
 private final class CameraBridge: CameraObserver, @unchecked Sendable {
     private weak var model: PrinterModel?
+    private let watch: FailureWatch
     private let lock = NSLock()
     private var inFlight = false
     private var lastAccepted: TimeInterval = 0
-    /// From Settings › Camera › Frame rate; 0 keeps every frame.
-    private let minimumInterval: TimeInterval
+    private var lastWatched: TimeInterval = 0
+    private var watching = false
+    /// From Settings › Camera › Frame rate; 0 keeps every frame, infinity
+    /// shows none (only detection uses the stream).
+    private var displayInterval: TimeInterval
     /// Longest side in pixels. 1280 covers the camera card on an iPad 10th gen
     /// (2360 x 1640 screen, the card is under half the width) with margin.
     private let maxPixel: CGFloat = 1280
+    private static let watchInterval: TimeInterval = 2
 
-    init(model: PrinterModel, minimumInterval: TimeInterval) {
+    init(model: PrinterModel, watch: FailureWatch, displayInterval: TimeInterval) {
         self.model = model
-        self.minimumInterval = minimumInterval
+        self.watch = watch
+        self.displayInterval = displayInterval
+    }
+
+    func setDisplayInterval(_ interval: TimeInterval) {
+        lock.lock()
+        displayInterval = interval
+        lock.unlock()
+    }
+
+    func setWatching(_ on: Bool) {
+        lock.lock()
+        watching = on
+        lock.unlock()
     }
 
     func onFrame(jpeg: Data) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
-        if inFlight || now - lastAccepted < minimumInterval { lock.unlock(); return }
-        inFlight = true
-        lastAccepted = now
+        let feedWatch = watching && now - lastWatched >= Self.watchInterval
+        if feedWatch { lastWatched = now }
+        let show = !inFlight && displayInterval.isFinite && now - lastAccepted >= displayInterval
+        if show {
+            inFlight = true
+            lastAccepted = now
+        }
         lock.unlock()
 
+        if feedWatch {
+            PCServerClient.shared.analyse(jpeg: jpeg, into: watch) { [weak self] in
+                guard let self else { return }
+                Task { @MainActor [weak model = self.model] in model?.watchFrameAdded(from: self) }
+            }
+        }
+        guard show else { return }
         guard let image = ImageDecoder.downsample(jpeg, maxPixel: maxPixel) else {
             finish()
             return

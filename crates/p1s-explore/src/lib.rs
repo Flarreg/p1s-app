@@ -13,6 +13,7 @@
 
 pub mod files;
 pub mod http;
+pub mod pairing;
 pub mod prepare;
 pub mod slicer;
 pub mod sources;

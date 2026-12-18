@@ -1,0 +1,19 @@
+# Packages the prebuilt p1s-server from this folder.
+# Build and install with:  makepkg -si
+pkgname=p1s-server
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="PC server for the P1S iPad app: secure pairing, failure detection, slicing"
+arch=('x86_64')
+license=('custom')
+depends=('glibc' 'gcc-libs')
+optdepends=('orca-slicer: slice STL and 3MF files for the iPad'
+            'bambustudio-bin: slice STL and 3MF files for the iPad')
+source=('p1s-server' 'p1s-server.service' 'README.md')
+sha256sums=('SKIP' 'SKIP' 'SKIP')
+
+package() {
+    install -Dm755 p1s-server "$pkgdir/usr/bin/p1s-server"
+    install -Dm644 p1s-server.service "$pkgdir/usr/lib/systemd/user/p1s-server.service"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/p1s-server/README.md"
+}

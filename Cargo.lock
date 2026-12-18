@@ -945,16 +945,24 @@ dependencies = [
 
 [[package]]
 name = "p1s-slicer"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
+ "bambu-tls",
  "getrandom 0.2.17",
  "meshconv",
  "p1s-explore",
+ "p1s-mock",
+ "p1s-watch",
+ "qrcode",
+ "rcgen",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "threemf",
  "tokio",
+ "tokio-rustls",
  "zip",
 ]
 
@@ -1017,6 +1025,12 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-xml"

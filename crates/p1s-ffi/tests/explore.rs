@@ -126,10 +126,12 @@ async fn start_slicer(dir: &std::path::Path) -> std::net::SocketAddr {
     }
     let config = p1s_slicer::Config {
         work_dir: None,
-        slicer: script,
+        slicer: Some(script),
         profiles: p1s_slicer::Profiles::from_dir(&profiles),
         force_profiles: false,
-        token: "slice-token-0123456789".into(),
+        token: Some("slice-token-0123456789".into()),
+        data_dir: None,
+        name: "Test PC".into(),
         max_body: 8 * 1024 * 1024,
         slice_timeout: Duration::from_secs(20),
     };

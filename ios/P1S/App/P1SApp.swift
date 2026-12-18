@@ -95,7 +95,7 @@ struct P1SApp: App {
                 PrintNotifier.cancel()
                 model.wake()
             case .background:
-                model.stopCamera()
+                model.suspendCamera()
                 // A removal waiting to be undone is deleted now: the app
                 // may not come back.
                 library.commitPendingRemovals()
@@ -128,13 +128,18 @@ final class Router {
     /// Open the file picker on Library.
     var importModel = false
 
+    func openSettings(_ page: SettingsPage) {
+        section = .settings
+        settingsPage = page
+    }
+
     struct PendingPrint: Equatable {
         let data: Data
         let name: String
     }
 
     enum Section: String, CaseIterable, Identifiable {
-        case dashboard, camera, print, explore, library, queue, history, files, controls, settings
+        case dashboard, camera, print, explore, library, queue, history, files, controls, device, settings
         var id: String { rawValue }
 
         var title: String {
@@ -148,6 +153,7 @@ final class Router {
             case .history: "History"
             case .files: "SD card"
             case .controls: "Controls"
+            case .device: "Printer"
             case .settings: "Settings"
             }
         }
@@ -163,6 +169,7 @@ final class Router {
             case .history: "clock.arrow.circlepath"
             case .files: "sdcard"
             case .controls: "slider.horizontal.3"
+            case .device: "wrench.and.screwdriver"
             case .settings: "gearshape"
             }
         }

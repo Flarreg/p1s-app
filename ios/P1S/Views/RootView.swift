@@ -72,6 +72,7 @@ struct RootView: View {
         .tint(accent.color)
         .preferredColorScheme(theme.colorScheme)
         .background { KeepAwakeController() }
+        .background { WatchAlertPresenter() }
         // Drop a model file from Files or another app in Split View onto any
         // screen. A sliced 3MF opens on Print a file; anything else is
         // converted and sliced on Explore.
@@ -122,6 +123,7 @@ struct RootView: View {
         case .history: HistoryView()
         case .files: FilesView()
         case .controls: ControlsView()
+        case .device: DeviceView()
         case .settings: SettingsView()
         }
     }
@@ -155,6 +157,9 @@ private struct SidebarRow: View {
         case .queue:
             let waiting = library.queue.filter { $0.state == .waiting }.count
             return waiting > 0 ? Text("\(waiting)") : nil
+        case .device:
+            let due = MaintenanceStore.shared.dueCount
+            return due > 0 ? Text("\(due)") : nil
         default:
             return nil
         }

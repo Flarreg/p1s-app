@@ -5,20 +5,32 @@
 //! command-line mode of OrcaSlicer or Bambu Studio with your P1S profiles,
 //! and sends back a `.gcode.3mf`. The protocol is in `p1s_explore::slicer`.
 //!
-//! It is deliberately small: plain HTTP/1.1, one request per connection, one
-//! slice at a time, a shared token on every request. Run it on your home
+//! Version 2 is also the "PC server": over HTTPS with a certificate the iPad
+//! pins, it pairs iPads with a one-time code (see `p1s_explore::pairing`)
+//! and analyses camera frames for the app's failure detection, so the iPad
+//! does less work. Slicing is optional: without OrcaSlicer or Bambu Studio
+//! installed, the server still pairs and analyses frames.
+//!
+//! It is deliberately small: HTTP/1.1, one request per connection, one
+//! slice at a time, a device token on every request. Run it on your home
 //! network only; don't forward its port to the internet.
+
+pub mod devices;
+pub mod tls;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use p1s_explore::files::FileKind;
+use p1s_explore::pairing::{DETECT_PATH, PAIR_PATH};
 use p1s_explore::slicer::{Health, HEALTH_PATH, SLICE_PATH};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, SemaphorePermit};
+
+use devices::DeviceStore;
 
 /// Printer, process and filament settings for slicing meshes. Each file must
 /// be a complete preset (no `inherits`), as the slicer's CLI requires.
@@ -58,12 +70,19 @@ impl Profiles {
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Path to `orca-slicer` / `bambu-studio` (or `.exe`).
-    pub slicer: PathBuf,
+    /// Path to `orca-slicer` / `bambu-studio` (or `.exe`). Without one the
+    /// server pairs and analyses frames but doesn't slice.
+    pub slicer: Option<PathBuf>,
     pub profiles: Option<Profiles>,
     /// Also apply `profiles` to 3MF projects instead of their own settings.
     pub force_profiles: bool,
-    pub token: String,
+    /// The plain-HTTP server's shared token. `None` with pairing: only
+    /// paired devices' tokens are accepted.
+    pub token: Option<String>,
+    /// Where `devices.json` and `pairing.json` live. `None` turns pairing off.
+    pub data_dir: Option<PathBuf>,
+    /// The computer's name, shown in the app.
+    pub name: String,
     pub max_body: usize,
     pub slice_timeout: Duration,
     /// Where each job's files go. `None` uses the system temp folder. A
@@ -73,8 +92,10 @@ pub struct Config {
 
 impl Config {
     pub fn slicer_name(&self) -> String {
-        let stem = self
-            .slicer
+        let Some(slicer) = &self.slicer else {
+            return String::new();
+        };
+        let stem = slicer
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("slicer")
@@ -174,6 +195,9 @@ fn reason(status: u16) -> &'static str {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
+        409 => "Conflict",
+        501 => "Not Implemented",
         404 => "Not Found",
         408 => "Request Timeout",
         405 => "Method Not Allowed",
@@ -203,8 +227,8 @@ fn body_timeout(len: usize) -> Duration {
 /// `before_body` sees the request line and headers before any of the body is
 /// read, so a wrong token or a busy server is answered at once instead of
 /// after a 100 MB upload.
-async fn read_request<T>(
-    stream: &mut TcpStream,
+async fn read_request<T, S: AsyncRead + Unpin>(
+    stream: &mut S,
     max_body: usize,
     before_body: impl FnOnce(&HttpRequest) -> Result<T, HttpResponse>,
 ) -> Result<(HttpRequest, T), HttpResponse> {
@@ -315,48 +339,123 @@ fn token_ok(given: Option<&str>, expected: &str) -> bool {
     let Some(given) = given.and_then(|h| h.strip_prefix("Bearer ")) else {
         return false;
     };
-    let (a, b) = (given.trim().as_bytes(), expected.as_bytes());
     // Same time whatever the first wrong byte is.
-    let mut diff = (a.len() ^ b.len()) as u8 | u8::from(a.len() != b.len());
-    for (x, y) in a.iter().zip(b) {
-        diff |= x ^ y;
-    }
-    diff == 0 && !expected.is_empty()
+    p1s_explore::pairing::constant_eq(given.trim().as_bytes(), expected.as_bytes()) && !expected.is_empty()
 }
+
+/// A camera frame for analysis is at most this big.
+const MAX_FRAME: usize = 8 * 1024 * 1024;
+/// Width frames are analysed at. Wider than the iPad's 320, for a little
+/// more detail in small parts.
+const DETECT_WIDTH: usize = 640;
+/// TLS handshakes that take longer than this are dropped.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Shared state for every connection.
 pub struct Server {
     config: Config,
     one_at_a_time: Semaphore,
+    devices: Option<Mutex<DeviceStore>>,
+    /// Frames being analysed at once; more are refused, not queued.
+    detecting: Semaphore,
 }
 
 impl Server {
     pub fn new(config: Config) -> Arc<Self> {
+        let devices = config.data_dir.as_deref().map(|d| Mutex::new(DeviceStore::open(d)));
         Arc::new(Self {
             config,
             one_at_a_time: Semaphore::new(1),
+            devices,
+            detecting: Semaphore::new(4),
         })
     }
 
-    /// Accept connections until the listener fails.
+    /// Accept plain-HTTP connections until the listener fails.
     pub async fn serve(self: Arc<Self>, listener: TcpListener) -> std::io::Result<()> {
+        self.serve_with(listener, None).await
+    }
+
+    /// Accept connections, over TLS when `tls` is given.
+    pub async fn serve_with(
+        self: Arc<Self>,
+        listener: TcpListener,
+        tls: Option<tokio_rustls::TlsAcceptor>,
+    ) -> std::io::Result<()> {
         loop {
             let (stream, peer) = listener.accept().await?;
             let me = self.clone();
+            let tls = tls.clone();
             tokio::spawn(async move {
-                if let Err(e) = me.connection(stream).await {
+                let result = match tls {
+                    Some(acceptor) => match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
+                        Ok(Ok(s)) => me.connection(s).await,
+                        // Port scans and clients that don't pin this
+                        // certificate end here; not worth a log line.
+                        _ => Ok(()),
+                    },
+                    None => me.connection(stream).await,
+                };
+                if let Err(e) = result {
                     eprintln!("{peer}: {e}");
                 }
             });
         }
     }
 
-    async fn connection(&self, mut stream: TcpStream) -> std::io::Result<()> {
+    /// The bearer token is a paired device's, or the plain server's token.
+    fn authorized(&self, header: Option<&str>) -> bool {
+        if let Some(t) = &self.config.token {
+            if token_ok(header, t) {
+                return true;
+            }
+        }
+        let Some(given) = header.and_then(|h| h.strip_prefix("Bearer ")) else {
+            return false;
+        };
+        let Some(store) = &self.devices else {
+            return false;
+        };
+        let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+        // Read the file each time (it is a few hundred bytes), so
+        // `p1s-server unpair` from a terminal takes effect at once.
+        store.reload();
+        store.check(given).is_some()
+    }
+
+    async fn connection<S: AsyncRead + AsyncWrite + Unpin>(&self, mut stream: S) -> std::io::Result<()> {
         // Check the token, and that no other slice is running, before the
         // upload is read. The permit is held until this slice is done.
         let gate = |req: &HttpRequest| -> Result<Option<SemaphorePermit<'_>>, HttpResponse> {
-            if !token_ok(req.header("authorization"), &self.config.token) {
+            if req.method == "POST" && req.path == PAIR_PATH {
+                if self.devices.is_none() {
+                    return Err(error(404, "this server doesn't pair. Start it without --plain"));
+                }
+                if req
+                    .header("content-length")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0)
+                    > 4096
+                {
+                    return Err(error(413, "too big"));
+                }
+                return Ok(None);
+            }
+            if !self.authorized(req.header("authorization")) {
                 return Err(error(401, "wrong or missing token"));
+            }
+            if req.method == "POST" && req.path == DETECT_PATH {
+                let len = req
+                    .header("content-length")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0);
+                if len > MAX_FRAME {
+                    return Err(error(413, "the frame is too big"));
+                }
+                return match self.detecting.try_acquire() {
+                    Ok(p) => Ok(Some(p)),
+                    Err(_) => Err(error(503, "busy with other frames")),
+                };
             }
             if req.method == "POST" && req.path == SLICE_PATH {
                 return match self.one_at_a_time.try_acquire() {
@@ -390,11 +489,15 @@ impl Server {
                 let h = Health {
                     ok: true,
                     slicer: self.config.slicer_name(),
-                    mesh_profiles: self.config.profiles.is_some(),
+                    mesh_profiles: self.config.slicer.is_some() && self.config.profiles.is_some(),
                     version: env!("CARGO_PKG_VERSION").into(),
+                    name: self.config.name.clone(),
+                    detect: true,
                 };
                 json(200, serde_json::to_value(h).unwrap_or_default())
             }
+            ("POST", PAIR_PATH) => self.pair(&req.body),
+            ("POST", DETECT_PATH) => self.detect(req.body).await,
             ("POST", SLICE_PATH) => {
                 let name = req
                     .query
@@ -404,12 +507,68 @@ impl Server {
                     .unwrap_or_else(|| "model.stl".into());
                 self.slice(&name, req.body).await
             }
-            (_, HEALTH_PATH | SLICE_PATH) => error(405, "wrong method"),
+            (_, HEALTH_PATH | SLICE_PATH | PAIR_PATH | DETECT_PATH) => error(405, "wrong method"),
             _ => error(404, "not found"),
         }
     }
 
+    /// `{"code": "XXXXX-…", "device_name": "…"}` → `{"token": "…", "name": "…"}`.
+    fn pair(&self, body: &[u8]) -> HttpResponse {
+        #[derive(serde::Deserialize)]
+        struct Ask {
+            code: String,
+            #[serde(default)]
+            device_name: String,
+        }
+        let Some(store) = &self.devices else {
+            return error(404, "this server doesn't pair");
+        };
+        let Ok(ask) = serde_json::from_slice::<Ask>(body) else {
+            return error(400, "bad pairing request");
+        };
+        let Some((_, secret)) = p1s_explore::pairing::decode_code(&ask.code) else {
+            return error(400, "that isn't a pairing code");
+        };
+        let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+        match store.pair(secret, &ask.device_name) {
+            Ok(token) => {
+                println!("Paired {}", devices::clean_name(&ask.device_name));
+                json(
+                    200,
+                    serde_json::json!({ "token": token, "name": self.config.name, "version": env!("CARGO_PKG_VERSION") }),
+                )
+            }
+            Err(e) => {
+                let status = match e {
+                    devices::PairError::Io(_) => 500,
+                    devices::PairError::TooMany => 409,
+                    _ => 403,
+                };
+                error(status, e.message())
+            }
+        }
+    }
+
+    /// A camera frame (JPEG) → the measurements the iPad's detector uses.
+    async fn detect(&self, body: Vec<u8>) -> HttpResponse {
+        if body.is_empty() {
+            return error(400, "no frame");
+        }
+        let sampled = tokio::task::spawn_blocking(move || p1s_watch::sample::sample_jpeg(&body, DETECT_WIDTH)).await;
+        match sampled {
+            Ok(Ok(sample)) => json(200, serde_json::to_value(sample).unwrap_or_default()),
+            Ok(Err(e)) => error(422, format!("couldn't read that frame: {e}")),
+            Err(_) => error(500, "the analysis stopped"),
+        }
+    }
+
     async fn slice(&self, name: &str, body: Vec<u8>) -> HttpResponse {
+        let Some(slicer) = self.config.slicer.clone() else {
+            return error(
+                501,
+                "this computer has no slicer. Install OrcaSlicer or Bambu Studio and restart p1s-server",
+            );
+        };
         if body.is_empty() {
             return error(400, "the file is empty");
         }
@@ -451,7 +610,7 @@ impl Server {
             Ok(a) => a,
             Err(m) => return error(422, m),
         };
-        let mut cmd = tokio::process::Command::new(&self.config.slicer);
+        let mut cmd = tokio::process::Command::new(&slicer);
         cmd.args(&args)
             .current_dir(dir.path())
             .stdin(std::process::Stdio::null())
@@ -460,7 +619,7 @@ impl Server {
             .kill_on_drop(true);
         let child = match cmd.spawn() {
             Ok(c) => c,
-            Err(e) => return error(500, format!("can't start {}: {e}", self.config.slicer.display())),
+            Err(e) => return error(500, format!("can't start {}: {e}", slicer.display())),
         };
         let out = match tokio::time::timeout(self.config.slice_timeout, child.wait_with_output()).await {
             Err(_) => return error(504, "slicing took too long and was stopped"),
@@ -546,14 +705,16 @@ mod tests {
     fn config(profiles: bool) -> Config {
         Config {
             work_dir: None,
-            slicer: "/opt/orca/orca-slicer".into(),
+            slicer: Some("/opt/orca/orca-slicer".into()),
             profiles: profiles.then(|| Profiles {
                 machine: "/p/machine.json".into(),
                 process: "/p/process.json".into(),
                 filaments: vec!["/p/filament.json".into()],
             }),
             force_profiles: false,
-            token: "t".into(),
+            token: Some("t".into()),
+            data_dir: None,
+            name: "PC".into(),
             max_body: 1024,
             slice_timeout: Duration::from_secs(1),
         }
@@ -621,9 +782,9 @@ mod tests {
         assert_eq!(percent_decode("bad%2"), None);
         assert_eq!(config(true).slicer_name(), "OrcaSlicer");
         let mut flatpak = config(true);
-        flatpak.slicer = "/var/lib/flatpak/exports/bin/io.github.softfever.OrcaSlicer".into();
+        flatpak.slicer = Some("/var/lib/flatpak/exports/bin/io.github.softfever.OrcaSlicer".into());
         assert_eq!(flatpak.slicer_name(), "OrcaSlicer");
-        flatpak.slicer = "/var/lib/flatpak/exports/bin/com.bambulab.BambuStudio".into();
+        flatpak.slicer = Some("/var/lib/flatpak/exports/bin/com.bambulab.BambuStudio".into());
         assert_eq!(flatpak.slicer_name(), "Bambu Studio");
     }
 }

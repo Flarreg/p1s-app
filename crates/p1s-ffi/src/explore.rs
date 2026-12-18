@@ -569,3 +569,43 @@ impl Explore {
         Self::save(&library, prepared, site, url)
     }
 }
+
+/// What the app read from a `p1s-server pair` QR code or typed code.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PairingTicket {
+    /// The address, when it came from a QR code.
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    /// `https://host:port`, when the address is known.
+    pub url: Option<String>,
+    /// The code as the server printed it, to send back when pairing.
+    pub code: String,
+    /// The whole certificate fingerprint, from a QR code.
+    pub fingerprint: Option<String>,
+}
+
+/// Read a pairing QR code (`p1spair://…`) or a typed 20-character code.
+#[uniffi::export]
+pub fn pairing_parse(input: String) -> Result<PairingTicket, P1sError> {
+    let t = p1s_explore::pairing::parse(&input)?;
+    Ok(PairingTicket {
+        url: t.url(),
+        host: t.host,
+        port: t.port,
+        code: t.code,
+        fingerprint: t.fingerprint,
+    })
+}
+
+/// The certificate the app sees while pairing (`seen`, SHA-256 hex) is the
+/// one the code or QR code was made for.
+#[uniffi::export]
+pub fn pairing_accepts(input: String, seen: String) -> bool {
+    p1s_explore::pairing::parse(&input).is_ok_and(|t| t.accepts(&seen))
+}
+
+/// The PC server's default port.
+#[uniffi::export]
+pub fn pairing_default_port() -> u16 {
+    p1s_explore::pairing::DEFAULT_PORT
+}

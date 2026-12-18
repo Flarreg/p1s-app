@@ -63,6 +63,15 @@ enum PrefKey {
     // Demo printer
     static let demoActive = "pref.demo.active"
     static let demoPace = "pref.demo.pace"
+    // Failure detection
+    static let watchEnabled = "pref.watch.enabled"
+    static let watchSensitivity = "pref.watch.sensitivity"
+    static let watchAutoPause = "pref.watch.autoPause"
+    static let watchNotify = "pref.watch.notify"
+    static let watchUsePC = "pref.watch.usePC"
+    // Printer options kept on this iPad (the P1S doesn't report them)
+    static let autoRecovery = "pref.printer.autoRecovery"
+    static let autoRefill = "pref.printer.autoRefill"
 
     /// Every key above, for "Reset all settings".
     static let all = [
@@ -73,6 +82,7 @@ enum PrefKey {
         viewerStartMode, pathColoring, pathSingleLayer, pathSpeed, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
         bannerDuration, successBanners, notifyWhenDue,
         startScreen, sidebarOrder, sidebarHidden, librarySort,
+        watchEnabled, watchSensitivity, watchAutoPause, watchNotify, watchUsePC,
     ]
 }
 
@@ -238,6 +248,45 @@ enum CameraFrameRate: String, CaseIterable, Identifiable {
     }
 }
 
+/// How readily failure detection speaks up.
+enum WatchSensitivityChoice: String, CaseIterable, Identifiable {
+    case low, normal, high
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .low: "Low"
+        case .normal: "Normal"
+        case .high: "High"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .low: "Speaks up only for clear failures. Fewest false alarms."
+        case .normal: "A balance that suits most prints."
+        case .high: "Catches smaller problems sooner, with more false alarms."
+        }
+    }
+
+    var ffi: WatchSensitivity {
+        switch self {
+        case .low: .low
+        case .normal: .normal
+        case .high: .high
+        }
+    }
+
+    /// The confidence an alert needs before the print is paused for it.
+    var pauseConfidence: Float {
+        switch self {
+        case .low: 0.85
+        case .normal: 0.75
+        case .high: 0.65
+        }
+    }
+}
+
 enum TemperatureUnit: String, CaseIterable, Identifiable {
     case celsius, fahrenheit
     var id: String { rawValue }
@@ -290,6 +339,11 @@ enum Prefs {
         if lowPowerEffects && ProcessInfo.processInfo.isLowPowerModeEnabled { return .saver }
         return chosen
     }
+    static var watchEnabled: Bool { bool(PrefKey.watchEnabled, true) }
+    static var watchSensitivity: WatchSensitivityChoice { choice(PrefKey.watchSensitivity, .normal) }
+    static var watchAutoPause: Bool { bool(PrefKey.watchAutoPause, false) }
+    static var watchNotify: Bool { bool(PrefKey.watchNotify, true) }
+    static var watchUsePC: Bool { bool(PrefKey.watchUsePC, true) }
     static var demoActive: Bool {
         get { bool(PrefKey.demoActive, false) }
         set { d.set(newValue, forKey: PrefKey.demoActive) }
