@@ -19,6 +19,7 @@
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepOffsetAPI_MakeFilling.hxx>
+#include <BRepOffsetAPI_DraftAngle.hxx>
 #include <ShapeFix_Solid.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -51,6 +52,9 @@
 #include <HLRBRep_Algo.hxx>
 #include <HLRBRep_HLRToShape.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
+#include <GeomAPI_Interpolate.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <TColgp_HArray1OfPnt.hxx>
 #include <Interface_Static.hxx>
 #include <LocOpe_DPrism.hxx>
 #include <Message.hxx>
@@ -161,34 +165,85 @@ void out3(double o[3], const gp_XYZ &v) {
     o[2] = v.Z();
 }
 
+/// The 2D point pool that CAD_SPLINE segments index.
+struct Pool {
+    const double *xy = nullptr;
+    int32_t count = 0;
+    void at(int32_t i, double &u, double &v) const {
+        if (!xy || i < 0 || i >= count) throw Standard_Failure("spline point out of range");
+        u = xy[2 * i];
+        v = xy[2 * i + 1];
+    }
+    int32_t first(const CadSegment &s) const { return (int32_t)std::lround(s.start); }
+    int32_t size(const CadSegment &s) const { return (int32_t)std::lround(s.sweep); }
+};
+
+void seg_start(const CadSegment &s, const Pool &pool, double &u, double &v) {
+    if (s.kind == CAD_LINE) {
+        u = s.a[0];
+        v = s.a[1];
+    } else if (s.kind == CAD_SPLINE) {
+        pool.at(pool.first(s), u, v);
+    } else {
+        u = s.center[0] + s.radius * std::cos(s.start);
+        v = s.center[1] + s.radius * std::sin(s.start);
+    }
+}
+
+void seg_end(const CadSegment &s, const Pool &pool, double &u, double &v) {
+    if (s.kind == CAD_LINE) {
+        u = s.b[0];
+        v = s.b[1];
+    } else if (s.kind == CAD_SPLINE) {
+        pool.at(pool.first(s) + pool.size(s) - 1, u, v);
+    } else {
+        u = s.center[0] + s.radius * std::cos(s.start + s.sweep);
+        v = s.center[1] + s.radius * std::sin(s.start + s.sweep);
+    }
+}
+
+/// A smooth curve through a spline segment's points. A run that ends where it
+/// starts becomes a periodic curve, so a lone closed spline has no corner.
+Handle(Geom_BSplineCurve) spline_curve(const gp_Ax3 &ax, const CadSegment &s, const Pool &pool, bool &periodic) {
+    std::vector<gp_Pnt> pts;
+    int32_t first = pool.first(s), n = pool.size(s);
+    for (int32_t i = 0; i < n; i++) {
+        double u, v;
+        pool.at(first + i, u, v);
+        gp_Pnt p = on_plane(ax, u, v);
+        if (!pts.empty() && pts.back().Distance(p) < 1e-6) continue;
+        pts.push_back(p);
+    }
+    periodic = pts.size() > 3 && pts.front().Distance(pts.back()) < 1e-6;
+    if (periodic) pts.pop_back();
+    if (pts.size() < 2) throw Standard_Failure("a spline needs two points");
+    Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, (int)pts.size());
+    for (size_t i = 0; i < pts.size(); i++) arr->SetValue((int)i + 1, pts[i]);
+    GeomAPI_Interpolate interp(arr, periodic ? Standard_True : Standard_False, 1e-7);
+    interp.Perform();
+    if (!interp.IsDone()) throw Standard_Failure("spline");
+    return interp.Curve();
+}
+
 /// Builds one closed or open wire from segments with shared vertices.
-TopoDS_Wire make_wire(const gp_Ax3 &ax, const CadSegment *segs, int32_t n, bool closed) {
+TopoDS_Wire make_wire(const gp_Ax3 &ax, const CadSegment *segs, int32_t n, bool closed, const Pool &pool = Pool()) {
     BRepBuilderAPI_MakeWire mw;
     if (n == 1 && segs[0].kind == CAD_CIRCLE) {
         gp_Circ c(gp_Ax2(on_plane(ax, segs[0].center[0], segs[0].center[1]), ax.Direction(), ax.XDirection()), segs[0].radius);
         mw.Add(BRepBuilderAPI_MakeEdge(c).Edge());
         return mw.Wire();
     }
-    auto start2 = [](const CadSegment &s, double &u, double &v) {
-        if (s.kind == CAD_LINE) {
-            u = s.a[0];
-            v = s.a[1];
-        } else {
-            u = s.center[0] + s.radius * std::cos(s.start);
-            v = s.center[1] + s.radius * std::sin(s.start);
+    if (n == 1 && segs[0].kind == CAD_SPLINE) {
+        bool periodic = false;
+        Handle(Geom_BSplineCurve) c = spline_curve(ax, segs[0], pool, periodic);
+        if (periodic || !closed) {
+            mw.Add(BRepBuilderAPI_MakeEdge(c).Edge());
+            if (!mw.IsDone()) throw Standard_Failure("spline");
+            return mw.Wire();
         }
-    };
-    auto end2 = [](const CadSegment &s, double &u, double &v) {
-        if (s.kind == CAD_LINE) {
-            u = s.b[0];
-            v = s.b[1];
-        } else {
-            u = s.center[0] + s.radius * std::cos(s.start + s.sweep);
-            v = s.center[1] + s.radius * std::sin(s.start + s.sweep);
-        }
-    };
+    }
     double u, v;
-    start2(segs[0], u, v);
+    seg_start(segs[0], pool, u, v);
     TopoDS_Vertex first = BRepBuilderAPI_MakeVertex(on_plane(ax, u, v));
     TopoDS_Vertex prev = first;
     for (int32_t i = 0; i < n; i++) {
@@ -197,7 +252,7 @@ TopoDS_Wire make_wire(const gp_Ax3 &ax, const CadSegment *segs, int32_t n, bool 
         if (closed && i == n - 1) {
             next = first;
         } else {
-            end2(s, u, v);
+            seg_end(s, pool, u, v);
             next = BRepBuilderAPI_MakeVertex(on_plane(ax, u, v));
         }
         if (s.kind == CAD_LINE) {
@@ -205,6 +260,11 @@ TopoDS_Wire make_wire(const gp_Ax3 &ax, const CadSegment *segs, int32_t n, bool 
         } else if (s.kind == CAD_ARC) {
             gp_Dir axis = s.sweep >= 0 ? ax.Direction() : ax.Direction().Reversed();
             gp_Circ c(gp_Ax2(on_plane(ax, s.center[0], s.center[1]), axis, ax.XDirection()), s.radius);
+            mw.Add(BRepBuilderAPI_MakeEdge(c, prev, next).Edge());
+        } else if (s.kind == CAD_SPLINE) {
+            bool periodic = false;
+            Handle(Geom_BSplineCurve) c = spline_curve(ax, s, pool, periodic);
+            if (periodic) throw Standard_Failure("a closed spline must be its own loop");
             mw.Add(BRepBuilderAPI_MakeEdge(c, prev, next).Edge());
         } else {
             throw Standard_Failure("a full circle must be its own loop");
@@ -339,17 +399,18 @@ CadShape *cad_fix(const CadShape *s) {
     });
 }
 
-CadShape *cad_face(const CadPlane *plane, const CadSegment *segs, const int32_t *loop_sizes, int32_t loop_count) {
+CadShape *cad_face2(const CadPlane *plane, const CadSegment *segs, const int32_t *loop_sizes, int32_t loop_count, const double *points, int32_t point_count) {
     return guard("Profile", [&]() -> CadShape * {
         if (loop_count < 1) throw Standard_Failure("no loops");
+        Pool pool{points, point_count};
         gp_Ax3 ax = axes(*plane);
         int32_t at = 0;
-        TopoDS_Wire outer = make_wire(ax, segs, loop_sizes[0], true);
+        TopoDS_Wire outer = make_wire(ax, segs, loop_sizes[0], true, pool);
         at += loop_sizes[0];
         BRepBuilderAPI_MakeFace mf(gp_Pln(ax), outer, Standard_True);
         if (!mf.IsDone()) throw Standard_Failure("outer loop");
         for (int32_t i = 1; i < loop_count; i++) {
-            TopoDS_Wire hole = make_wire(ax, segs + at, loop_sizes[i], true);
+            TopoDS_Wire hole = make_wire(ax, segs + at, loop_sizes[i], true, pool);
             at += loop_sizes[i];
             mf.Add(hole);
         }
@@ -359,20 +420,26 @@ CadShape *cad_face(const CadPlane *plane, const CadSegment *segs, const int32_t 
     });
 }
 
-CadShape *cad_wire(const CadPlane *plane, const CadSegment *segs, int32_t count) {
+CadShape *cad_face(const CadPlane *plane, const CadSegment *segs, const int32_t *loop_sizes, int32_t loop_count) {
+    return cad_face2(plane, segs, loop_sizes, loop_count, nullptr, 0);
+}
+
+CadShape *cad_wire2(const CadPlane *plane, const CadSegment *segs, int32_t count, const double *points, int32_t point_count) {
     return guard("Path", [&]() -> CadShape * {
         if (count < 1) throw Standard_Failure("no curves");
+        Pool pool{points, point_count};
         gp_Ax3 ax = axes(*plane);
         // Closed if it ends where it starts.
         double su, sv, eu, ev;
-        const CadSegment &f = segs[0], &l = segs[count - 1];
-        su = f.kind == CAD_LINE ? f.a[0] : f.center[0] + f.radius * std::cos(f.start);
-        sv = f.kind == CAD_LINE ? f.a[1] : f.center[1] + f.radius * std::sin(f.start);
-        eu = l.kind == CAD_LINE ? l.b[0] : l.center[0] + l.radius * std::cos(l.start + l.sweep);
-        ev = l.kind == CAD_LINE ? l.b[1] : l.center[1] + l.radius * std::sin(l.start + l.sweep);
+        seg_start(segs[0], pool, su, sv);
+        seg_end(segs[count - 1], pool, eu, ev);
         bool closed = count > 1 && std::hypot(su - eu, sv - ev) < 1e-6;
-        return wrap(make_wire(ax, segs, count, closed));
+        return wrap(make_wire(ax, segs, count, closed, pool));
     });
+}
+
+CadShape *cad_wire(const CadPlane *plane, const CadSegment *segs, int32_t count) {
+    return cad_wire2(plane, segs, count, nullptr, 0);
 }
 
 CadShape *cad_polyline_wire(const double *points3, int32_t count, int32_t closed) {
@@ -561,6 +628,26 @@ CadShape *cad_shell(const CadShape *s, const int32_t *faces, int32_t count, doub
         m.Build();
         if (!m.IsDone()) throw Standard_Failure("the wall is too thick for the part");
         return wrap(m.Shape());
+    });
+}
+
+CadShape *cad_draft(const CadShape *s, const int32_t *faces, int32_t count, const double pull[3], const double neutral[3], double angle) {
+    return guard("Draft", [&]() -> CadShape * {
+        if (count < 1) throw Standard_Failure("pick the faces to draft");
+        if (!dir_ok(pull)) throw Standard_Failure("the pull direction is zero");
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(s->shape, TopAbs_FACE, map);
+        gp_Dir d = dir(pull);
+        gp_Pln plane(pnt(neutral), d);
+        BRepOffsetAPI_DraftAngle draft(s->shape);
+        for (int32_t i = 0; i < count; i++) {
+            if (faces[i] < 1 || faces[i] > map.Extent()) throw Standard_Failure("a face is missing");
+            draft.Add(TopoDS::Face(map(faces[i])), d, angle, plane);
+            if (!draft.AddDone()) throw Standard_Failure("a face can't be drafted (it may be parallel to the neutral plane)");
+        }
+        draft.Build();
+        if (!draft.IsDone()) throw Standard_Failure("the draft didn't work out");
+        return wrap(draft.Shape());
     });
 }
 

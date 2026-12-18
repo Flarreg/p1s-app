@@ -147,7 +147,7 @@ final class CadBuilder: @unchecked Sendable {
             guard let chain = path.chain, !chain.isEmpty else {
                 throw CadError(message: "The path sketch needs one connected run of curves")
             }
-            let wire = try Kernel.wire(path.frame, segments: chain.map(\.c))
+            let wire = try Kernel.wire(path.frame, profile: chain)
             let (_, faces) = try profileFaces(w.profile, s)
             let tools = try faces.map { try Kernel.sweep($0, path: wire, frenet: w.frenet) }
             try record(f, fuse(tools), op: w.op, state: &s)
@@ -172,6 +172,19 @@ final class CadBuilder: @unchecked Sendable {
             try modifyEdges(c.edges, s: &s) { shape, edges in
                 try Kernel.chamfer(shape, edges: edges, d1: c.distance, d2: c.distance2 > 0 ? c.distance2 : 0)
             }
+
+        case .draft(let d):
+            var body = d.body
+            var faces: [Int32] = []
+            for ref in d.faces {
+                guard let (b, face) = resolveFace(ref, s) else { throw CadError(message: "A drafted face is gone") }
+                if faces.isEmpty { body = b }
+                if b == body { faces.append(Int32(face)) }
+            }
+            guard !faces.isEmpty, s.bodies.indices.contains(body) else { throw CadError(message: "Pick the faces to draft") }
+            let frame = try resolvePlane(d.plane, s)
+            s.bodies[body].shape = try Kernel.draft(s.bodies[body].shape, faces: faces, pull: d.flip ? -frame.normal : frame.normal,
+                                                     neutral: frame.origin, angle: d.angle * .pi / 180)
 
         case .shell(let sh):
             var body = sh.body
@@ -368,8 +381,7 @@ final class CadBuilder: @unchecked Sendable {
             }
             guard used.insert(i).inserted else { continue }
             let r = sketch.regions[i]
-            let loops = [r.outer.segments.map(\.c)] + r.holes.map { $0.segments.map(\.c) }
-            faces.append(try Kernel.face(sketch.frame, loops: loops))
+            faces.append(try Kernel.face(sketch.frame, region: r))
         }
         return (sketch.frame, faces)
     }

@@ -431,9 +431,8 @@ final class CadStore {
     nonisolated private static func sceneSketch(_ f: CadFeature, _ sk: BuiltSketch) -> SceneSketch {
         var regions: [SceneRegion] = []
         for r in sk.regions {
-            let loops = [r.outer.segments.map(\.c)] + r.holes.map { $0.segments.map(\.c) }
             var tris: [Float] = []
-            if let face = try? Kernel.face(sk.frame, loops: loops), let m = try? Kernel.mesh(face, linear: 0.05, angular: 0.3) {
+            if let face = try? Kernel.face(sk.frame, region: r), let m = try? Kernel.mesh(face, linear: 0.05, angular: 0.3) {
                 tris.reserveCapacity(m.indices.count * 3)
                 for i in m.indices {
                     let k = Int(i) * 3
@@ -469,6 +468,8 @@ final class CadStore {
                         return c + SIMD2(cos(a), sin(a)) * r
                     }
                 }
+            case .spline:
+                poly = sk.data.splineSamples(e)
             }
             if !poly.isEmpty { curves.append((poly.map { sk.frame.point($0) }, e.construction, n)) }
         }
@@ -487,6 +488,16 @@ final class CadStore {
         guard scene.bodies.indices.contains(body), scene.bodies[body].edges.indices.contains(edge - 1) else { return nil }
         let i = scene.bodies[body].edges[edge - 1]
         return EdgeRef(body: body, mid: i.mid, tangent: i.tangent, length: i.length)
+    }
+
+    /// The edges around a face, seams left out, as references.
+    func faceBoundary(_ body: Int, _ face: Int) -> [EdgeRef] {
+        guard scene.bodies.indices.contains(body) else { return [] }
+        let edges = scene.bodies[body].edges
+        return Kernel.faceEdges(scene.bodies[body].shape, face).compactMap { e in
+            guard edges.indices.contains(e - 1), !edges[e - 1].seam else { return nil }
+            return edgeRef(body, e)
+        }
     }
 
     func faceInfo(_ pick: CadPick) -> FaceInfo? {

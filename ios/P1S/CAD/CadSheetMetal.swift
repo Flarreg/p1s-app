@@ -133,6 +133,9 @@ enum SheetMetal {
                 case .circle:
                     guard let c = seg.center, c.count >= 2 else { continue }
                     outline.append(.circle(SIMD2(c[0], c[1]), seg.radius ?? 0))
+                case .spline:
+                    let pts = seg.splinePoints
+                    for i in pts.indices.dropFirst() { outline.append(.line(pts[i - 1], pts[i])) }
                 }
             }
         }
@@ -225,7 +228,7 @@ extension CadBuilder {
         let n = frame.normal * (m.flip ? -1 : 1)
 
         if m.flat {
-            let plate = try Kernel.face(frame, loops: [region.outer.segments.map(\.c)] + region.holes.map { $0.segments.map(\.c) })
+            let plate = try Kernel.face(frame, region: region)
             var body = try Kernel.extrude(plate, dir: n, forward: t, backward: 0, taper: 0)
             let edges = SheetMetal.edges(of: region)
             for f in m.flanges {
@@ -239,7 +242,7 @@ extension CadBuilder {
             return body
         }
 
-        let plate = try Kernel.face(frame, loops: [region.outer.segments.map(\.c)] + region.holes.map { $0.segments.map(\.c) })
+        let plate = try Kernel.face(frame, region: region)
         var body = try Kernel.extrude(plate, dir: n, forward: t, backward: 0, taper: 0)
         let edges = SheetMetal.edges(of: region)
         let r = max(m.bendRadius, 0.01)

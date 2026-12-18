@@ -128,6 +128,9 @@ extension SketchEditorModel {
             var sweep = wrap(atan2(t.y - c.y, t.x - c.x) - a0)
             if sweep < 1e-9 { sweep = tau }
             return .arc(c, simd_length(s - c), a0, sweep)
+        case .spline:
+            // Trim, extend and offset work on lines and arcs only.
+            return nil
         }
     }
 
@@ -268,6 +271,8 @@ extension SketchEditorModel {
             switch e.kind {
             case .line: if let a = e.a, let b = e.b { return (a, b) }
             case .arc: if let s = e.start, let t = e.end { return (s, t) }
+            case .spline:
+                if e.closed != true, let f = e.fit, let s = f.first, let t = f.last, s != t { return (s, t) }
             case .circle: return nil
             }
             return nil
@@ -509,6 +514,11 @@ extension SketchEditorModel {
                     // A reflection turns counter-clockwise into clockwise, so the ends swap.
                     guard let c = image(e.center), let s = image(e.start), let t = image(e.end) else { continue }
                     d.entities.append(.arc(c, t, s, construction: e.construction))
+                case .spline:
+                    var fit: [Int] = []
+                    for k in e.fit ?? [] { if let m = image(k) { fit.append(m) } }
+                    guard fit.count == e.fit?.count, fit.count >= 2 else { continue }
+                    d.entities.append(.spline(fit, closed: e.closed ?? false, construction: e.construction))
                 }
             }
         }

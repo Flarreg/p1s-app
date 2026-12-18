@@ -41,6 +41,73 @@ pub enum Entity {
         #[serde(default)]
         construction: bool,
     },
+    /// A smooth curve through its fit points, in order. Closed splines run
+    /// from the last point back to the first.
+    Spline {
+        fit: Vec<usize>,
+        #[serde(default)]
+        closed: bool,
+        #[serde(default)]
+        construction: bool,
+    },
+}
+
+/// Points along a centripetal Catmull-Rom spline through `fit`, ends
+/// included (a closed spline repeats its first point at the end). The curve
+/// passes through every fit point and doesn't overshoot on uneven spacing.
+pub fn spline_samples(fit: &[[f64; 2]], closed: bool) -> Vec<[f64; 2]> {
+    let n = fit.len();
+    if n < 2 {
+        return fit.to_vec();
+    }
+    if n == 2 && !closed {
+        return fit.to_vec();
+    }
+    const STEPS: usize = 16;
+    let at = |i: isize| -> [f64; 2] {
+        if closed {
+            fit[i.rem_euclid(n as isize) as usize]
+        } else if i < 0 {
+            // Reflect the first span so the end tangent follows it.
+            let (a, b) = (fit[0], fit[1]);
+            [2.0 * a[0] - b[0], 2.0 * a[1] - b[1]]
+        } else if i as usize >= n {
+            let (a, b) = (fit[n - 1], fit[n - 2]);
+            [2.0 * a[0] - b[0], 2.0 * a[1] - b[1]]
+        } else {
+            fit[i as usize]
+        }
+    };
+    let spans = if closed { n } else { n - 1 };
+    let mut out = Vec::with_capacity(spans * STEPS + 1);
+    out.push(fit[0]);
+    for k in 0..spans {
+        let k = k as isize;
+        let (p0, p1, p2, p3) = (at(k - 1), at(k), at(k + 1), at(k + 2));
+        let knot = |a: [f64; 2], b: [f64; 2]| ((b[0] - a[0]).hypot(b[1] - a[1])).sqrt().max(1e-9);
+        let t0 = 0.0;
+        let t1 = t0 + knot(p0, p1);
+        let t2 = t1 + knot(p1, p2);
+        let t3 = t2 + knot(p2, p3);
+        let lerp = |a: [f64; 2], b: [f64; 2], ta: f64, tb: f64, t: f64| {
+            let w = (t - ta) / (tb - ta);
+            [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w]
+        };
+        for s in 1..=STEPS {
+            if s == STEPS {
+                out.push(p2);
+                break;
+            }
+            let t = t1 + (t2 - t1) * s as f64 / STEPS as f64;
+            let a1 = lerp(p0, p1, t0, t1, t);
+            let a2 = lerp(p1, p2, t1, t2, t);
+            let a3 = lerp(p2, p3, t2, t3, t);
+            let b1 = lerp(a1, a2, t0, t2, t);
+            let b2 = lerp(a2, a3, t1, t3, t);
+            out.push(lerp(b1, b2, t1, t2, t));
+        }
+    }
+    out
 }
 
 impl Entity {
@@ -48,7 +115,8 @@ impl Entity {
         match self {
             Entity::Line { construction, .. }
             | Entity::Circle { construction, .. }
-            | Entity::Arc { construction, .. } => *construction,
+            | Entity::Arc { construction, .. }
+            | Entity::Spline { construction, .. } => *construction,
         }
     }
 
@@ -57,6 +125,7 @@ impl Entity {
             Entity::Line { a, b, .. } => vec![a, b],
             Entity::Circle { center, .. } => vec![center],
             Entity::Arc { center, start, end, .. } => vec![center, start, end],
+            Entity::Spline { ref fit, .. } => fit.clone(),
         }
     }
 }
@@ -317,6 +386,11 @@ impl Sketch {
             if let Entity::Circle { radius, .. } = e {
                 if !radius.is_finite() || *radius <= 0.0 {
                     return Err(format!("circle {i} has no size"));
+                }
+            }
+            if let Entity::Spline { fit, closed, .. } = e {
+                if fit.len() < 2 || (*closed && fit.len() < 3) {
+                    return Err(format!("spline {i} needs more points"));
                 }
             }
         }

@@ -410,6 +410,11 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             let a0 = atan2(a.y - c.y, a.x - c.x), a1 = atan2(b.y - c.y, b.x - c.x)
             // Screen Y points down, so the sketch's counter-clockwise is clockwise here.
             path.addArc(center: toScreen(c), radius: r, startAngle: CGFloat(-a0), endAngle: CGFloat(-a1), clockwise: true)
+        case .spline:
+            let pts = model.data.splineSamples(e)
+            guard let first = pts.first else { return nil }
+            path.move(to: toScreen(first))
+            for p in pts.dropFirst() { path.addLine(to: toScreen(p)) }
         }
         return path
     }
@@ -444,6 +449,9 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             if a1 <= a0 { a1 += 2 * .pi }
             let m = (a0 + a1) / 2
             return c + SIMD2(cos(m), sin(m)) * r
+        case .spline:
+            let pts = model.data.splineSamples(ent)
+            return pts.isEmpty ? nil : pts[pts.count / 2]
         }
     }
 
@@ -688,6 +696,19 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
                     }
                 }
             }
+        case .spline:
+            guard !draft.isEmpty else { break }
+            let pts = SplineCurve.samples(draft + [h], closed: false)
+            ctx.move(to: toScreen(pts[0]))
+            for q in pts.dropFirst() { ctx.addLine(to: toScreen(q)) }
+            ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+            ctx.setFillColor(color.cgColor)
+            for q in draft {
+                let s = toScreen(q)
+                ctx.fillEllipse(in: CGRect(x: s.x - 3.5, y: s.y - 3.5, width: 7, height: 7))
+            }
+            preview = draft.count >= 3 ? "Tap the first point to close" : "\(draft.count) points"
         default:
             break
         }

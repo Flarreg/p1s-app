@@ -9,7 +9,7 @@
 //! that holds it, so a circle drawn inside a rectangle gives a plate with a
 //! hole, and the circle on its own as a second region.
 
-use crate::sketch::{Entity, Sketch};
+use crate::sketch::{spline_samples, Entity, Sketch};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
 
@@ -32,9 +32,51 @@ pub enum Segment {
         center: [f64; 2],
         radius: f64,
     },
+    /// A smooth curve, given as close points along it; the kernel fits a
+    /// B-spline through them.
+    Spline {
+        points: Vec<[f64; 2]>,
+    },
+}
+
+/// Distance along a polyline at each of its points.
+fn cumulative(points: &[[f64; 2]]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(points.len());
+    let mut total = 0.0;
+    out.push(0.0);
+    for w in points.windows(2) {
+        total += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        out.push(total);
+    }
+    out
+}
+
+/// The point at distance `d` along a polyline, and the span it falls in.
+fn along(points: &[[f64; 2]], cum: &[f64], d: f64) -> ([f64; 2], usize) {
+    let last = points.len() - 1;
+    if d <= 0.0 {
+        return (points[0], 0);
+    }
+    for i in 0..last {
+        if d <= cum[i + 1] {
+            let len = cum[i + 1] - cum[i];
+            let w = if len > 0.0 { (d - cum[i]) / len } else { 0.0 };
+            let (a, b) = (points[i], points[i + 1]);
+            return ([a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w], i);
+        }
+    }
+    (points[last], last.saturating_sub(1))
 }
 
 impl Segment {
+    /// The straight pieces of a spline; other segments as they are.
+    fn pieces(&self) -> Vec<Segment> {
+        match self {
+            Segment::Spline { points } => points.windows(2).map(|w| Segment::Line { a: w[0], b: w[1] }).collect(),
+            other => vec![other.clone()],
+        }
+    }
+
     pub fn start_point(&self) -> [f64; 2] {
         match *self {
             Segment::Line { a, .. } => a,
@@ -42,6 +84,7 @@ impl Segment {
                 center, radius, start, ..
             } => [center[0] + radius * start.cos(), center[1] + radius * start.sin()],
             Segment::Circle { center, radius } => [center[0] + radius, center[1]],
+            Segment::Spline { ref points } => points[0],
         }
     }
 
@@ -58,6 +101,7 @@ impl Segment {
                 center[1] + radius * (start + sweep).sin(),
             ],
             Segment::Circle { .. } => self.start_point(),
+            Segment::Spline { ref points } => points[points.len() - 1],
         }
     }
 
@@ -82,6 +126,9 @@ impl Segment {
                 start: 0.0,
                 sweep: -TAU,
             },
+            Segment::Spline { ref points } => Segment::Spline {
+                points: points.iter().rev().copied().collect(),
+            },
         }
     }
 
@@ -101,6 +148,10 @@ impl Segment {
                 let ang = TAU * t;
                 [center[0] + radius * ang.cos(), center[1] + radius * ang.sin()]
             }
+            Segment::Spline { ref points } => {
+                let cum = cumulative(points);
+                along(points, &cum, t * cum[cum.len() - 1]).0
+            }
         }
     }
 
@@ -109,6 +160,7 @@ impl Segment {
             Segment::Line { a, b } => (b[0] - a[0]).hypot(b[1] - a[1]),
             Segment::Arc { radius, sweep, .. } => radius * sweep.abs(),
             Segment::Circle { radius, .. } => TAU * radius,
+            Segment::Spline { ref points } => cumulative(points).last().copied().unwrap_or(0.0),
         }
     }
 
@@ -122,15 +174,24 @@ impl Segment {
             Segment::Line { .. } => tri,
             Segment::Arc { radius, sweep, .. } => tri + radius * radius / 2.0 * (sweep - sweep.sin()),
             Segment::Circle { radius, .. } => PI * radius * radius,
+            Segment::Spline { ref points } => points
+                .windows(2)
+                .map(|w| (w[0][0] * w[1][1] - w[1][0] * w[0][1]) / 2.0)
+                .sum(),
         }
     }
 
     /// Points along the segment, end included, start left out.
     fn tessellate(&self, out: &mut Vec<[f64; 2]>) {
+        if let Segment::Spline { points } = self {
+            out.extend_from_slice(&points[1..]);
+            return;
+        }
         let steps = match *self {
             Segment::Line { .. } => 1,
             Segment::Arc { sweep, .. } => ((sweep.abs() / (PI / 36.0)).ceil() as usize).clamp(2, 144),
             Segment::Circle { .. } => 72,
+            Segment::Spline { .. } => 1,
         };
         for i in 1..=steps {
             out.push(self.point_at(i as f64 / steps as f64));
@@ -212,6 +273,11 @@ impl Region {
 fn entity_segment(s: &Sketch, e: &Entity) -> Option<Segment> {
     let p = |i: usize| [s.points[i].x, s.points[i].y];
     match *e {
+        Entity::Spline { ref fit, closed, .. } => {
+            let pts: Vec<[f64; 2]> = fit.iter().map(|&i| p(i)).collect();
+            let points = spline_samples(&pts, closed);
+            (points.len() >= 2).then_some(Segment::Spline { points })
+        }
         Entity::Line { a, b, .. } => Some(Segment::Line { a: p(a), b: p(b) }),
         Entity::Circle { center, radius, .. } => Some(Segment::Circle {
             center: p(center),
@@ -246,6 +312,19 @@ fn intersections(a: &Segment, b: &Segment, eps: f64, out: &mut Vec<f64>) {
             }
         }
     };
+    if matches!(a, Segment::Spline { .. }) || matches!(b, Segment::Spline { .. }) {
+        // Through the straight pieces, then back to parameters on the whole.
+        let mut pts = Vec::new();
+        for pa in a.pieces() {
+            for pb in b.pieces() {
+                let mut ts = Vec::new();
+                intersections(&pa, &pb, eps, &mut ts);
+                pts.extend(ts.into_iter().map(|t| pa.point_at(t)));
+            }
+        }
+        add_points(&pts, out);
+        return;
+    }
     match (a, b) {
         (Segment::Line { a: p, b: q }, Segment::Line { a: r, b: s }) => {
             let d1 = [q[0] - p[0], q[1] - p[1]];
@@ -273,7 +352,7 @@ fn intersections(a: &Segment, b: &Segment, eps: f64, out: &mut Vec<f64>) {
 fn circle_of(s: &Segment) -> Option<([f64; 2], f64)> {
     match *s {
         Segment::Arc { center, radius, .. } | Segment::Circle { center, radius } => Some((center, radius)),
-        Segment::Line { .. } => None,
+        Segment::Line { .. } | Segment::Spline { .. } => None,
     }
 }
 
@@ -378,6 +457,29 @@ fn param_of(s: &Segment, q: [f64; 2], eps: f64) -> Option<f64> {
             let ang = (q[1] - center[1]).atan2(q[0] - center[0]);
             Some(ang.rem_euclid(TAU) / TAU)
         }
+        Segment::Spline { ref points } => {
+            let cum = cumulative(points);
+            let total = cum[cum.len() - 1];
+            if total <= 0.0 {
+                return None;
+            }
+            let mut best: Option<(f64, f64)> = None;
+            for i in 0..points.len() - 1 {
+                let line = Segment::Line {
+                    a: points[i],
+                    b: points[i + 1],
+                };
+                if let Some(tl) = param_of(&line, q, eps) {
+                    let pt = line.point_at(tl);
+                    let off = (q[0] - pt[0]).hypot(q[1] - pt[1]);
+                    let t = (cum[i] + tl * (cum[i + 1] - cum[i])) / total;
+                    if best.is_none_or(|b| off < b.0) {
+                        best = Some((off, t));
+                    }
+                }
+            }
+            best.map(|b| b.1)
+        }
     }
 }
 
@@ -405,6 +507,21 @@ fn piece(s: &Segment, t0: f64, t1: f64) -> Segment {
             start: TAU * t0,
             sweep: TAU * (t1 - t0),
         },
+        Segment::Spline { ref points } => {
+            let cum = cumulative(points);
+            let total = cum[cum.len() - 1];
+            let (d0, d1) = (t0 * total, t1 * total);
+            let (p0, i0) = along(points, &cum, d0);
+            let (p1, i1) = along(points, &cum, d1);
+            let mut pts = vec![p0];
+            for i in (i0 + 1)..=i1.min(points.len() - 1) {
+                if cum[i] > d0 && cum[i] < d1 {
+                    pts.push(points[i]);
+                }
+            }
+            pts.push(p1);
+            Segment::Spline { points: pts }
+        }
     }
 }
 
@@ -806,6 +923,56 @@ mod tests {
         assert!(close(r[1].area, PI * 16.0));
         assert!(r[0].contains(r[0].label) && !r[1].contains(r[0].label));
         assert!(r[0].contains([30.0, 10.0]) && !r[0].contains([10.0, 10.0]));
+    }
+
+    #[test]
+    fn splines_close_regions_and_split_where_lines_cross() {
+        // A closed spline through the four corners of a 20 mm diamond: a
+        // rounded shape between the diamond (200 mm²) and its circle.
+        let mut s = Sketch::new();
+        let fit: Vec<usize> = [(10.0, 0.0), (0.0, 10.0), (-10.0, 0.0), (0.0, -10.0)]
+            .iter()
+            .map(|&(x, y)| s.add_point(x, y))
+            .collect();
+        s.entities.push(Entity::Spline {
+            fit: fit.clone(),
+            closed: true,
+            construction: false,
+        });
+        let r = find_regions(&s);
+        assert_eq!(r.len(), 1);
+        assert!(r[0].area > 200.0 && r[0].area < PI * 100.0 + 1.0, "{}", r[0].area);
+        assert!(r[0].contains([0.0, 0.0]) && !r[0].contains([9.0, 9.0]));
+        // A line across the middle splits it into two halves.
+        let a = s.add_point(-20.0, 0.5);
+        let b = s.add_point(20.0, 0.5);
+        s.entities.push(Entity::Line {
+            a,
+            b,
+            construction: false,
+        });
+        let r2 = find_regions(&s);
+        assert_eq!(r2.len(), 2, "{r2:?}");
+        assert!(close(r2[0].area + r2[1].area, r[0].area));
+        assert!(r2
+            .iter()
+            .all(|g| g.outer.segments.iter().any(|x| matches!(x, Segment::Spline { .. }))));
+        // An open spline closed by a line makes a region too.
+        let mut o = Sketch::new();
+        let p: Vec<usize> = [(0.0, 0.0), (10.0, 8.0), (20.0, 0.0)]
+            .iter()
+            .map(|&(x, y)| o.add_point(x, y))
+            .collect();
+        o.entities.push(Entity::Spline {
+            fit: p.clone(),
+            closed: false,
+            construction: false,
+        });
+        o.add_line(p[2], p[0]);
+        let r3 = find_regions(&o);
+        assert_eq!(r3.len(), 1);
+        assert!(r3[0].area > 80.0 && r3[0].area < 200.0, "{}", r3[0].area);
+        assert!(find_chain(&o).is_some());
     }
 
     #[test]

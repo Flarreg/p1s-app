@@ -56,9 +56,9 @@ extension CadBuilder {
     func sketchWires(_ id: UUID, _ s: BuildState) throws -> (CadFrame, [BRep]) {
         guard let sketch = s.sketches[id] else { throw CadError(message: "A picked sketch is missing or comes later") }
         if let chain = sketch.chain, !chain.isEmpty {
-            return (sketch.frame, [try Kernel.wire(sketch.frame, segments: chain.map(\.c))])
+            return (sketch.frame, [try Kernel.wire(sketch.frame, profile: chain)])
         }
-        let wires = try sketch.regions.map { try Kernel.wire(sketch.frame, segments: $0.outer.segments.map(\.c)) }
+        let wires = try sketch.regions.map { try Kernel.wire(sketch.frame, profile: $0.outer.segments) }
         guard !wires.isEmpty else { throw CadError(message: "The sketch needs one connected run of curves") }
         return (sketch.frame, wires)
     }

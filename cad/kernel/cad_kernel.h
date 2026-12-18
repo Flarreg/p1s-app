@@ -22,7 +22,7 @@ typedef struct {
     double normal[3];
 } CadPlane;
 
-enum { CAD_LINE = 0, CAD_ARC = 1, CAD_CIRCLE = 2 };
+enum { CAD_LINE = 0, CAD_ARC = 1, CAD_CIRCLE = 2, CAD_SPLINE = 3 };
 
 /// A 2D boundary piece on a sketch plane (same meaning as p1s-cad's Segment).
 typedef struct {
@@ -30,7 +30,7 @@ typedef struct {
     double a[2], b[2];   // line ends
     double center[2];    // arc and circle
     double radius;
-    double start, sweep; // arc: start angle, signed sweep
+    double start, sweep; // arc: start angle, signed sweep. spline: first point index in the pool, point count
 } CadSegment;
 
 enum { CAD_FUSE = 0, CAD_CUT = 1, CAD_COMMON = 2 };
@@ -50,6 +50,11 @@ CadShape *cad_fix(const CadShape *s);
 /// outer loop, each further entry a hole.
 CadShape *cad_face(const CadPlane *plane, const CadSegment *segs, const int32_t *loop_sizes, int32_t loop_count);
 CadShape *cad_wire(const CadPlane *plane, const CadSegment *segs, int32_t count);
+/// Same as cad_face / cad_wire, with a pool of 2D points (x, y pairs) that
+/// CAD_SPLINE segments index. A spline segment becomes one smooth B-spline
+/// edge through its points.
+CadShape *cad_face2(const CadPlane *plane, const CadSegment *segs, const int32_t *loop_sizes, int32_t loop_count, const double *pool, int32_t pool_count);
+CadShape *cad_wire2(const CadPlane *plane, const CadSegment *segs, int32_t count, const double *pool, int32_t pool_count);
 CadShape *cad_polyline_wire(const double *points3, int32_t count, int32_t closed);
 
 /// Solids from profiles.
@@ -77,6 +82,9 @@ CadShape *cad_fillet(const CadShape *s, const int32_t *edges, int32_t count, dou
 CadShape *cad_chamfer(const CadShape *s, const int32_t *edges, int32_t count, double d1, double d2);
 /// Hollow out, removing the given faces. Positive thickness grows inward.
 CadShape *cad_shell(const CadShape *s, const int32_t *faces, int32_t count, double thickness);
+/// Tilts faces by `angle` (radians) away from the pull direction, hinged
+/// where they cross the neutral plane through `neutral` normal to `pull`.
+CadShape *cad_draft(const CadShape *s, const int32_t *faces, int32_t count, const double pull[3], const double neutral[3], double angle);
 /// Moves a whole face along its normal (push/pull on planar faces).
 CadShape *cad_offset_face(const CadShape *s, int32_t face, double distance);
 /// A drilled hole into `s` at `point`, going along `dir` (into the part).

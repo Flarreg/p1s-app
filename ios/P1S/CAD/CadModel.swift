@@ -16,7 +16,7 @@ struct SketchPoint: Codable, Equatable, Hashable {
 }
 
 struct SketchEntity: Codable, Equatable, Hashable {
-    enum Kind: String, Codable { case line, circle, arc }
+    enum Kind: String, Codable { case line, circle, arc, spline }
     var kind: Kind
     var a: Int?
     var b: Int?
@@ -24,6 +24,10 @@ struct SketchEntity: Codable, Equatable, Hashable {
     var radius: Double?
     var start: Int?
     var end: Int?
+    /// A spline's fit points, in order. It passes through every one.
+    var fit: [Int]?
+    /// A spline that loops back to its first fit point.
+    var closed: Bool?
     var construction: Bool = false
 
     static func line(_ a: Int, _ b: Int, construction: Bool = false) -> SketchEntity {
@@ -36,12 +40,17 @@ struct SketchEntity: Codable, Equatable, Hashable {
     static func arc(_ center: Int, _ start: Int, _ end: Int, construction: Bool = false) -> SketchEntity {
         SketchEntity(kind: .arc, center: center, start: start, end: end, construction: construction)
     }
+    /// A smooth curve through `fit`, in order.
+    static func spline(_ fit: [Int], closed: Bool = false, construction: Bool = false) -> SketchEntity {
+        SketchEntity(kind: .spline, fit: fit, closed: closed ? true : nil, construction: construction)
+    }
 
     var points: [Int] {
         switch kind {
         case .line: [a, b].compactMap { $0 }
         case .circle: [center].compactMap { $0 }
         case .arc: [center, start, end].compactMap { $0 }
+        case .spline: fit ?? []
         }
     }
 
@@ -50,6 +59,7 @@ struct SketchEntity: Codable, Equatable, Hashable {
         func f(_ i: Int?) -> Int? { i.map { $0 > removed ? $0 - 1 : $0 } }
         var e = self
         e.a = f(a); e.b = f(b); e.center = f(center); e.start = f(start); e.end = f(end)
+        e.fit = fit?.map { $0 > removed ? $0 - 1 : $0 }
         return e
     }
 }
@@ -185,7 +195,7 @@ struct SolveReport: Codable, Equatable {
 
 /// A boundary piece of a region, as the Rust side writes it.
 struct ProfileSegment: Codable, Equatable {
-    enum Kind: String, Codable { case line, arc, circle }
+    enum Kind: String, Codable { case line, arc, circle, spline }
     var kind: Kind
     var a: [Double]?
     var b: [Double]?
@@ -193,14 +203,46 @@ struct ProfileSegment: Codable, Equatable {
     var radius: Double?
     var start: Double?
     var sweep: Double?
+    /// A spline piece, as a dense run of points along the curve.
+    var points: [[Double]]?
 
-    var c: CadSegment {
+    /// The spline piece's points.
+    var splinePoints: [SIMD2<Double>] {
+        (points ?? []).compactMap { $0.count >= 2 ? SIMD2($0[0], $0[1]) : nil }
+    }
+
+    /// The kernel segment. A spline's points go into `pool`, which the
+    /// segment indexes.
+    func segment(pool: inout [Double]) -> CadSegment {
         func v(_ x: [Double]?) -> SIMD2<Double> { SIMD2(x?.first ?? 0, x?.dropFirst().first ?? 0) }
         switch kind {
         case .line: return .line(v(a), v(b))
         case .arc: return .arc(center: v(center), radius: radius ?? 0, start: start ?? 0, sweep: sweep ?? 0)
         case .circle: return .circle(center: v(center), radius: radius ?? 0)
+        case .spline:
+            let pts = splinePoints
+            let first = pool.count / 2
+            for p in pts { pool.append(p.x); pool.append(p.y) }
+            return .spline(first: first, count: pts.count)
         }
+    }
+}
+
+/// Loops of segments with the point pool their spline pieces use.
+struct KernelProfile {
+    var loops: [[CadSegment]] = []
+    var pool: [Double] = []
+
+    init(_ loops: [[ProfileSegment]]) {
+        for loop in loops {
+            var segs: [CadSegment] = []
+            for s in loop { segs.append(s.segment(pool: &pool)) }
+            self.loops.append(segs)
+        }
+    }
+
+    init(region: SketchRegion) {
+        self.init([region.outer.segments] + region.holes.map(\.segments))
     }
 }
 
@@ -419,6 +461,17 @@ struct ChamferFeature: Codable, Equatable {
     var distance2: Double = 0
 }
 
+/// Tilts faces so a part pulls out of a mould or prints with less overhang.
+struct DraftFeature: Codable, Equatable {
+    var faces: [FaceRef] = []
+    var body: Int = 0
+    /// The plane where the faces keep their size; they tilt away from its normal.
+    var plane = PlaneRef(base: .xy)
+    /// Degrees.
+    var angle: Double = 3
+    var flip = false
+}
+
 struct ShellFeature: Codable, Equatable {
     var faces: [FaceRef] = []
     var body: Int = 0
@@ -575,6 +628,7 @@ enum FeatureKind: Codable, Equatable {
     case fillet(FilletFeature)
     case chamfer(ChamferFeature)
     case shell(ShellFeature)
+    case draft(DraftFeature)
     case hole(HoleFeature)
     case pattern(PatternFeature)
     case mirror(MirrorFeature)
@@ -602,6 +656,7 @@ enum FeatureKind: Codable, Equatable {
         case .fillet: "Fillet"
         case .chamfer: "Chamfer"
         case .shell: "Shell"
+        case .draft: "Draft"
         case .hole: "Hole"
         case .pattern: "Pattern"
         case .mirror: "Mirror"
@@ -631,6 +686,7 @@ enum FeatureKind: Codable, Equatable {
         case .fillet: "square.dashed.inset.filled"
         case .chamfer: "skew"
         case .shell: "cube.transparent"
+        case .draft: "trapezoid.and.line.vertical"
         case .hole: "circle.circle"
         case .pattern: "square.grid.3x3"
         case .mirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
@@ -722,3 +778,49 @@ private func makeFormatter(_ digits: Int) -> NumberFormatter {
 }
 private let cadFormatter2 = makeFormatter(2)
 private let cadFormatter3 = makeFormatter(3)
+
+// MARK: - Splines
+
+/// The same centripetal Catmull-Rom curve the solver uses, so what the
+/// sketch draws is what the profile becomes.
+enum SplineCurve {
+    static let steps = 16
+
+    static func samples(_ fit: [SIMD2<Double>], closed: Bool) -> [SIMD2<Double>] {
+        let n = fit.count
+        if n < 2 || (n == 2 && !closed) { return fit }
+        func at(_ i: Int) -> SIMD2<Double> {
+            if closed { return fit[((i % n) + n) % n] }
+            if i < 0 { return 2 * fit[0] - fit[1] }
+            if i >= n { return 2 * fit[n - 1] - fit[n - 2] }
+            return fit[i]
+        }
+        func knot(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double { max(simd_length(b - a).squareRoot(), 1e-9) }
+        func lerp(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ ta: Double, _ tb: Double, _ t: Double) -> SIMD2<Double> {
+            a + (b - a) * ((t - ta) / (tb - ta))
+        }
+        let spans = closed ? n : n - 1
+        var out: [SIMD2<Double>] = [fit[0]]
+        out.reserveCapacity(spans * steps + 1)
+        for k in 0..<spans {
+            let p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2)
+            let t0 = 0.0, t1 = t0 + knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3)
+            for s in 1...steps {
+                if s == steps { out.append(p2); break }
+                let t = t1 + (t2 - t1) * Double(s) / Double(steps)
+                let a1 = lerp(p0, p1, t0, t1, t), a2 = lerp(p1, p2, t1, t2, t), a3 = lerp(p2, p3, t2, t3, t)
+                let b1 = lerp(a1, a2, t0, t2, t), b2 = lerp(a2, a3, t1, t3, t)
+                out.append(lerp(b1, b2, t1, t2, t))
+            }
+        }
+        return out
+    }
+}
+
+extension SketchData {
+    /// The drawn curve of a spline entity.
+    func splineSamples(_ e: SketchEntity) -> [SIMD2<Double>] {
+        let fit = (e.fit ?? []).compactMap { points.indices.contains($0) ? points[$0].v : nil }
+        return SplineCurve.samples(fit, closed: e.closed ?? false)
+    }
+}

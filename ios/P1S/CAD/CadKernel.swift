@@ -129,18 +129,30 @@ enum Kernel {
 
     // MARK: Profiles
 
-    static func face(_ frame: CadFrame, loops: [[CadSegment]]) throws -> BRep {
+    static func face(_ frame: CadFrame, loops: [[CadSegment]], pool: [Double] = []) throws -> BRep {
         var plane = frame.c
         let segs = loops.flatMap { $0 }
         let sizes = loops.map { Int32($0.count) }
         guard !segs.isEmpty else { throw CadError(message: "The profile is empty") }
-        return try BRep.take(cad_face(&plane, segs, sizes, Int32(sizes.count)), "Profile")
+        return try BRep.take(cad_face2(&plane, segs, sizes, Int32(sizes.count), pool, Int32(pool.count / 2)), "Profile")
     }
 
-    static func wire(_ frame: CadFrame, segments: [CadSegment]) throws -> BRep {
+    /// A face from a sketch region, splines included.
+    static func face(_ frame: CadFrame, region: SketchRegion) throws -> BRep {
+        let p = KernelProfile(region: region)
+        return try face(frame, loops: p.loops, pool: p.pool)
+    }
+
+    static func wire(_ frame: CadFrame, segments: [CadSegment], pool: [Double] = []) throws -> BRep {
         var plane = frame.c
         guard !segments.isEmpty else { throw CadError(message: "The path is empty") }
-        return try BRep.take(cad_wire(&plane, segments, Int32(segments.count)), "Path")
+        return try BRep.take(cad_wire2(&plane, segments, Int32(segments.count), pool, Int32(pool.count / 2)), "Path")
+    }
+
+    /// A wire through profile segments, splines included.
+    static func wire(_ frame: CadFrame, profile: [ProfileSegment]) throws -> BRep {
+        let p = KernelProfile([profile])
+        return try wire(frame, segments: p.loops.first ?? [], pool: p.pool)
     }
 
     static func polyline(_ points: [V3], closed: Bool) throws -> BRep {
@@ -210,6 +222,11 @@ enum Kernel {
 
     static func chamfer(_ s: BRep, edges: [Int32], d1: Double, d2: Double) throws -> BRep {
         try BRep.take(cad_chamfer(s.raw, edges, Int32(edges.count), d1, d2), "Chamfer")
+    }
+
+    static func draft(_ s: BRep, faces: [Int32], pull: V3, neutral: V3, angle: Double) throws -> BRep {
+        let d = [pull.x, pull.y, pull.z], o = [neutral.x, neutral.y, neutral.z]
+        return try BRep.take(cad_draft(s.raw, faces, Int32(faces.count), d, o, angle), "Draft")
     }
 
     static func shell(_ s: BRep, faces: [Int32], thickness: Double) throws -> BRep {
@@ -410,5 +427,10 @@ extension CadSegment {
     static func circle(center: SIMD2<Double>, radius: Double) -> CadSegment {
         CadSegment(kind: Int32(CAD_CIRCLE), a: (0, 0), b: (0, 0), center: (center.x, center.y), radius: radius,
                    start: 0, sweep: 0)
+    }
+    /// A smooth curve through `count` pool points starting at `first`.
+    static func spline(first: Int, count: Int) -> CadSegment {
+        CadSegment(kind: Int32(CAD_SPLINE), a: (0, 0), b: (0, 0), center: (0, 0), radius: 0,
+                   start: Double(first), sweep: Double(count))
     }
 }

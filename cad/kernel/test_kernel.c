@@ -294,6 +294,97 @@ int main(void) {
         CHECK(thick && cad_solid_count(thick) == 1, "thicken patch");
     }
 
+    // Splines: a lone closed spline through circle points, and a loop that
+    // mixes a line with a spline.
+    {
+        double pool[2 * 130];
+        int n = 0;
+        for (int i = 0; i <= 64; i++) {
+            double a = 2 * M_PI * i / 64;
+            pool[2 * n] = 10 * cos(a);
+            pool[2 * n + 1] = 10 * sin(a);
+            n++;
+        }
+        CadSegment sp = {.kind = CAD_SPLINE, .start = 0, .sweep = 65};
+        int32_t one1 = 1;
+        CadShape *sf = cad_face2(&xy, &sp, &one1, 1, pool, n);
+        CHECK(sf, "closed spline face: %s", cad_last_error());
+        if (sf) {
+            cad_properties(sf, &p);
+            CHECK(NEAR(p.area, M_PI * 100, 0.2), "closed spline area %f", p.area);
+        }
+        int base = n;
+        for (int i = 0; i <= 32; i++) {
+            double a = M_PI * i / 32;
+            pool[2 * n] = 10 * cos(a);
+            pool[2 * n + 1] = 10 * sin(a);
+            n++;
+        }
+        CadSegment mix[2] = {
+            {.kind = CAD_LINE, .a = {-10, 0}, .b = {10, 0}},
+            {.kind = CAD_SPLINE, .start = base, .sweep = 33},
+        };
+        int32_t two = 2;
+        CadShape *mf = cad_face2(&xy, mix, &two, 1, pool, n);
+        CHECK(mf, "line + spline face: %s", cad_last_error());
+        CadShape *dome = mf ? cad_extrude(mf, (double[3]){0, 0, 1}, 5, 0, 0) : NULL;
+        if (dome) {
+            cad_properties(dome, &p);
+            CHECK(NEAR(p.volume, M_PI * 50 * 5, 1), "half disc volume %f", p.volume);
+        }
+        CadShape *open = cad_wire2(&xy, &mix[1], 1, pool, n);
+        CHECK(open && !cad_is_null(open), "open spline path");
+    }
+
+    // A fillet on one edge of a smooth loop runs all the way round it.
+    {
+        CadSegment rr[8] = {
+            {.kind = CAD_LINE, .a = {5, 0}, .b = {25, 0}},
+            {.kind = CAD_ARC, .center = {25, 5}, .radius = 5, .start = -M_PI / 2, .sweep = M_PI / 2},
+            {.kind = CAD_LINE, .a = {30, 5}, .b = {30, 15}},
+            {.kind = CAD_ARC, .center = {25, 15}, .radius = 5, .start = 0, .sweep = M_PI / 2},
+            {.kind = CAD_LINE, .a = {25, 20}, .b = {5, 20}},
+            {.kind = CAD_ARC, .center = {5, 15}, .radius = 5, .start = M_PI / 2, .sweep = M_PI / 2},
+            {.kind = CAD_LINE, .a = {0, 15}, .b = {0, 5}},
+            {.kind = CAD_ARC, .center = {5, 5}, .radius = 5, .start = M_PI, .sweep = M_PI / 2},
+        };
+        int32_t eight = 8;
+        CadShape *rf = cad_face(&xy, rr, &eight, 1);
+        CadShape *slab = rf ? cad_extrude(rf, (double[3]){0, 0, 1}, 6, 0, 0) : NULL;
+        CHECK(slab, "rounded slab");
+        int top_edge = 0;
+        if (slab) {
+            int ne = cad_edge_count(slab);
+            for (int i = 1; i <= ne; i++) {
+                CadEdgeInfo ei;
+                if (cad_edge_info(slab, i, &ei) && ei.kind == 0 && NEAR(ei.mid[2], 6, 1e-6) && NEAR(ei.mid[1], 0, 1e-6)) top_edge = i;
+            }
+        }
+        CadShape *soft = top_edge ? cad_fillet(slab, (int32_t[1]){top_edge}, 1, 1, 0) : NULL;
+        CHECK(soft, "chain fillet: %s", cad_last_error());
+        if (soft) CHECK(cad_face_count(soft) == cad_face_count(slab) + 8, "chain fillet faces %d vs %d", cad_face_count(soft), cad_face_count(slab));
+    }
+
+    // Draft: the four side walls of a 20 x 20 x 10 block, 5 degrees, hinged
+    // at the bottom, make it narrower at the top.
+    {
+        CadShape *blk = cad_box((double[3]){-10, -10, 0}, 20, 20, 10);
+        int32_t sides[8];
+        int ns = 0;
+        for (int i = 1; i <= cad_face_count(blk) && ns < 8; i++) {
+            CadFaceInfo fi;
+            if (cad_face_info(blk, i, &fi) && fabs(fi.normal[2]) < 1e-6) sides[ns++] = i;
+        }
+        CadShape *dr = ns == 4 ? cad_draft(blk, sides, 4, (double[3]){0, 0, 1}, (double[3]){0, 0, 0}, 5 * M_PI / 180) : NULL;
+        CHECK(dr && cad_solid_count(dr) == 1, "draft: %s", cad_last_error());
+        if (dr) {
+            cad_properties(dr, &p);
+            double t = 10 * tan(5 * M_PI / 180), top = 20 - 2 * t;
+            double expect = 10.0 / 3 * (400 + top * top + 20 * top);
+            CHECK(NEAR(p.volume, expect, 1), "draft volume %f vs %f", p.volume, expect);
+        }
+    }
+
     // Errors come back as messages, not crashes.
     CadShape *bad = cad_fillet(box, (int32_t[1]){999}, 1, 1, 0);
     CHECK(!bad && cad_last_error()[0], "bad edge id gives an error");

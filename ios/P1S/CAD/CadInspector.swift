@@ -6,7 +6,7 @@ import simd
 
 /// The things the toolbar can start.
 enum NewFeature: String, CaseIterable, Identifiable {
-    case extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, pushPull
+    case extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, pushPull
     case pattern, mirror, combine, split, move
     case box, cylinder, sphere, cone, torus
     case plane, joint
@@ -24,6 +24,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .fillet: "Fillet"
         case .chamfer: "Chamfer"
         case .shell: "Shell"
+        case .draft: "Draft"
         case .pushPull: "Push/Pull"
         case .pattern: "Pattern"
         case .mirror: "Mirror"
@@ -59,6 +60,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .fillet: .fillet(FilletFeature())
         case .chamfer: .chamfer(ChamferFeature())
         case .shell: .shell(ShellFeature())
+        case .draft: .draft(DraftFeature())
         case .pushPull: .pushPull(PushPullFeature())
         case .pattern: .pattern(PatternFeature())
         case .mirror: .mirror(MirrorFeature())
@@ -152,6 +154,11 @@ extension CadStore {
             x.body = faces.first?.body ?? bodies.first ?? 0
             kind = .shell(x)
             field = faces.isEmpty ? .faces : nil
+        case .draft(var x):
+            x.faces = faces
+            x.body = faces.first?.body ?? bodies.first ?? 0
+            kind = .draft(x)
+            field = .faces
         case .hole(var x):
             if let f = faces.first {
                 x.face = f
@@ -226,7 +233,12 @@ extension CadStore {
         case .profile, .profiles: return .regions
         case .path: return [.sketchLines, .regions]
         case .axis, .direction, .direction2: return [.edges, .sketchLines]
-        case .edges: return .edges
+        case .edges:
+            // Fillet and chamfer also take a face: every edge around it.
+            switch e.feature.kind {
+            case .fillet, .chamfer: return [.edges, .faces]
+            default: return .edges
+            }
         case .faces: return .faces
         case .face: return .planarFaces
         case .plane: return [.planarFaces, .datums]
@@ -250,6 +262,14 @@ extension CadStore {
 
         func toggle<T: Equatable>(_ list: inout [T], _ item: T) {
             if let i = list.firstIndex(of: item) { list.remove(at: i) } else { list.append(item) }
+        }
+        /// Adds every item, or takes them all out when every one is already in.
+        func toggleAll<T: Equatable>(_ list: inout [T], _ items: [T]) {
+            if !items.isEmpty, items.allSatisfy({ list.contains($0) }) {
+                list.removeAll { items.contains($0) }
+            } else {
+                for item in items where !list.contains(item) { list.append(item) }
+            }
         }
         func toggleRegion(_ p: inout ProfileRef, _ sketch: UUID, _ pt: SIMD2<Double>) {
             if p.sketch != sketch { p = ProfileRef(sketch: sketch, points: [pt]); return }
@@ -356,10 +376,22 @@ extension CadStore {
             kind = .pattern(x)
         case (.edges, .fillet(var x)):
             if case .edge(let b, let ed) = pick, let r = edgeRef(b, ed) { toggle(&x.edges, r) }
+            if case .face(let b, let f) = pick { toggleAll(&x.edges, faceBoundary(b, f)) }
             kind = .fillet(x)
         case (.edges, .chamfer(var x)):
             if case .edge(let b, let ed) = pick, let r = edgeRef(b, ed) { toggle(&x.edges, r) }
+            if case .face(let b, let f) = pick { toggleAll(&x.edges, faceBoundary(b, f)) }
             kind = .chamfer(x)
+        case (.faces, .draft(var x)):
+            if case .face(let b, let f) = pick, let r = faceRef(b, f) {
+                if !x.faces.isEmpty && x.body != b { x.faces = [] }
+                x.body = b
+                toggle(&x.faces, r)
+            }
+            kind = .draft(x)
+        case (.plane, .draft(var x)):
+            if let p = planeRef() { x.plane = p; nextField = .faces }
+            kind = .draft(x)
         case (.faces, .shell(var x)):
             if case .face(let b, let f) = pick, let r = faceRef(b, f) {
                 if !x.faces.isEmpty && x.body != b { x.faces = [] }
@@ -553,6 +585,7 @@ struct CadInspector: View {
         case .patch(let x): x.edges.count >= 2
         case .sew(let x): !x.bodies.isEmpty
         case .thicken(let x): !x.bodies.isEmpty
+        case .draft(let x): !x.faces.isEmpty
         default: true
         }
     }
@@ -630,6 +663,16 @@ struct CadInspector: View {
                 pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
                 NumberField(title: "Distance", value: x.distance, key: "distance")
                 NumberField(title: "Second distance", value: x.distance2, zeroText: "Same", key: "distance2")
+            }
+        case .draft(let v):
+            let x = bind(v, { .draft($0) }, { guard case .draft(let y) = $0 else { return nil }; return y })
+            Section {
+                pickRow("Faces", v.faces.isEmpty ? "Tap faces" : count(v.faces.count, "face"), .faces, e)
+                NumberField(title: "Angle", value: x.angle, unit: "°", key: "angle")
+                Toggle("Flip direction", isOn: x.flip)
+            } footer: { Text("Side faces tilt by the angle. They keep their size where they cross the neutral plane.") }
+            Section("Neutral plane") {
+                planePicker(x.plane, e, offsetKey: "plane.offset")
             }
         case .shell(let v):
             let x = bind(v, { .shell($0) }, { guard case .shell(let y) = $0 else { return nil }; return y })

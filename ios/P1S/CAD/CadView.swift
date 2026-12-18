@@ -191,8 +191,14 @@ struct CadView: View {
         case .profiles: return "Tap a region in each sketch, in order"
         case .path: return "Tap a curve of the path sketch"
         case .axis, .direction, .direction2: return "Tap a straight edge or sketch line"
-        case .edges: return "Tap edges"
-        case .faces: return "Tap faces to remove"
+        case .edges:
+            switch e.feature.kind {
+            case .fillet, .chamfer: return "Tap edges, or a face for every edge around it. Smooth runs of edges follow along."
+            default: return "Tap edges"
+            }
+        case .faces:
+            if case .draft = e.feature.kind { return "Tap the faces to tilt" }
+            return "Tap faces to remove"
         case .face: return "Tap a flat face"
         case .plane: return "Tap a flat face or construction plane"
         case .bodies: return "Tap bodies"
@@ -332,7 +338,7 @@ struct CadView: View {
 
             featureMenu("Create", "square.3.layers.3d.top.filled", [.extrude, .revolve, .sweep, .loft, .hole],
                         extra: [.box, .cylinder, .sphere, .cone, .torus])
-            featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .pushPull, .split, .combine, .move])
+            featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .draft, .pushPull, .split, .combine, .move])
             featureMenu("Pattern", "square.grid.3x3", [.pattern, .mirror])
             featureMenu("Surface", "water.waves", [.surfaceExtrude, .surfaceRevolve, .surfaceLoft, .patch, .sew, .thicken])
             featureMenu("Sheet Metal", "rectangle.portrait.and.arrow.forward", [.sheetMetal])

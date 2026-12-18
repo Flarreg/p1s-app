@@ -6,7 +6,7 @@ import simd
 // and the sketch's own undo history. Every change re-solves the sketch.
 
 enum SketchTool: String, CaseIterable, Identifiable {
-    case select, line, rectangle, centerRectangle, circle, arc, arc3, polygon, slot, point, dimension
+    case select, line, rectangle, centerRectangle, circle, arc, arc3, polygon, slot, spline, point, dimension
     case coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, concentric, midpoint, symmetric, fix
     case trim, offset, fillet, mirror, project
 
@@ -23,6 +23,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .arc3: "Three-point arc"
         case .polygon: "Polygon"
         case .slot: "Slot"
+        case .spline: "Spline"
         case .point: "Point"
         case .dimension: "Dimension"
         case .coincident: "Coincident"
@@ -55,6 +56,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .arc3: "point.topleft.down.to.point.bottomright.curvepath"
         case .polygon: "hexagon"
         case .slot: "capsule"
+        case .spline: "scribble.variable"
         case .point: "smallcircle.filled.circle"
         case .dimension: "ruler"
         case .coincident: "smallcircle.circle"
@@ -78,7 +80,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
 
     var isDrawing: Bool {
         switch self {
-        case .line, .rectangle, .centerRectangle, .circle, .arc, .arc3, .polygon, .slot, .point: true
+        case .line, .rectangle, .centerRectangle, .circle, .arc, .arc3, .polygon, .slot, .spline, .point: true
         default: false
         }
     }
@@ -98,7 +100,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
     }
 
     static let modify: [SketchTool] = [.trim, .offset, .fillet, .mirror, .project]
-    static let drawing: [SketchTool] = [.line, .rectangle, .centerRectangle, .circle, .arc, .arc3, .polygon, .slot, .point]
+    static let drawing: [SketchTool] = [.line, .rectangle, .centerRectangle, .circle, .arc, .arc3, .polygon, .slot, .spline, .point]
     static let constraints: [SketchTool] = [.coincident, .horizontal, .vertical, .parallel, .perpendicular, .tangent,
                                             .equal, .concentric, .midpoint, .symmetric, .fix]
 }
@@ -127,7 +129,10 @@ final class SketchEditorModel {
 
     var tool: SketchTool = .line {
         didSet {
-            if tool != oldValue { cancelDraft(); picked = []; offsetChain = [] }
+            if tool != oldValue {
+                if oldValue == .spline { finishSpline() }
+                cancelDraft(); picked = []; offsetChain = []
+            }
         }
     }
     var construction = false
@@ -152,6 +157,8 @@ final class SketchEditorModel {
     var hover: SIMD2<Double>?
     /// The last point of a line chain.
     private(set) var anchor: Int?
+    /// Existing points the spline's fit points snapped to, one per draft point.
+    private var splineHits: [Int?] = []
     /// A dimension whose value is being typed.
     var editingDimension: Int?
     var status: String?
@@ -279,6 +286,12 @@ final class SketchEditorModel {
             let r = simd_length(s - c)
             if angleWithin(p - c, from: s - c, to: t - c) { return abs(simd_length(p - c) - r) }
             return min(simd_length(p - s), simd_length(p - t))
+        case .spline:
+            let pts = data.splineSamples(e)
+            guard pts.count >= 2 else { return pts.first.map { simd_length(p - $0) } ?? .infinity }
+            var best = Double.infinity
+            for k in pts.indices.dropFirst() { best = min(best, segmentDistance(p, pts[k - 1], pts[k])) }
+            return best
         }
     }
 
@@ -310,6 +323,7 @@ final class SketchEditorModel {
 
     func cancelDraft() {
         draft = []
+        splineHits = []
         offsetChain = []
         anchor = nil
         hover = nil
@@ -400,8 +414,37 @@ final class SketchEditorModel {
                 draft.removeLast()
             }
 
+        case .spline:
+            // Tap fit points in order. Tapping the first point again closes the
+            // spline; tapping the last one again (or Escape) ends it open.
+            if draft.count >= 3, simd_length(p - draft[0]) <= tol {
+                finishSpline(closed: true)
+            } else if let last = draft.last, simd_length(p - last) <= tol * 0.5 {
+                finishSpline()
+            } else {
+                draft.append(p)
+                splineHits.append(hit)
+            }
+
         default:
             break
+        }
+    }
+
+    /// Turns the fit points tapped so far into a spline.
+    func finishSpline(closed: Bool = false) {
+        let pts = draft, hits = splineHits
+        draft = []
+        splineHits = []
+        guard pts.count >= (closed ? 3 : 2) else { return }
+        let c = construction
+        change { d in
+            var fit: [Int] = []
+            for (k, q) in pts.enumerated() {
+                let existing = k < hits.count ? hits[k] : nil
+                if let existing, d.points.indices.contains(existing) { fit.append(existing) } else { fit.append(d.addPoint(q)) }
+            }
+            d.entities.append(.spline(fit, closed: closed, construction: c))
         }
     }
 
@@ -619,7 +662,7 @@ final class SketchEditorModel {
             return e
         }
         let lines = ents.filter { data.entities[$0].kind == .line }
-        let rounds = ents.filter { data.entities[$0].kind != .line }
+        let rounds = ents.filter { data.entities[$0].kind == .circle || data.entities[$0].kind == .arc }
         var made: SketchConstraint?
         var needMore = true
         switch tool {
@@ -696,6 +739,9 @@ final class SketchEditorModel {
                 made = SketchConstraint(kind: .diameter, circle: e, value: (ent.radius ?? 1) * 2)
             case .arc:
                 if let c = point(ent.center), let s = point(ent.start) { made = SketchConstraint(kind: .radius, circle: e, value: simd_length(s - c)) }
+            case .spline:
+                // A spline is shaped by its fit points; dimension those instead.
+                made = nil
             }
             // A single line waits a moment for a second pick (angle or distance);
             // circles and arcs are done at once.

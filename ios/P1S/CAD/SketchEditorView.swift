@@ -192,6 +192,7 @@ struct SketchEditorView: View {
 
     private var toolHint: String {
         switch model.tool {
+        case .spline: "Tap fit points in order. Tap the first point again to close the curve, or the last point again to end it. Drag a fit point to reshape."
         case .dimension: "Tap a line for its length, two points for a distance, a circle for its diameter, or two lines for their angle. Tap a value to change it."
         case .coincident: "Tap two points, or a point and a curve."
         case .horizontal, .vertical: "Tap a line, or two points."
@@ -384,7 +385,7 @@ struct SketchEditorView: View {
             shortcut("s", .select)
             Button("") { model.construction.toggle() }.keyboardShortcut("x", modifiers: [])
             Button("") {
-                if model.draft.isEmpty { model.tool = .select } else { model.cancelDraft() }
+                if model.tool == .spline, model.draft.count >= 2 { model.finishSpline() } else if model.draft.isEmpty { model.tool = .select } else { model.cancelDraft() }
             }
             .keyboardShortcut(.escape, modifiers: [])
         }
