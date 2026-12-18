@@ -21,7 +21,9 @@ impl Body {
             [p[i], p[i + 1], p[i + 2]]
         };
         self.indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter(|t| t.iter().all(|&i| (i as usize) * 3 + 2 < p.len()))
             .map(move |t| [corner(t[0]), corner(t[1]), corner(t[2])])
     }
@@ -83,11 +85,11 @@ pub fn write_3mf(bodies: &[Body]) -> Result<Vec<u8>, String> {
             n + 1,
             escape(&b.name)
         );
-        for v in b.positions.chunks_exact(3) {
+        for v in b.positions.as_chunks::<3>().0 {
             let _ = writeln!(model, "     <vertex x=\"{}\" y=\"{}\" z=\"{}\"/>", v[0], v[1], v[2]);
         }
         model.push_str("    </vertices>\n    <triangles>\n");
-        for t in b.indices.chunks_exact(3) {
+        for t in b.indices.as_chunks::<3>().0 {
             let _ = writeln!(
                 model,
                 "     <triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>",

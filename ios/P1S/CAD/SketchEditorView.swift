@@ -187,12 +187,13 @@ struct SketchEditorView: View {
         case .dimension: "Tap a line for its length, two points for a distance, a circle for its diameter, or two lines for their angle. Tap a value to change it."
         case .coincident: "Tap two points, or a point and a curve."
         case .horizontal, .vertical: "Tap a line, or two points."
-        case .parallel, .perpendicular, .equal, .collinear: "Tap two lines."
+        case .parallel, .perpendicular: "Tap two lines."
+        case .equal: "Tap two lines, or two circles or arcs."
         case .tangent: "Tap a line and an arc or circle, or two arcs."
         case .concentric: "Tap two circles or arcs."
         case .midpoint: "Tap a point, then the line it should sit at the middle of."
         case .symmetric: "Tap two points, then the line they mirror across."
-        case .fixed: "Tap a point to lock it where it is."
+        case .fix: "Tap a point to lock it where it is."
         default: ""
         }
     }

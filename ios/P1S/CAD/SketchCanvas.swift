@@ -333,7 +333,8 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
         // Minor lines at least 10 points apart: 0.1, 0.5, 1, 5, 10 … mm.
         let steps: [Double] = [0.1, 0.5, 1, 5, 10, 50, 100, 500, 1000, 5000]
         let minor = steps.first { CGFloat($0) * scale >= 10 } ?? 5000
-        let major = minor * (String(minor).hasPrefix("5") ? 2 : 5)
+        let lead = minor / pow(10, floor(log10(minor)))
+        let major = minor * (abs(lead - 5) < 0.01 ? 2 : 5)
         let lo = toModel(CGPoint(x: bounds.minX, y: bounds.maxY)), hi = toModel(CGPoint(x: bounds.maxX, y: bounds.minY))
         func lines(_ step: Double, color: UIColor, width: CGFloat) {
             ctx.setStrokeColor(color.cgColor)

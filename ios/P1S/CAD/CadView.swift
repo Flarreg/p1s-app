@@ -590,8 +590,8 @@ struct CadBrowser: View {
         .contextMenu {
             Button { bodyName = b.name; renamingBody = i } label: { Label("Rename", systemImage: "pencil") }
             Menu("Colour") {
-                ForEach(CadBrowser.palette, id: \.0) { name, hex in
-                    Button(name) { store.setBodyColor(i, hex) }
+                ForEach(CadBrowser.palette.indices, id: \.self) { k in
+                    Button(CadBrowser.palette[k].0) { store.setBodyColor(i, CadBrowser.palette[k].1) }
                 }
                 Button("Default") { store.setBodyColor(i, nil) }
             }

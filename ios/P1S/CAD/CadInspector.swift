@@ -73,7 +73,7 @@ extension CadStore {
         }
         let sketchID = regions.first?.0 ?? sketchFeatures.first?.id ?? UUID()
         var profile = ProfileRef(sketch: sketchID)
-        profile.points = regions.filter { $0.0 == sketchID }.map(\.1)
+        profile.points = regions.filter { $0.0 == sketchID }.map { $0.1 }
         let edges = picks.compactMap { p -> EdgeRef? in
             if case .edge(let b, let e) = p { return edgeRef(b, e) }
             return nil
@@ -90,8 +90,8 @@ extension CadStore {
         case .extrude, .revolve, .sweep:
             field = profile.isEmpty ? .profile : nil
         case .loft(var x):
-            let bySketch = Dictionary(grouping: regions, by: \.0)
-            x.profiles = bySketch.map { ProfileRef(sketch: $0.key, points: $0.value.map(\.1)) }
+            let bySketch = Dictionary(grouping: regions, by: { $0.0 })
+            x.profiles = bySketch.map { ProfileRef(sketch: $0.key, points: $0.value.map { $0.1 }) }
             kind = .loft(x)
             field = .profiles
         case .fillet(var x):
@@ -401,7 +401,7 @@ struct CadInspector: View {
         Section { TextField("Name", text: nameBinding) }
         switch e.feature.kind {
         case .extrude(let v):
-            let x = bind(v, { .extrude($0) }, { if case .extrude(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .extrude($0) }, { guard case .extrude(let y) = $0 else { return nil }; return y })
             Section("Profile") { pickRow("Regions", profileSummary(v.profile), .profile, e) }
             Section("Extent") {
                 Picker("Direction", selection: x.extent) { ForEach(ExtentKind.allCases) { Text($0.title).tag($0) } }
@@ -412,7 +412,7 @@ struct CadInspector: View {
             }
             opSection(x.op)
         case .revolve(let v):
-            let x = bind(v, { .revolve($0) }, { if case .revolve(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .revolve($0) }, { guard case .revolve(let y) = $0 else { return nil }; return y })
             Section("Profile") {
                 pickRow("Regions", profileSummary(v.profile), .profile, e)
                 axisPicker(x.axis, sketch: v.profile.sketch, e)
@@ -424,7 +424,7 @@ struct CadInspector: View {
             }
             opSection(x.op)
         case .sweep(let v):
-            let x = bind(v, { .sweep($0) }, { if case .sweep(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .sweep($0) }, { guard case .sweep(let y) = $0 else { return nil }; return y })
             Section("Profile and path") {
                 pickRow("Profile", profileSummary(v.profile), .profile, e)
                 pickRow("Path", v.path.flatMap { store.doc.feature($0)?.name } ?? "Tap a sketch curve", .path, e)
@@ -432,7 +432,7 @@ struct CadInspector: View {
             }
             opSection(x.op)
         case .loft(let v):
-            let x = bind(v, { .loft($0) }, { if case .loft(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .loft($0) }, { guard case .loft(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Profiles", v.profiles.isEmpty ? "Tap regions in order" : "\(v.profiles.count) sketches", .profiles, e)
                 ForEach(Array(v.profiles.enumerated()), id: \.offset) { i, p in
@@ -442,27 +442,27 @@ struct CadInspector: View {
             } footer: { Text("Profiles are joined in the order you tap them.") }
             opSection(x.op)
         case .fillet(let v):
-            let x = bind(v, { .fillet($0) }, { if case .fillet(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .fillet($0) }, { guard case .fillet(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
                 NumberField(title: "Radius", value: x.radius)
                 NumberField(title: "End radius", value: x.radius2, zeroText: "Same")
             } footer: { Text("Set an end radius for a fillet that changes along the edge.") }
         case .chamfer(let v):
-            let x = bind(v, { .chamfer($0) }, { if case .chamfer(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .chamfer($0) }, { guard case .chamfer(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
                 NumberField(title: "Distance", value: x.distance)
                 NumberField(title: "Second distance", value: x.distance2, zeroText: "Same")
             }
         case .shell(let v):
-            let x = bind(v, { .shell($0) }, { if case .shell(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .shell($0) }, { guard case .shell(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Open faces", v.faces.isEmpty ? "None (hollow)" : count(v.faces.count, "face"), .faces, e)
                 NumberField(title: "Thickness", value: x.thickness)
             } footer: { Text("Pick the faces to remove. With none, the body is hollowed inside.") }
         case .hole(let v):
-            let x = bind(v, { .hole($0) }, { if case .hole(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .hole($0) }, { guard case .hole(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Placement", v.face == nil ? "Tap a flat face" : count(v.points.count, "hole"), .face, e)
             } footer: { Text("Tap a face where each hole goes. Tap a hole again to remove it.") }
@@ -493,7 +493,7 @@ struct CadInspector: View {
                 }
             }
         case .pattern(let v):
-            let x = bind(v, { .pattern($0) }, { if case .pattern(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .pattern($0) }, { guard case .pattern(let y) = $0 else { return nil }; return y })
             Section("Objects") {
                 pickRow("Bodies", v.bodies.isEmpty ? "None" : count(v.bodies.count, "body"), .bodies, e)
                 pickRow("Features", v.features.isEmpty ? "None" : count(v.features.count, "feature"), .features, e)
@@ -516,20 +516,20 @@ struct CadInspector: View {
                 }
             }
         case .mirror(let v):
-            let x = bind(v, { .mirror($0) }, { if case .mirror(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .mirror($0) }, { guard case .mirror(let y) = $0 else { return nil }; return y })
             Section("Objects") {
                 pickRow("Bodies", v.bodies.isEmpty ? "None" : count(v.bodies.count, "body"), .bodies, e)
                 pickRow("Features", v.features.isEmpty ? "None" : count(v.features.count, "feature"), .features, e)
             }
             Section("Mirror plane") { planePicker(x.plane, e) }
         case .pushPull(let v):
-            let x = bind(v, { .pushPull($0) }, { if case .pushPull(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .pushPull($0) }, { guard case .pushPull(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Face", v.face == nil ? "Tap a face" : "1 face", .face, e)
                 NumberField(title: "Distance", value: x.distance, allowNegative: true)
             } footer: { Text("Moves a face along its normal. A negative distance pushes it in.") }
         case .primitive(let v):
-            let x = bind(v, { .primitive($0) }, { if case .primitive(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .primitive($0) }, { guard case .primitive(let y) = $0 else { return nil }; return y })
             Section(v.kind.title) {
                 switch v.kind {
                 case .box:
@@ -557,7 +557,7 @@ struct CadInspector: View {
             }
             opSection(x.op)
         case .combine(let v):
-            let x = bind(v, { .combine($0) }, { if case .combine(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .combine($0) }, { guard case .combine(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Target", bodyName(v.target), .target, e)
                 pickRow("Tools", v.tools.isEmpty ? "Tap bodies" : count(v.tools.count, "body"), .tools, e)
@@ -567,11 +567,11 @@ struct CadInspector: View {
                 Toggle("Keep tools", isOn: x.keepTools)
             }
         case .split(let v):
-            let x = bind(v, { .split($0) }, { if case .split(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .split($0) }, { guard case .split(let y) = $0 else { return nil }; return y })
             Section("Body") { pickRow("Body", bodyName(v.body), .bodies, e) }
             Section("Split with") { planePicker(x.plane, e) }
         case .move(let v):
-            let x = bind(v, { .move($0) }, { if case .move(let y) = $0 { y } else { nil } })
+            let x = bind(v, { .move($0) }, { guard case .move(let y) = $0 else { return nil }; return y })
             Section("Bodies") {
                 pickRow("Bodies", v.bodies.isEmpty ? "Tap bodies" : count(v.bodies.count, "body"), .bodies, e)
                 Toggle("Make a copy", isOn: x.copy)
