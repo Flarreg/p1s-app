@@ -25,10 +25,11 @@ bambu-proto.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 uniffi = { version = "0.33", features = ["cli", "tokio"] }
+# The built-in demo printer.
+p1s-mock = { path = "../p1s-mock", default-features = false }
 
 [dev-dependencies]
 tempfile.workspace = true
-p1s-mock.workspace = true
 p1s-slicer = { path = "../p1s-slicer" }
 threemf.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

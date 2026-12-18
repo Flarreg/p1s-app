@@ -10,6 +10,73 @@ use crate::Shared;
 const AMBIENT: f32 = 25.0;
 const CANCELLED: u32 = 0x0300_400C;
 
+/// Stages the P1S reports (`stg_cur`). Same numbers as `bambu_proto`'s labels.
+mod stage {
+    pub const IDLE: i64 = -1;
+    pub const PRINTING: i64 = 0;
+    pub const BED_LEVELING: i64 = 1;
+    pub const HEATBED_PREHEATING: i64 = 2;
+    pub const FILAMENT_RUNOUT: i64 = 6;
+    pub const HEATING_HOTEND: i64 = 7;
+    pub const HOMING: i64 = 13;
+    pub const CLEANING_NOZZLE: i64 = 14;
+    pub const PAUSED_BY_USER: i64 = 16;
+    pub const NOZZLE_TEMP_FAULT: i64 = 20;
+    pub const HEATBREAK_FAN_SLOW: i64 = 27;
+}
+
+/// One AMS slot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimTray {
+    pub material: String,
+    pub name: String,
+    /// `RRGGBBAA`.
+    pub color: String,
+    /// Percent left; `None` for a spool the AMS can't measure.
+    pub remain: Option<f32>,
+    pub nozzle_min: u32,
+    pub nozzle_max: u32,
+}
+
+impl SimTray {
+    fn new(material: &str, name: &str, color: &str, remain: Option<f32>, nozzle: (u32, u32)) -> Self {
+        Self {
+            material: material.into(),
+            name: name.into(),
+            color: color.into(),
+            remain,
+            nozzle_min: nozzle.0,
+            nozzle_max: nozzle.1,
+        }
+    }
+}
+
+/// Faults the demo printer can be asked to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// The active AMS slot runs dry: the print pauses until it's resumed,
+    /// which counts as a new spool loaded.
+    FilamentRunout,
+    /// The hotend can't hold its temperature: pause.
+    NozzleTemperature,
+    /// The heatbreak fan spins too slowly: pause.
+    HeatbreakFan,
+}
+
+/// What a demo-only action needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DemoRefusal {
+    NoJob,
+}
+
+impl std::fmt::Display for DemoRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoJob => f.write_str("start a print first"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SimState {
     pub gcode_state: String,
@@ -33,6 +100,23 @@ pub struct SimState {
     pub files: BTreeMap<String, Vec<u8>>,
     /// Every command received, for tests.
     pub received: Vec<Value>,
+    /// AMS slots; `None` is an empty slot.
+    pub trays: Vec<Option<SimTray>>,
+    /// Slot feeding the nozzle while printing.
+    pub tray_now: Option<u32>,
+
+    // Realistic behaviour for the demo printer. Off in tests, which want
+    // jobs to finish in a few ticks.
+    pub demo: bool,
+    /// Simulated seconds per real second (1 = real time).
+    pub pace: f64,
+    /// Exact progress in percent; `percent` is this rounded down.
+    pub progress: f64,
+    /// Seconds the job takes at 100% speed.
+    pub job_seconds: f64,
+    /// Preparation steps left: stage and seconds (`None`: until the heaters
+    /// reach their targets).
+    prepare: Vec<(i64, Option<f64>)>,
 }
 
 impl SimState {
@@ -56,6 +140,28 @@ impl SimState {
             hms: Vec::new(),
             files: BTreeMap::new(),
             received: Vec::new(),
+            trays: vec![
+                Some(SimTray::new("PLA", "PLA Basic", "FFFFFFFF", Some(85.0), (190, 240))),
+                Some(SimTray::new("PLA", "PLA Matte", "000000FF", Some(40.0), (190, 240))),
+                Some(SimTray::new("PETG", "PETG HF", "F95D73FF", None, (220, 270))),
+                None,
+            ],
+            tray_now: None,
+            demo: false,
+            pace: 1.0,
+            progress: 0.0,
+            job_seconds: 1800.0,
+            prepare: Vec::new(),
+        }
+    }
+
+    /// The demo printer: real-looking preparation, heating rates, filament
+    /// use and timing. `pace` speeds it up.
+    pub fn demo(pace: f64) -> Self {
+        Self {
+            demo: true,
+            pace,
+            ..Self::new()
         }
     }
 
@@ -64,24 +170,81 @@ impl SimState {
     }
 
     fn remaining_minutes(&self) -> u32 {
-        if self.is_active() {
-            (100 - self.percent.min(100)) * 2
-        } else {
-            0
+        if !self.is_active() {
+            return 0;
         }
+        if !self.demo {
+            return (100 - self.percent.min(100)) * 2;
+        }
+        // What the user will actually wait at the current pace and speed.
+        let left = (100.0 - self.progress).max(0.0) / 100.0 * self.job_seconds;
+        let rate = self.pace * self.speed_factor();
+        ((left / rate) / 60.0).ceil() as u32
+    }
+
+    fn speed_magnitude(&self) -> u32 {
+        [50, 100, 124, 166][(self.speed_level.clamp(1, 4) - 1) as usize]
+    }
+
+    fn speed_factor(&self) -> f64 {
+        f64::from(self.speed_magnitude()) / 100.0
+    }
+
+    fn layer(&self) -> u32 {
+        if !self.demo {
+            return self.percent * self.total_layers / 100;
+        }
+        if self.gcode_state == "PREPARE" || self.total_layers == 0 {
+            return 0;
+        }
+        ((self.progress / 100.0 * f64::from(self.total_layers)).ceil() as u32).clamp(1, self.total_layers)
+    }
+
+    fn ams_json(&self) -> Value {
+        let mut exist = 0u32;
+        let trays: Vec<Value> = self
+            .trays
+            .iter()
+            .enumerate()
+            .map(|(i, t)| match t {
+                Some(t) => {
+                    exist |= 1 << i;
+                    json!({
+                        "id": i.to_string(),
+                        "tray_type": t.material,
+                        "tray_sub_brands": t.name,
+                        "tray_color": t.color,
+                        "remain": t.remain.map_or(-1, |r| r.round() as i64),
+                        "nozzle_temp_min": t.nozzle_min.to_string(),
+                        "nozzle_temp_max": t.nozzle_max.to_string(),
+                    })
+                }
+                None => json!({"id": i.to_string()}),
+            })
+            .collect();
+        let tray_now = match self.tray_now {
+            Some(t) if self.is_active() => t.to_string(),
+            _ => "255".into(),
+        };
+        json!({
+            "ams_exist_bits": "1",
+            "tray_exist_bits": format!("{exist:x}"),
+            "tray_now": tray_now,
+            "ams": [{"id": "0", "humidity": "4", "temp": "24.3", "tray": trays}]
+        })
     }
 
     /// The fields that change while printing.
     fn delta(&self) -> Value {
-        let speed_mag = [50, 100, 124, 166][(self.speed_level.clamp(1, 4) - 1) as usize];
-        json!({
+        let speed_mag = self.speed_magnitude();
+        let mut v = json!({
             "command": "push_status",
             "msg": 1,
             "gcode_state": self.gcode_state,
             "stg_cur": self.stage,
             "mc_percent": self.percent,
             "mc_remaining_time": self.remaining_minutes(),
-            "layer_num": self.percent * self.total_layers / 100,
+            "layer_num": self.layer(),
             "total_layer_num": self.total_layers,
             "nozzle_temper": round1(self.nozzle),
             "nozzle_target_temper": self.nozzle_target,
@@ -99,7 +262,13 @@ impl SimState {
             "print_error": self.print_error,
             "lights_report": [{"node": "chamber_light", "mode": if self.chamber_light { "on" } else { "off" }}],
             "hms": self.hms.iter().map(|(a, c)| json!({"attr": a, "code": c})).collect::<Vec<_>>(),
-        })
+        });
+        // The demo's AMS changes while printing (active slot, filament left),
+        // so its state goes out with every update.
+        if self.demo {
+            v["ams"] = self.ams_json();
+        }
+        v
     }
 
     /// A full snapshot, as sent after `pushall`.
@@ -113,20 +282,7 @@ impl SimState {
             "nozzle_diameter": "0.4",
             "nozzle_type": "stainless_steel",
             "ipcam": {"ipcam_record": "enable", "timelapse": "disable", "resolution": "720p"},
-            "ams": {
-                "ams_exist_bits": "1",
-                "tray_exist_bits": "7",
-                "tray_now": if self.is_active() { "0" } else { "255" },
-                "ams": [{
-                    "id": "0", "humidity": "4", "temp": "24.3",
-                    "tray": [
-                        {"id": "0", "tray_type": "PLA", "tray_sub_brands": "PLA Basic", "tray_color": "FFFFFFFF", "remain": 85, "nozzle_temp_min": "190", "nozzle_temp_max": "240"},
-                        {"id": "1", "tray_type": "PLA", "tray_sub_brands": "PLA Matte", "tray_color": "000000FF", "remain": 40, "nozzle_temp_min": "190", "nozzle_temp_max": "240"},
-                        {"id": "2", "tray_type": "PETG", "tray_sub_brands": "PETG HF", "tray_color": "F95D73FF", "remain": -1, "nozzle_temp_min": "220", "nozzle_temp_max": "270"},
-                        {"id": "3"}
-                    ]
-                }]
-            },
+            "ams": self.ams_json(),
             "vt_tray": {"id": "254", "tray_type": "", "tray_color": "00000000"}
         });
         if let (Value::Object(m), Value::Object(e)) = (&mut v, extra) {
@@ -135,7 +291,11 @@ impl SimState {
         v
     }
 
-    fn step(&mut self, progress: u32) {
+    fn step(&mut self, progress: u32, dt: f64) {
+        if self.demo {
+            self.demo_step(dt);
+            return;
+        }
         approach(
             &mut self.nozzle,
             if self.nozzle_target > 0.0 {
@@ -163,15 +323,138 @@ impl SimState {
             "RUNNING" => {
                 self.percent = (self.percent + progress).min(100);
                 if self.percent >= 100 {
-                    self.gcode_state = "FINISH".into();
-                    self.stage = -1;
-                    self.nozzle_target = 0.0;
-                    self.bed_target = 0.0;
-                    self.fans = [0, 0, 0];
+                    self.finish();
                 }
             }
             _ => {}
         }
+    }
+
+    fn finish(&mut self) {
+        self.gcode_state = "FINISH".into();
+        self.stage = stage::IDLE;
+        self.percent = 100;
+        self.progress = 100.0;
+        self.nozzle_target = 0.0;
+        self.bed_target = 0.0;
+        self.fans = [0, 0, 0];
+    }
+
+    /// `dt` real seconds of the demo printer.
+    fn demo_step(&mut self, dt: f64) {
+        let sim_dt = (dt * self.pace) as f32;
+        // Heating and cooling rates close to a P1S: the bed is slow both ways,
+        // the hotend heats in well under a minute.
+        let nozzle_goal = if self.nozzle_target > 0.0 {
+            self.nozzle_target
+        } else {
+            AMBIENT
+        };
+        let bed_goal = if self.bed_target > 0.0 {
+            self.bed_target
+        } else {
+            AMBIENT
+        };
+        ramp(&mut self.nozzle, nozzle_goal, 5.0 * sim_dt, 2.5 * sim_dt);
+        ramp(&mut self.bed, bed_goal, 0.6 * sim_dt, 0.15 * sim_dt);
+        let chamber_goal = if self.bed > 40.0 {
+            AMBIENT + (self.bed - AMBIENT) * 0.3
+        } else {
+            AMBIENT
+        };
+        ramp(&mut self.chamber, chamber_goal, 0.05 * sim_dt, 0.03 * sim_dt);
+
+        match self.gcode_state.as_str() {
+            "PREPARE" => self.demo_prepare(f64::from(sim_dt)),
+            "RUNNING" => {
+                let before = self.progress;
+                let rate = 100.0 / self.job_seconds.max(1.0) * self.speed_factor();
+                self.progress = (self.progress + rate * f64::from(sim_dt)).min(100.0);
+                self.percent = self.progress.floor() as u32;
+                self.use_filament(self.progress - before);
+                if self.progress >= 100.0 {
+                    self.finish();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn demo_prepare(&mut self, sim_dt: f64) {
+        let Some((current, left)) = self.prepare.first_mut() else {
+            self.gcode_state = "RUNNING".into();
+            self.stage = stage::PRINTING;
+            self.fans = [15, 0, 7];
+            return;
+        };
+        self.stage = *current;
+        let done = match left {
+            Some(secs) => {
+                *secs -= sim_dt;
+                *secs <= 0.0
+            }
+            None => match *current {
+                stage::HEATBED_PREHEATING => self.bed >= self.bed_target - 1.0,
+                _ => self.nozzle >= self.nozzle_target - 2.0,
+            },
+        };
+        if done {
+            self.prepare.remove(0);
+            if let Some((next, _)) = self.prepare.first() {
+                self.stage = *next;
+            }
+        }
+    }
+
+    /// A job uses about a tenth of a spool; the active slot runs out at zero.
+    fn use_filament(&mut self, percent_of_job: f64) {
+        let Some(slot) = self.tray_now else { return };
+        let Some(Some(tray)) = self.trays.get_mut(slot as usize) else {
+            return;
+        };
+        let Some(remain) = tray.remain.as_mut() else { return };
+        *remain = (*remain - (percent_of_job * 0.1) as f32).max(0.0);
+        if *remain <= 0.0 {
+            self.pause_for(stage::FILAMENT_RUNOUT);
+            self.hms.push(runout_hms(slot));
+        }
+    }
+
+    fn pause_for(&mut self, why: i64) {
+        self.gcode_state = "PAUSE".into();
+        self.stage = why;
+    }
+
+    /// Show a fault on the running job.
+    pub fn inject(&mut self, fault: Fault) -> Result<(), DemoRefusal> {
+        if !self.is_active() {
+            return Err(DemoRefusal::NoJob);
+        }
+        match fault {
+            Fault::FilamentRunout => {
+                let slot = self.tray_now.unwrap_or(0);
+                if let Some(Some(t)) = self.trays.get_mut(slot as usize) {
+                    t.remain = t.remain.map(|_| 0.0);
+                }
+                self.pause_for(stage::FILAMENT_RUNOUT);
+                let code = runout_hms(slot);
+                if !self.hms.contains(&code) {
+                    self.hms.push(code);
+                }
+            }
+            Fault::NozzleTemperature => self.pause_for(stage::NOZZLE_TEMP_FAULT),
+            Fault::HeatbreakFan => self.pause_for(stage::HEATBREAK_FAN_SLOW),
+        }
+        Ok(())
+    }
+
+    /// Jump to the end of the running job.
+    pub fn finish_now(&mut self) -> Result<(), DemoRefusal> {
+        if !self.is_active() {
+            return Err(DemoRefusal::NoJob);
+        }
+        self.finish();
+        Ok(())
     }
 
     /// Apply a request; returns the report messages it produces.
@@ -231,14 +514,21 @@ impl SimState {
             "pause" => {
                 if self.gcode_state == "RUNNING" || self.gcode_state == "PREPARE" {
                     self.gcode_state = "PAUSE".into();
-                    self.stage = 16;
+                    self.stage = stage::PAUSED_BY_USER;
                 }
                 Ok(())
             }
             "resume" => {
                 if self.gcode_state == "PAUSE" {
+                    if self.stage == stage::FILAMENT_RUNOUT {
+                        // Resuming after a runout means a new spool went in.
+                        if let Some(Some(t)) = self.tray_now.and_then(|s| self.trays.get_mut(s as usize)) {
+                            t.remain = t.remain.map(|_| 100.0);
+                        }
+                        self.hms.retain(|&(attr, _)| attr >> 16 != 0x0700);
+                    }
                     self.gcode_state = "RUNNING".into();
-                    self.stage = 0;
+                    self.stage = stage::PRINTING;
                 }
                 Ok(())
             }
@@ -249,6 +539,8 @@ impl SimState {
                     self.print_error = CANCELLED;
                     self.nozzle_target = 0.0;
                     self.bed_target = 0.0;
+                    self.fans = [0, 0, 0];
+                    self.hms.clear();
                 }
                 Ok(())
             }
@@ -287,13 +579,50 @@ impl SimState {
                     .unwrap_or("job")
                     .to_string();
                 self.gcode_state = "PREPARE".into();
-                self.stage = 2;
+                self.stage = stage::HEATBED_PREHEATING;
                 self.percent = 0;
+                self.progress = 0.0;
                 self.total_layers = 120;
                 self.print_error = 0;
+                self.hms.clear();
                 self.nozzle_target = 220.0;
                 self.bed_target = 55.0;
                 self.fans = [15, 0, 7];
+                let use_ams = p.get("use_ams").and_then(Value::as_bool).unwrap_or(true);
+                let first = p
+                    .get("ams_mapping")
+                    .and_then(Value::as_array)
+                    .and_then(|m| m.iter().filter_map(Value::as_i64).find(|&t| t >= 0));
+                self.tray_now = if use_ams {
+                    Some(first.unwrap_or(0) as u32)
+                } else {
+                    Some(254)
+                };
+                if self.demo {
+                    let plate = p
+                        .get("param")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Metadata/plate_1.gcode");
+                    let job = self.files.get(&self.file).map(|f| crate::demo::job_info(f, plate));
+                    let job = job.unwrap_or_default();
+                    self.job_seconds = job.seconds;
+                    self.total_layers = job.layers;
+                    if let Some(t) = job.nozzle {
+                        self.nozzle_target = t;
+                    }
+                    if let Some(t) = job.bed {
+                        self.bed_target = t;
+                    }
+                    // Fans stay off until the first layer.
+                    self.fans = [0, 0, 0];
+                    self.prepare = vec![
+                        (stage::HEATBED_PREHEATING, None),
+                        (stage::HOMING, Some(8.0)),
+                        (stage::CLEANING_NOZZLE, Some(12.0)),
+                        (stage::BED_LEVELING, Some(45.0)),
+                        (stage::HEATING_HOTEND, None),
+                    ];
+                }
                 Ok(())
             }
             _ => Ok(()),
@@ -334,6 +663,17 @@ fn approach(v: &mut f32, target: f32) {
     *v += if diff.abs() < 0.5 { diff } else { diff * 0.25 };
 }
 
+/// Move toward `goal` at most `up` per step when heating, `down` when cooling.
+fn ramp(v: &mut f32, goal: f32, up: f32, down: f32) {
+    let diff = goal - *v;
+    *v += if diff > 0.0 { diff.min(up) } else { diff.max(-down) };
+}
+
+/// HMS code for "AMS A slot N filament has run out" (`0700_2N00_0002_0001`).
+fn runout_hms(slot: u32) -> (u32, u32) {
+    (0x0700_2000 | ((slot.min(3)) << 8), 0x0002_0001)
+}
+
 fn round1(v: f32) -> f32 {
     (v * 10.0).round() / 10.0
 }
@@ -345,7 +685,7 @@ pub(crate) async fn run(shared: Arc<Shared>) {
         interval.tick().await;
         let payload = {
             let mut sim = shared.sim.lock().unwrap_or_else(|e| e.into_inner());
-            sim.step(shared.cfg.progress_per_tick);
+            sim.step(shared.cfg.progress_per_tick, shared.cfg.tick.as_secs_f64());
             serde_json::to_vec(&json!({"print": sim.delta()})).expect("serializes")
         };
         let _ = shared.reports.send(payload);
@@ -364,7 +704,7 @@ mod tests {
         assert_eq!(out[0]["print"]["result"], "success");
         assert_eq!(s.gcode_state, "PREPARE");
         for _ in 0..60 {
-            s.step(5);
+            s.step(5, 0.02);
         }
         assert_eq!(s.gcode_state, "FINISH");
         let out = s.handle(

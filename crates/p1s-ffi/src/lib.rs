@@ -948,10 +948,12 @@ impl PrinterSession {
     }
 }
 
+mod demo;
 mod explore;
 mod library;
 mod print_path;
 mod shape;
+pub use demo::*;
 pub use explore::*;
 pub use library::*;
 pub use print_path::*;

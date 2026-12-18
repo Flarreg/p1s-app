@@ -9,6 +9,12 @@ publish.workspace = true
 [[bin]]
 name = "p1s-mock"
 path = "src/bin/p1s-mock.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# The command-line simulator. The iPad app's built-in demo printer leaves it out.
+cli = ["dep:clap", "dep:tracing-subscriber", "tokio/signal"]
 
 [dependencies]
 bytes = "1"
@@ -19,8 +25,15 @@ serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["signal"] }
+tokio.workspace = true
 tokio-rustls.workspace = true
 tracing.workspace = true
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-clap = { version = "4", features = ["derive"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
+threemf.workspace = true
+meshconv.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+jpeg-encoder = "0.6"
+
+[dev-dependencies]
+toolpath.workspace = true

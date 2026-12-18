@@ -67,7 +67,7 @@ struct SettingsView: View {
 
 /// The pages of Settings, with what search matches for each.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case printer, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, alerts, history, explore, storage, about
+    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, alerts, history, explore, storage, about
 
     var id: String { rawValue }
 
@@ -85,7 +85,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var category: Category {
         switch self {
         case .appearance, .performance, .sidebar, .dashboard, .units, .shortcuts: .general
-        case .printer, .printing, .camera, .alerts, .explore: .printing
+        case .printer, .demo, .printing, .camera, .alerts, .explore: .printing
         case .history, .storage, .about: .data
         }
     }
@@ -93,6 +93,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .printer: "Printer connection"
+        case .demo: "Demo printer"
         case .appearance: "Appearance"
         case .performance: "Performance"
         case .sidebar: "Sidebar"
@@ -112,6 +113,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .printer: "printer.fill"
+        case .demo: "printer.dotmatrix"
         case .appearance: "paintbrush.fill"
         case .performance: "speedometer"
         case .sidebar: "sidebar.left"
@@ -131,6 +133,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var color: Color {
         switch self {
         case .printer: .green
+        case .demo: .brown
         case .appearance: .blue
         case .performance: .yellow
         case .sidebar: .indigo
@@ -151,6 +154,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var keywords: String {
         switch self {
         case .printer: "ip address host serial access code lan certificate ports"
+        case .demo: "demo simulated pretend fake test try without printer runout fault offline pace"
         case .appearance: "theme dark light accent colour color background glass liquid solid density compact motion animation haptics vibration"
         case .performance: "battery low power mode speed fast smooth glass transparency frame rate memory"
         case .sidebar: "start screen order hide show sections customize"
@@ -177,6 +181,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var destination: some View {
         switch self {
         case .printer: SetupView(isFirstRun: false)
+        case .demo: DemoPrinterSettings()
         case .appearance: AppearanceSettings()
         case .performance: PerformanceSettings()
         case .sidebar: SidebarSettings()
@@ -236,14 +241,19 @@ private struct PrinterHeader: View {
                     .frame(width: 56, height: 56)
                     .background(Color.green, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name).font(.title3.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Text(name).font(.title3.weight(.semibold))
+                        if model.isDemo { DemoBadge() }
+                    }
                     HStack(spacing: 6) {
                         PulsingDot(color: model.isConnected ? .green : .orange, size: 7)
                         Text(Format.connection(model.connection))
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    if let host = model.settings?.host, !host.isEmpty {
+                    if model.isDemo {
+                        Text("Simulated P1S on this iPad").font(.caption).foregroundStyle(.tertiary)
+                    } else if let host = model.settings?.host, !host.isEmpty {
                         Text("Bambu Lab P1S · \(host)").font(.caption).foregroundStyle(.tertiary)
                     }
                 }
@@ -255,6 +265,81 @@ private struct PrinterHeader: View {
     private var name: String {
         guard let n = model.settings?.name, !n.isEmpty else { return "P1S" }
         return n
+    }
+}
+
+// MARK: - Demo printer
+
+/// The simulated P1S: start or stop it, set its pace, and make things go
+/// wrong on purpose to see how the app copes.
+private struct DemoPrinterSettings: View {
+    @Environment(PrinterModel.self) private var model
+    @Environment(LibraryModel.self) private var library
+    @AppStorage(PrefKey.demoPace) private var pace = "quick"
+    @State private var starting = false
+
+    var body: some View {
+        Form {
+            if model.isDemo {
+                Section {
+                    Picker("Pace", selection: $pace) {
+                        Text("10× faster").tag("quick")
+                        Text("Real time").tag("realTime")
+                    }
+                } footer: {
+                    Text("At 10× the calibration cube takes about 2 minutes and the pen holder about 8. Real time matches what the slicer predicts.")
+                }
+                Section {
+                    event("Run out of filament", "The slot in use empties and the print pauses. Resuming loads a fresh spool.", .filamentRunout)
+                    event("Nozzle temperature fault", "The print pauses with the hotend error.", .nozzleTemperatureFault)
+                    event("Heatbreak fan fault", "The print pauses because the heatbreak fan is too slow.", .heatbreakFanFault)
+                    event("Finish the print now", "Skips to the end, as if the print had completed.", .finishNow)
+                } header: {
+                    Text("During a print")
+                }
+                Section {
+                    event("Go offline for 15 seconds", "The printer stops answering, then comes back, as after a Wi-Fi drop.", .goOffline)
+                }
+                Section {
+                    Button("Stop using the demo printer", role: .destructive) { model.leaveDemoPrinter() }
+                } footer: {
+                    Text("Your real printer's settings, if any, are used again.")
+                }
+            } else {
+                Section {
+                    Button {
+                        starting = true
+                        Task {
+                            await model.useDemoPrinter()
+                            library.addDemoSamples()
+                            starting = false
+                        }
+                    } label: {
+                        HStack {
+                            Text("Use the demo printer")
+                            Spacer()
+                            if starting { ProgressView() }
+                        }
+                    }
+                    .disabled(starting)
+                } footer: {
+                    Text("A simulated P1S that runs on this iPad, with an AMS, a camera and two sample prints. It speaks the same protocols as a real P1S, so every screen works. Nothing is sent over the network, and your printer settings are kept.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Demo printer")
+        .onChange(of: pace) { _, _ in setDemoPace(pace: Prefs.demoPace) }
+    }
+
+    private func event(_ title: String, _ detail: String, _ event: DemoEvent) -> some View {
+        Button { model.trigger(event) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

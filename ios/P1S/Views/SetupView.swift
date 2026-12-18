@@ -10,6 +10,7 @@ struct SetupView: View {
         self.isFirstRun = isFirstRun
     }
     @Environment(PrinterModel.self) private var model
+    @Environment(LibraryModel.self) private var library
 
     @State private var name = ""
     @State private var host = ""
@@ -22,6 +23,7 @@ struct SetupView: View {
     @State private var cameraPort = ""
     @State private var error: String?
     @State private var confirmRemove = false
+    @State private var startingDemo = false
 
     var body: some View {
         Form {
@@ -38,6 +40,20 @@ struct SetupView: View {
                     .padding(.vertical, 4)
                 }
                 DeveloperModeHelp()
+                demoSection
+            }
+
+            if model.isDemo {
+                Section {
+                    LabeledContent("Demo P1S") {
+                        DemoBadge()
+                    }
+                    Button("Stop using the demo printer", role: .destructive) { model.leaveDemoPrinter() }
+                } header: {
+                    Text("Demo printer")
+                } footer: {
+                    Text("A simulated P1S running on this iPad. Fill in your real printer below to switch to it.")
+                }
             }
 
             Section("Printer") {
@@ -92,7 +108,8 @@ struct SetupView: View {
                     .disabled([host, serial, accessCode].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
             }
 
-            if !isFirstRun {
+            if !isFirstRun && !model.isDemo {
+                demoSection
                 Section("Security") {
                     LabeledContent("Certificate") {
                         Text(model.settings?.certFingerprint.map { String($0.prefix(16)) + "…" } ?? "Not yet trusted")
@@ -117,8 +134,31 @@ struct SetupView: View {
         }
     }
 
+    /// A way to try every screen without a printer.
+    private var demoSection: some View {
+        Section {
+            Button {
+                startingDemo = true
+                Task {
+                    await model.useDemoPrinter()
+                    library.addDemoSamples()
+                    startingDemo = false
+                }
+            } label: {
+                HStack {
+                    Label("Try the demo printer", systemImage: "printer.dotmatrix")
+                    Spacer()
+                    if startingDemo { ProgressView() }
+                }
+            }
+            .disabled(startingDemo)
+        } footer: {
+            Text("A simulated P1S that runs on this iPad, with an AMS, a camera and two sample prints. Nothing is sent over the network, and your printer settings are kept.")
+        }
+    }
+
     private func load() {
-        guard let s = model.settings else { return }
+        guard let s = model.savedPrinter else { return }
         name = s.name
         host = s.host
         serial = s.serial
@@ -145,7 +185,8 @@ struct SetupView: View {
         // The stored serial is upper case, so compare it that way; otherwise
         // a serial typed in lower case dropped the trusted certificate on
         // every save.
-        let keepFingerprint = model.settings?.serial.uppercased() == newSerial && model.settings?.host == newHost
+        let saved = model.savedPrinter
+        let keepFingerprint = saved?.serial.uppercased() == newSerial && saved?.host == newHost
         let ports: (UInt16?, UInt16?, UInt16?)
         do {
             ports = (try port(mqttPort, "MQTT"), try port(ftpsPort, "file transfer"), try port(cameraPort, "camera"))
@@ -158,7 +199,7 @@ struct SetupView: View {
             host: newHost,
             serial: newSerial,
             accessCode: clean(accessCode),
-            certFingerprint: keepFingerprint ? model.settings?.certFingerprint : nil,
+            certFingerprint: keepFingerprint ? saved?.certFingerprint : nil,
             mqttPort: ports.0,
             ftpsPort: ports.1,
             cameraPort: ports.2
@@ -198,5 +239,19 @@ struct DeveloperModeHelp: View {
                 .background(Circle().fill(Color.accentColor.opacity(0.2)))
             Text(text).font(.subheadline)
         }
+    }
+}
+
+/// Marks the simulated printer wherever its name shows, so it is never taken
+/// for a real one.
+struct DemoBadge: View {
+    var body: some View {
+        Text("Demo")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .overlay(Capsule().strokeBorder(.secondary.opacity(0.5), lineWidth: 1))
+            .accessibilityLabel("Demo printer")
     }
 }

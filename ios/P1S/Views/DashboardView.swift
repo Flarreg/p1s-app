@@ -549,15 +549,18 @@ private struct PrinterPanel: View {
 /// "LIVE" over the camera picture: a still red dot and the word, on glass,
 /// because it floats over content.
 struct LiveBadge: View {
+    @Environment(PrinterModel.self) private var model
+
     var body: some View {
+        // The demo printer's picture is drawn, not filmed: say so.
         HStack(spacing: 5) {
-            Circle().fill(.red).frame(width: 6, height: 6)
-            Text("LIVE").font(.caption2.weight(.semibold))
+            Circle().fill(model.isDemo ? .gray : .red).frame(width: 6, height: 6)
+            Text(model.isDemo ? "DEMO CAMERA" : "LIVE").font(.caption2.weight(.semibold))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .glassSurface(in: Capsule(), tint: .black.opacity(0.25))
-        .accessibilityLabel("Live")
+        .accessibilityLabel(model.isDemo ? "Demo camera, simulated picture" : "Live")
     }
 }

@@ -29,6 +29,12 @@ struct Args {
     /// Percent of a job done per step.
     #[arg(long, default_value_t = 1)]
     progress: u32,
+    /// Behave like the iPad app's demo printer (real timing, drawn camera).
+    #[arg(long)]
+    demo: bool,
+    /// With --demo: simulated seconds per real second.
+    #[arg(long, default_value_t = 1.0)]
+    pace: f64,
     /// Keep the certificate here so its fingerprint survives restarts.
     #[arg(long)]
     cert_dir: Option<PathBuf>,
@@ -57,6 +63,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         require_tls_reuse: true,
         tls13_only: false,
         identity,
+        demo: args.demo,
+        pace: args.pace,
     };
     let printer = MockPrinter::start(cfg).await?;
     println!("Mock P1S running");

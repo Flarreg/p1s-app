@@ -118,6 +118,21 @@ final class LibraryModel {
         }
     }
 
+    /// Put the demo printer's two sample prints in the library, once. Their
+    /// source reads "Demo printer" so they are easy to tell apart.
+    func addDemoSamples() {
+        guard let library else { return }
+        let have = Set(allModels.map(\.name))
+        var added = false
+        for sample in demoSamplePrints() where !have.contains(sample.title) {
+            if (try? library.addModel(bytes: sample.data, name: sample.title,
+                                      sourceSite: "Demo printer", sourceUrl: nil)) != nil {
+                added = true
+            }
+        }
+        if added { reloadModels() }
+    }
+
     /// Import a file picked in Files. The read happens off the main thread,
     /// so a big file from iCloud doesn't freeze the screen.
     func add(contentsOf url: URL) {

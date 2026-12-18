@@ -17,6 +17,8 @@
 //! the app's plumbing, not to reproduce every firmware behaviour.
 
 mod camera;
+pub mod demo;
+pub mod frame;
 mod ftps;
 mod mqtt;
 mod sim;
@@ -32,7 +34,7 @@ use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
-pub use sim::SimState;
+pub use sim::{DemoRefusal, Fault, SimState, SimTray};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -83,6 +85,12 @@ pub struct MockConfig {
     /// Accept only TLS 1.3, to test clients' fallback paths.
     pub tls13_only: bool,
     pub identity: Option<Identity>,
+    /// Behave like the app's demo printer: real preparation steps, heating
+    /// rates and timing (sped up by `pace`), filament use, and a drawn
+    /// camera picture instead of a fixed one.
+    pub demo: bool,
+    /// Demo only: simulated seconds per real second.
+    pub pace: f64,
 }
 
 impl MockConfig {
@@ -101,9 +109,34 @@ impl MockConfig {
             require_tls_reuse: true,
             tls13_only: false,
             identity: None,
+            demo: false,
+            pace: 1.0,
+        }
+    }
+
+    /// The iPad app's demo printer: localhost only, a step a second.
+    pub fn demo(pace: f64) -> Self {
+        Self {
+            serial: DEMO_SERIAL.into(),
+            access_code: "12345678".into(),
+            bind: "127.0.0.1".into(),
+            mqtt_port: 0,
+            ftps_port: 0,
+            camera_port: 0,
+            tick: Duration::from_secs(1),
+            progress_per_tick: 1,
+            camera_interval: Duration::from_secs(1),
+            require_tls_reuse: true,
+            tls13_only: false,
+            identity: None,
+            demo: true,
+            pace,
         }
     }
 }
+
+/// Serial number of the demo printer. Real P1S serials start with `01P`.
+pub const DEMO_SERIAL: &str = "DEMO0P1S0000001";
 
 /// Shared between the servers.
 pub(crate) struct Shared {
@@ -174,7 +207,11 @@ impl MockPrinter {
         let (shutdown, _) = tokio::sync::watch::channel(false);
         let shared = Arc::new(Shared {
             cfg: cfg.clone(),
-            sim: Mutex::new(SimState::new()),
+            sim: Mutex::new(if cfg.demo {
+                SimState::demo(cfg.pace)
+            } else {
+                SimState::new()
+            }),
             reports,
             shutdown,
             silent_below: std::sync::atomic::AtomicU64::new(0),
@@ -225,6 +262,50 @@ impl MockPrinter {
             .unwrap_or_else(|e| e.into_inner())
             .files
             .insert(name.trim_start_matches('/').to_string(), bytes);
+    }
+
+    /// Show a fault on the running job (demo printer).
+    pub fn inject(&self, fault: Fault) -> Result<(), DemoRefusal> {
+        let out = self.with_state(|s| s.inject(fault));
+        self.publish();
+        out
+    }
+
+    /// Finish the running job at once.
+    pub fn finish_now(&self) -> Result<(), DemoRefusal> {
+        let out = self.with_state(|s| s.finish_now());
+        self.publish();
+        out
+    }
+
+    /// Simulated seconds per real second.
+    pub fn set_pace(&self, pace: f64) {
+        self.with_state(|s| s.pace = pace.clamp(0.1, 100.0));
+    }
+
+    /// Drop every connection and refuse new ones for `duration`, as when the
+    /// printer leaves the Wi-Fi. It keeps printing meanwhile.
+    pub fn go_offline(&self, duration: Duration) {
+        let shared = self.shared.clone();
+        shared.shutdown.send_replace(true);
+        tokio::spawn(async move {
+            tokio::time::sleep(duration).await;
+            shared.shutdown.send_replace(false);
+        });
+    }
+
+    /// Whether the printer is pretending to be off the network.
+    pub fn is_offline(&self) -> bool {
+        *self.shared.shutdown.borrow()
+    }
+
+    /// Send the current state now instead of at the next tick.
+    fn publish(&self) {
+        let payload = {
+            let sim = self.shared.sim.lock().unwrap_or_else(|e| e.into_inner());
+            serde_json::to_vec(&serde_json::json!({"print": sim.snapshot()})).expect("serializes")
+        };
+        let _ = self.shared.reports.send(payload);
     }
 
     /// Change the simulated state directly, e.g. to inject an error.

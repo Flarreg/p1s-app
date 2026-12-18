@@ -67,8 +67,15 @@ final class PrinterModel {
     }
 
     init() {
-        settings = SettingsStore.load()
-        if let settings { connect(settings) }
+        if Prefs.demoActive {
+            // The demo printer's ports change on every launch, so it is
+            // started afresh rather than read back from the settings store.
+            startingDemo = true
+            Task { await self.startDemo() }
+        } else {
+            settings = SettingsStore.load()
+            if let settings { connect(settings) }
+        }
         // When Wi-Fi comes back (or changes), check the link at once instead
         // of waiting for the reconnect timer.
         pathMonitor.pathUpdateHandler = { [weak self] path in
@@ -96,7 +103,61 @@ final class PrinterModel {
         session?.secondsSinceUpdate()
     }
 
-    var isConfigured: Bool { settings != nil }
+    var isConfigured: Bool { settings != nil || startingDemo }
+
+    // MARK: Demo printer
+
+    /// The simulated P1S built into the app is in use. It runs on this iPad
+    /// and nothing goes over the network.
+    var isDemo: Bool { settings.map { isDemoPrinter(serial: $0.serial) } ?? startingDemo }
+    /// The demo printer is starting up (at launch, before it has ports).
+    private(set) var startingDemo = false
+
+    /// Switch to the demo printer. A real printer's saved settings are kept,
+    /// so leaving the demo goes straight back to it.
+    func useDemoPrinter() async {
+        Prefs.demoActive = true
+        startingDemo = true
+        await startDemo()
+    }
+
+    /// The real printer's settings: the ones in use, or while the demo runs,
+    /// the ones saved for when it stops.
+    var savedPrinter: PrinterSettings? { isDemo ? SettingsStore.load() : settings }
+
+    /// Stop the demo and go back to the real printer, or to setup if there
+    /// is none.
+    func leaveDemoPrinter() {
+        Prefs.demoActive = false
+        startingDemo = false
+        disconnect()
+        stopDemoPrinter()
+        settings = SettingsStore.load()
+        if let settings { connect(settings) }
+    }
+
+    private func startDemo() async {
+        do {
+            let s = try await startDemoPrinter(pace: Prefs.demoPace)
+            startingDemo = false
+            connect(s)
+        } catch {
+            startingDemo = false
+            Prefs.demoActive = false
+            settings = SettingsStore.load()
+            if let settings { connect(settings) }
+            show(error)
+        }
+    }
+
+    /// Make something happen on the demo printer, such as a filament runout.
+    func trigger(_ event: DemoEvent) {
+        do {
+            try triggerDemoEvent(event: event)
+        } catch {
+            show(error)
+        }
+    }
 
     var isConnected: Bool {
         if case .connected = connection { return true }
@@ -125,8 +186,12 @@ final class PrinterModel {
         try validateSettings(settings: newSettings)
         var s = newSettings
         // A different printer: trust its certificate afresh.
-        if let old = settings, old.serial != s.serial { s.certFingerprint = nil }
+        if let old = savedPrinter, old.serial != s.serial { s.certFingerprint = nil }
         try SettingsStore.save(s)
+        if Prefs.demoActive {
+            Prefs.demoActive = false
+            stopDemoPrinter()
+        }
         connect(s)
     }
 
@@ -147,13 +212,17 @@ final class PrinterModel {
 
     /// After the printer was replaced or reset: trust its new certificate.
     func forgetCertificate() {
-        guard var s = settings else { return }
+        guard !isDemo, var s = settings else { return }
         s.certFingerprint = nil
         try? SettingsStore.save(s)
         connect(s)
     }
 
     func removePrinter() {
+        if isDemo {
+            leaveDemoPrinter()
+            return
+        }
         disconnect()
         SettingsStore.clear()
         settings = nil
@@ -165,7 +234,7 @@ final class PrinterModel {
 
     fileprivate func receive(_ state: ConnectionState) {
         connection = state
-        if case .connected = state, let session, var s = settings {
+        if case .connected = state, !isDemo, let session, var s = settings {
             // Persist the fingerprint learnt on the first connection.
             let learnt = session.settings().certFingerprint
             if s.certFingerprint == nil, let learnt {

@@ -40,13 +40,23 @@ pub(crate) async fn serve(addr: SocketAddr, listener: TcpListener, acceptor: Tls
                 return;
             }
             let mut interval = tokio::time::interval(shared.cfg.camera_interval);
+            let mut n = 0u32;
             loop {
                 interval.tick().await;
+                n = n.wrapping_add(1);
+                let drawn;
+                let frame: &[u8] = if shared.cfg.demo {
+                    let sim = shared.sim.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    drawn = crate::frame::render(&sim, n);
+                    &drawn
+                } else {
+                    FRAME
+                };
                 let mut header = [0u8; 16];
-                header[0..4].copy_from_slice(&(FRAME.len() as u32).to_le_bytes());
+                header[0..4].copy_from_slice(&(frame.len() as u32).to_le_bytes());
                 header[8..12].copy_from_slice(&1u32.to_le_bytes());
                 if tls.write_all(&header).await.is_err()
-                    || tls.write_all(FRAME).await.is_err()
+                    || tls.write_all(frame).await.is_err()
                     || tls.flush().await.is_err()
                 {
                     return;

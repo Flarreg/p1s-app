@@ -198,6 +198,10 @@ struct ConnectionFooter: View {
                 Text(Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
                     .contentTransition(.interpolate)
+                if model.isDemo {
+                    Spacer(minLength: 0)
+                    DemoBadge()
+                }
             }
             switch model.connection {
             case .wrongAccessCode:

@@ -57,6 +57,9 @@ enum PrefKey {
     static let sidebarHidden = "pref.sidebar.hidden"
 
     static let librarySort = "pref.library.sort"
+    // Demo printer
+    static let demoActive = "pref.demo.active"
+    static let demoPace = "pref.demo.pace"
 
     /// Every key above, for "Reset all settings".
     static let all = [
@@ -284,6 +287,16 @@ enum Prefs {
         if lowPowerEffects && ProcessInfo.processInfo.isLowPowerModeEnabled { return .saver }
         return chosen
     }
+    static var demoActive: Bool {
+        get { bool(PrefKey.demoActive, false) }
+        set { d.set(newValue, forKey: PrefKey.demoActive) }
+    }
+
+    /// "quick" runs the demo printer ten times faster than a real one.
+    static var demoPace: DemoPace {
+        d.string(forKey: PrefKey.demoPace) == "realTime" ? .realTime : .quick
+    }
+
     static var startScreen: Router.Section {
         let s: Router.Section = choice(PrefKey.startScreen, .dashboard)
         return Router.Section.visible().contains(s) ? s : .dashboard
