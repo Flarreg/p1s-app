@@ -118,6 +118,7 @@ struct RootView: View {
         case .camera: CameraView()
         case .print: PrintView()
         case .explore: ExploreView()
+        case .cad: CadView()
         case .library: LibraryView()
         case .queue: QueueView()
         case .history: HistoryView()

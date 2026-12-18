@@ -12,6 +12,11 @@ export IPHONEOS_DEPLOYMENT_TARGET=17.0
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 BUILD="$ROOT/ios/build"
 rm -rf "$BUILD" "$ROOT/ios/Frameworks/P1sFfi.xcframework"
+if [[ ! -f "$ROOT/ios/Frameworks/occt/lib/libOCCT.a" ]]; then
+  echo "OpenCascade is missing: run scripts/build-occt.sh and copy build/occt-ios to ios/Frameworks/occt," >&2
+  echo "or download the occt-ios release (gh release download occt-ios) and unpack it there." >&2
+  exit 1
+fi
 mkdir -p "$BUILD/include" "$ROOT/ios/Frameworks" "$ROOT/ios/P1S/Bridge"
 
 echo "==> Rust library for iOS"

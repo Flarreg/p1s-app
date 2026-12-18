@@ -21,6 +21,7 @@ p1s-explore.workspace = true
 meshconv.workspace = true
 toolpath.workspace = true
 threemf.workspace = true
+p1s-cad.workspace = true
 bambu-proto.workspace = true
 p1s-watch.workspace = true
 serde_json.workspace = true

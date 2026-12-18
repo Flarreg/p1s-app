@@ -17,6 +17,11 @@ targets:
     scheme: {}
     sources:
       - path: P1S
+      # The C++ layer over OpenCascade for the CAD tab.
+      - path: ../cad/kernel
+        group: CADKernel
+        excludes:
+          - "test*"
     dependencies:
       - framework: Frameworks/P1sFfi.xcframework
         embed: false
@@ -28,7 +33,12 @@ targets:
         INFOPLIST_FILE: P1S/Resources/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        OTHER_LDFLAGS: ["-lc++"]
+        OTHER_LDFLAGS: ["-lc++", "-lOCCT"]
+        SWIFT_OBJC_BRIDGING_HEADER: P1S/Bridge/P1S-Bridging-Header.h
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/../cad/kernel", "$(SRCROOT)/Frameworks/occt/include"]
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/Frameworks/occt/lib"]
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_CXX_LIBRARY: libc++
         CODE_SIGN_STYLE: Manual
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"

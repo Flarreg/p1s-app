@@ -1,0 +1,346 @@
+import SwiftUI
+
+// The full-screen sketch editor: the canvas, a tool rail down the left, a
+// bar along the top with the sketch's state, and a small panel for whatever
+// is selected.
+
+struct SketchEditorView: View {
+    @Bindable var model: SketchEditorModel
+    let store: CadStore
+    @State private var fitRequest = 0
+    @State private var dimensionText = ""
+    @FocusState private var dimensionFocused: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            SketchCanvas(model: model, fitRequest: fitRequest)
+                .ignoresSafeArea(edges: .bottom)
+            VStack(spacing: 0) {
+                topBar
+                HStack(alignment: .top, spacing: 12) {
+                    toolRail
+                    Spacer(minLength: 0)
+                    if !model.selection.isEmpty || model.tool.isConstraint || model.tool == .dimension {
+                        selectionPanel
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .padding(12)
+                Spacer(minLength: 0)
+                statusLine
+            }
+        }
+        .animation(.dsSpring, value: model.selection.isEmpty)
+        .animation(.dsSpring, value: model.tool)
+        .sheet(isPresented: dimensionSheet) { dimensionEditor }
+        .background(keyboardShortcuts)
+    }
+
+    // MARK: - Top bar
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Button("Cancel", role: .cancel) { store.cancelSketch() }
+                .keyboardShortcut(.cancelAction)
+            Divider().frame(height: 20)
+            TextField("Sketch name", text: $model.name)
+                .textFieldStyle(.plain)
+                .font(.headline)
+                .frame(maxWidth: 220)
+            Text(model.plane.title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .disabled(model.undoName == nil)
+                .help("Undo")
+            Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                .disabled(model.redoName == nil)
+                .help("Redo")
+            Button { fitRequest += 1 } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .help("Zoom to fit")
+            Button("Finish Sketch") { store.finishSketch() }
+                .primaryActionStyle()
+                .keyboardShortcut(.return, modifiers: .command)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    // MARK: - Tools
+
+    private var toolRail: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 2) {
+                toolButton(.select)
+                railDivider
+                ForEach(SketchTool.drawing) { toolButton($0) }
+                railDivider
+                toolButton(.dimension)
+                Menu {
+                    ForEach(SketchTool.constraints) { t in
+                        Button { model.tool = t } label: { Label(t.title, systemImage: t.symbol) }
+                    }
+                } label: {
+                    railIcon(model.tool.isConstraint ? model.tool.symbol : "link", selected: model.tool.isConstraint)
+                }
+                .help("Constraints")
+                railDivider
+                Button { model.construction.toggle() } label: {
+                    railIcon("line.diagonal", selected: model.construction, dashed: true)
+                }
+                .help(model.construction ? "Construction geometry on" : "Construction geometry off")
+                Button { model.gridSnap.toggle() } label: { railIcon("grid", selected: model.gridSnap) }
+                    .help(model.gridSnap ? "Snap to grid on" : "Snap to grid off")
+                Button { model.autoConstrain.toggle() } label: { railIcon("wand.and.rays", selected: model.autoConstrain) }
+                    .help(model.autoConstrain ? "Automatic constraints on" : "Automatic constraints off")
+            }
+            .padding(6)
+        }
+        .frame(width: 56)
+        .fixedSize(horizontal: false, vertical: true)
+        .glassSurface(in: DS.tile)
+    }
+
+    private var railDivider: some View {
+        Divider().padding(.vertical, 4).padding(.horizontal, 6)
+    }
+
+    private func toolButton(_ t: SketchTool) -> some View {
+        Button { model.tool = t } label: { railIcon(t.symbol, selected: model.tool == t) }
+            .help(t.title)
+            .accessibilityLabel(t.title)
+    }
+
+    private func railIcon(_ symbol: String, selected: Bool, dashed: Bool = false) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .regular))
+            .frame(width: 44, height: 40)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background {
+                if selected { RoundedRectangle(cornerRadius: DS.innerRadius, style: .continuous).fill(Color.accentColor) }
+            }
+            .contentShape(Rectangle())
+    }
+
+    // MARK: - Selection
+
+    private var selectionPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.tool.isConstraint || model.tool == .dimension {
+                Text(model.tool.title).font(.headline)
+                Text(toolHint).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !model.selection.isEmpty {
+                if model.tool.isConstraint || model.tool == .dimension { Divider() }
+                Text(selectionTitle).font(.headline)
+                let constraints = selectedConstraints
+                if !constraints.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(constraints, id: \.self) { i in
+                            let c = model.data.constraints[i]
+                            HStack {
+                                Text(c.kind.title)
+                                    .foregroundStyle(model.isFailing(i) ? Color.red : Color.primary)
+                                if let v = c.value {
+                                    Text(c.kind == .angle ? Format.degrees(v) : Format.mm(v))
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                                Spacer()
+                                if c.kind.isDimension {
+                                    Button("Edit") { model.editingDimension = i }
+                                        .buttonStyle(.borderless)
+                                }
+                                Button(role: .destructive) { model.deleteConstraint(i) } label: {
+                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Delete \(c.kind.title)")
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                }
+                HStack {
+                    if hasSelectedEntities {
+                        Button { model.toggleConstruction() } label: { Label("Construction", systemImage: "line.diagonal") }
+                    }
+                    Spacer()
+                    Button(role: .destructive) { model.deleteSelection() } label: { Label("Delete", systemImage: "trash") }
+                        .keyboardShortcut(.delete, modifiers: [])
+                }
+                .font(.subheadline)
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(14)
+        .frame(width: 280, alignment: .leading)
+        .glassSurface(in: DS.tile)
+    }
+
+    private var toolHint: String {
+        switch model.tool {
+        case .dimension: "Tap a line for its length, two points for a distance, a circle for its diameter, or two lines for their angle. Tap a value to change it."
+        case .coincident: "Tap two points, or a point and a curve."
+        case .horizontal, .vertical: "Tap a line, or two points."
+        case .parallel, .perpendicular, .equal, .collinear: "Tap two lines."
+        case .tangent: "Tap a line and an arc or circle, or two arcs."
+        case .concentric: "Tap two circles or arcs."
+        case .midpoint: "Tap a point, then the line it should sit at the middle of."
+        case .symmetric: "Tap two points, then the line they mirror across."
+        case .fixed: "Tap a point to lock it where it is."
+        default: ""
+        }
+    }
+
+    private var selectionTitle: String {
+        var points = 0, curves = 0, constraints = 0
+        for item in model.selection {
+            switch item {
+            case .point: points += 1
+            case .entity: curves += 1
+            case .constraint: constraints += 1
+            }
+        }
+        var parts: [String] = []
+        if curves > 0 { parts.append(curves == 1 ? "1 curve" : "\(curves) curves") }
+        if points > 0 { parts.append(points == 1 ? "1 point" : "\(points) points") }
+        if constraints > 0 { parts.append(constraints == 1 ? "1 constraint" : "\(constraints) constraints") }
+        return parts.joined(separator: ", ")
+    }
+
+    private var hasSelectedEntities: Bool {
+        model.selection.contains { if case .entity = $0 { true } else { false } }
+    }
+
+    /// Constraints that are selected, or that touch what is selected.
+    private var selectedConstraints: [Int] {
+        var entities = Set<Int>(), points = Set<Int>(), direct = Set<Int>()
+        for item in model.selection {
+            switch item {
+            case .entity(let e): entities.insert(e)
+            case .point(let p): points.insert(p)
+            case .constraint(let c): direct.insert(c)
+            }
+        }
+        return model.data.constraints.indices.filter { i in
+            let c = model.data.constraints[i]
+            return direct.contains(i) || !entities.isDisjoint(with: c.entities) || !points.isDisjoint(with: c.pointRefs)
+        }
+        .prefix(8)
+        .map { $0 }
+    }
+
+    // MARK: - Status
+
+    private var statusLine: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(model.hasProblem ? Color.red : model.isFullyDefined ? Color.primary : Color.blue)
+                .frame(width: 8, height: 8)
+            Text(model.statusText)
+                .font(.footnote.weight(.medium))
+            if model.tool == .polygon {
+                Divider().frame(height: 14)
+                Stepper("\(model.polygonSides) sides", value: $model.polygonSides, in: 3...64)
+                    .font(.footnote)
+                    .fixedSize()
+            }
+            Spacer()
+            Text("\(model.regions.count) \(model.regions.count == 1 ? "profile" : "profiles")")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glassSurface(in: Capsule())
+        .padding(12)
+    }
+
+    // MARK: - Dimension value
+
+    private var dimensionSheet: Binding<Bool> {
+        Binding(
+            get: { model.editingDimension != nil },
+            set: { if !$0 { model.editingDimension = nil } }
+        )
+    }
+
+    private var dimensionEditor: some View {
+        let index = model.editingDimension ?? 0
+        let c = model.data.constraints.indices.contains(index) ? model.data.constraints[index] : nil
+        let isAngle = c?.kind == .angle
+        let parsed = ValueParser.parse(dimensionText, angle: isAngle)
+        return NavigationStack {
+            Form {
+                Section {
+                    TextField(isAngle ? "Degrees" : "Millimetres", text: $dimensionText)
+                        .keyboardType(.numbersAndPunctuation)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($dimensionFocused)
+                        .onSubmit(applyDimension)
+                        .font(.title3.monospacedDigit())
+                } footer: {
+                    if let parsed {
+                        Text(isAngle ? Format.degrees(parsed * .pi / 180) : Format.mm(parsed))
+                    } else {
+                        Text(isAngle ? "Type an angle, such as 45 or 90 - 30." : "Type a value or a sum, such as 25, 1 in or 40 / 2.")
+                    }
+                }
+            }
+            .navigationTitle(c?.kind.title ?? "Dimension")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { model.editingDimension = nil } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: applyDimension).disabled(parsed == nil || (parsed ?? 0) <= 0 && !isAngle)
+                }
+            }
+        }
+        .presentationDetents([.height(240)])
+        .onAppear {
+            if let v = c?.value { dimensionText = Format.number(isAngle ? v * 180 / .pi : v, digits: 3) } else { dimensionText = "" }
+            dimensionFocused = true
+        }
+    }
+
+    private func applyDimension() {
+        guard let i = model.editingDimension, model.data.constraints.indices.contains(i) else { return }
+        let isAngle = model.data.constraints[i].kind == .angle
+        guard let v = ValueParser.parse(dimensionText, angle: isAngle), isAngle || v > 0 else { return }
+        model.setDimension(i, value: isAngle ? v * .pi / 180 : v)
+        model.editingDimension = nil
+    }
+
+    // MARK: - Keyboard
+
+    private var keyboardShortcuts: some View {
+        Group {
+            shortcut("l", .line)
+            shortcut("r", .rectangle)
+            shortcut("c", .circle)
+            shortcut("a", .arc)
+            shortcut("p", .point)
+            shortcut("d", .dimension)
+            shortcut("s", .select)
+            Button("") { model.construction.toggle() }.keyboardShortcut("x", modifiers: [])
+            Button("") {
+                if model.draft.isEmpty { model.tool = .select } else { model.cancelDraft() }
+            }
+            .keyboardShortcut(.escape, modifiers: [])
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    private func shortcut(_ key: Character, _ tool: SketchTool) -> some View {
+        Button("") { model.tool = tool }.keyboardShortcut(KeyEquivalent(key), modifiers: [])
+    }
+}

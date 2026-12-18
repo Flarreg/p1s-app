@@ -39,13 +39,24 @@ struct P1SApp: App {
         }
         .commands {
             // Edit › Undo and Redo: favourites, renames, removals and the queue.
+            // On the CAD tab they step through the design's own history instead.
             CommandGroup(replacing: .undoRedo) {
-                Button(history.undoName.map { "Undo \($0)" } ?? "Undo") { history.undo() }
-                    .keyboardShortcut("z", modifiers: .command)
-                    .disabled(history.undoName == nil)
-                Button(history.redoName.map { "Redo \($0)" } ?? "Redo") { history.redo() }
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(history.redoName == nil)
+                if router.section == .cad {
+                    let cad = CadStore.shared
+                    Button(cad.undoName.map { "Undo \($0)" } ?? "Undo") { cad.undo() }
+                        .keyboardShortcut("z", modifiers: .command)
+                        .disabled(cad.undoName == nil)
+                    Button(cad.redoName.map { "Redo \($0)" } ?? "Redo") { cad.redo() }
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                        .disabled(cad.redoName == nil)
+                } else {
+                    Button(history.undoName.map { "Undo \($0)" } ?? "Undo") { history.undo() }
+                        .keyboardShortcut("z", modifiers: .command)
+                        .disabled(history.undoName == nil)
+                    Button(history.redoName.map { "Redo \($0)" } ?? "Redo") { history.redo() }
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                        .disabled(history.redoName == nil)
+                }
             }
             CommandMenu("Printer") {
                 Button("Refresh status") { Task { await model.refresh() } }
@@ -139,7 +150,7 @@ final class Router {
     }
 
     enum Section: String, CaseIterable, Identifiable {
-        case dashboard, camera, print, explore, library, queue, history, files, controls, device, settings
+        case dashboard, camera, print, explore, cad, library, queue, history, files, controls, device, settings
         var id: String { rawValue }
 
         var title: String {
@@ -148,6 +159,7 @@ final class Router {
             case .camera: "Camera"
             case .print: "Print a file"
             case .explore: "Explore"
+            case .cad: "CAD"
             case .library: "Library"
             case .queue: "Print queue"
             case .history: "History"
@@ -164,6 +176,7 @@ final class Router {
             case .camera: "video"
             case .print: "printer"
             case .explore: "safari"
+            case .cad: "pencil.and.ruler"
             case .library: "star.square.on.square"
             case .queue: "list.number"
             case .history: "clock.arrow.circlepath"

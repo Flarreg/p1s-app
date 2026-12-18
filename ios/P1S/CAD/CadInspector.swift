@@ -1,0 +1,737 @@
+import SwiftUI
+import simd
+
+// Starting features from the current selection, turning taps into the
+// feature's references, and the inspector panel that edits a feature.
+
+/// The things the toolbar can start.
+enum NewFeature: String, CaseIterable, Identifiable {
+    case extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, pushPull
+    case pattern, mirror, combine, split, move
+    case box, cylinder, sphere, cone, torus
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .extrude: "Extrude"
+        case .revolve: "Revolve"
+        case .sweep: "Sweep"
+        case .loft: "Loft"
+        case .hole: "Hole"
+        case .fillet: "Fillet"
+        case .chamfer: "Chamfer"
+        case .shell: "Shell"
+        case .pushPull: "Push/Pull"
+        case .pattern: "Pattern"
+        case .mirror: "Mirror"
+        case .combine: "Combine"
+        case .split: "Split Body"
+        case .move: "Move/Copy"
+        case .box: "Box"
+        case .cylinder: "Cylinder"
+        case .sphere: "Sphere"
+        case .cone: "Cone"
+        case .torus: "Torus"
+        }
+    }
+
+    var symbol: String { kind(profile: ProfileRef(sketch: UUID())).symbol }
+
+    fileprivate func kind(profile: ProfileRef) -> FeatureKind {
+        switch self {
+        case .extrude: .extrude(ExtrudeFeature(profile: profile))
+        case .revolve: .revolve(RevolveFeature(profile: profile, axis: .sketchY(profile.sketch)))
+        case .sweep: .sweep(SweepFeature(profile: profile))
+        case .loft: .loft(LoftFeature())
+        case .hole: .hole(HoleFeature())
+        case .fillet: .fillet(FilletFeature())
+        case .chamfer: .chamfer(ChamferFeature())
+        case .shell: .shell(ShellFeature())
+        case .pushPull: .pushPull(PushPullFeature())
+        case .pattern: .pattern(PatternFeature())
+        case .mirror: .mirror(MirrorFeature())
+        case .combine: .combine(CombineFeature())
+        case .split: .split(SplitFeature())
+        case .move: .move(MoveFeature())
+        case .box: .primitive(PrimitiveFeature(kind: .box))
+        case .cylinder: .primitive(PrimitiveFeature(kind: .cylinder))
+        case .sphere: .primitive(PrimitiveFeature(kind: .sphere))
+        case .cone: .primitive(PrimitiveFeature(kind: .cone))
+        case .torus: .primitive(PrimitiveFeature(kind: .torus))
+        }
+    }
+}
+
+extension CadStore {
+    /// Starts a feature, filled in from what is selected where that fits.
+    func start(_ new: NewFeature) {
+        let picks = selection
+        let regions = picks.compactMap { p -> (UUID, SIMD2<Double>)? in
+            if case .region(let s, let pt) = p { return (s, pt) }
+            return nil
+        }
+        let sketchID = regions.first?.0 ?? sketchFeatures.first?.id ?? UUID()
+        var profile = ProfileRef(sketch: sketchID)
+        profile.points = regions.filter { $0.0 == sketchID }.map(\.1)
+        let edges = picks.compactMap { p -> EdgeRef? in
+            if case .edge(let b, let e) = p { return edgeRef(b, e) }
+            return nil
+        }
+        let faces = picks.compactMap { p -> FaceRef? in
+            if case .face(let b, let f) = p { return faceRef(b, f) }
+            return nil
+        }
+        let bodies = Array(Set(picks.compactMap(\.body))).sorted()
+
+        var kind = new.kind(profile: profile)
+        var field: PickField?
+        switch kind {
+        case .extrude, .revolve, .sweep:
+            field = profile.isEmpty ? .profile : nil
+        case .loft(var x):
+            let bySketch = Dictionary(grouping: regions, by: \.0)
+            x.profiles = bySketch.map { ProfileRef(sketch: $0.key, points: $0.value.map(\.1)) }
+            kind = .loft(x)
+            field = .profiles
+        case .fillet(var x):
+            x.edges = edges
+            kind = .fillet(x)
+            field = edges.isEmpty ? .edges : nil
+        case .chamfer(var x):
+            x.edges = edges
+            kind = .chamfer(x)
+            field = edges.isEmpty ? .edges : nil
+        case .shell(var x):
+            x.faces = faces
+            x.body = faces.first?.body ?? bodies.first ?? 0
+            kind = .shell(x)
+            field = faces.isEmpty ? .faces : nil
+        case .hole(var x):
+            if let f = faces.first {
+                x.face = f
+                x.points = [f.centroid]
+                x.direction = -f.normal
+            }
+            kind = .hole(x)
+            field = .face
+        case .pushPull(var x):
+            x.face = faces.first
+            kind = .pushPull(x)
+            field = faces.isEmpty ? .face : nil
+        case .pattern(var x):
+            x.bodies = bodies.isEmpty ? (scene.bodies.isEmpty ? [] : [0]) : bodies
+            kind = .pattern(x)
+            field = bodies.isEmpty && scene.bodies.count > 1 ? .bodies : nil
+        case .mirror(var x):
+            x.bodies = bodies.isEmpty ? (scene.bodies.isEmpty ? [] : [0]) : bodies
+            if let f = faces.first { x.plane = PlaneRef(base: .face(f)) }
+            kind = .mirror(x)
+        case .combine(var x):
+            x.target = bodies.first ?? 0
+            x.tools = Array(bodies.dropFirst())
+            kind = .combine(x)
+            field = bodies.count < 2 ? .tools : nil
+        case .split(var x):
+            x.body = bodies.first ?? 0
+            if let f = faces.first { x.plane = PlaneRef(base: .face(f)) }
+            kind = .split(x)
+        case .move(var x):
+            x.bodies = bodies.isEmpty ? (scene.bodies.isEmpty ? [] : [0]) : bodies
+            kind = .move(x)
+            field = bodies.isEmpty && scene.bodies.count > 1 ? .bodies : nil
+        default:
+            break
+        }
+        begin(kind, field: field)
+    }
+
+    /// What a tap may pick right now.
+    var pickFilter: PickFilter {
+        guard let e = edit else { return [.faces, .edges, .regions] }
+        switch e.field {
+        case nil: return []
+        case .profile, .profiles: return .regions
+        case .path: return [.sketchLines, .regions]
+        case .axis, .direction, .direction2: return [.edges, .sketchLines]
+        case .edges: return .edges
+        case .faces: return .faces
+        case .face: return .planarFaces
+        case .plane: return .planarFaces
+        case .bodies, .target, .tools: return .bodies
+        case .features: return []
+        }
+    }
+
+    /// Feeds a tap to the feature being edited, or to the selection.
+    func apply(pick: CadPick?, at point: V3?) {
+        guard let e = edit else {
+            guard let pick else { selection = []; return }
+            if let i = selection.firstIndex(of: pick) { selection.remove(at: i) } else { selection.append(pick) }
+            return
+        }
+        guard let field = e.field, let pick else { return }
+        var kind = e.feature.kind
+        var nextField: PickField? = field
+
+        func toggle<T: Equatable>(_ list: inout [T], _ item: T) {
+            if let i = list.firstIndex(of: item) { list.remove(at: i) } else { list.append(item) }
+        }
+        func toggleRegion(_ p: inout ProfileRef, _ sketch: UUID, _ pt: SIMD2<Double>) {
+            if p.sketch != sketch { p = ProfileRef(sketch: sketch, points: [pt]); return }
+            if let i = p.points.firstIndex(where: { simd_length($0 - pt) < 1e-6 }) { p.points.remove(at: i) } else { p.points.append(pt) }
+        }
+        func axis() -> AxisRef? {
+            switch pick {
+            case .sketchLine(let s, let ent): return .sketchLine(sketch: s, entity: ent)
+            case .edge(let b, let ed):
+                guard let info = edgeInfo(pick), info.kind == 0, let r = edgeRef(b, ed) else { return nil }
+                return .edge(r)
+            default: return nil
+            }
+        }
+
+        switch (field, kind) {
+        case (.profile, .extrude(var x)):
+            if case .region(let s, let pt) = pick { toggleRegion(&x.profile, s, pt) }
+            kind = .extrude(x)
+        case (.profile, .revolve(var x)):
+            if case .region(let s, let pt) = pick {
+                let other = x.profile.sketch != s
+                toggleRegion(&x.profile, s, pt)
+                if other, case .sketchY = x.axis { x.axis = .sketchY(s) }
+            }
+            kind = .revolve(x)
+        case (.profile, .sweep(var x)):
+            if case .region(let s, let pt) = pick { toggleRegion(&x.profile, s, pt) }
+            kind = .sweep(x)
+            if x.path == nil { nextField = .path }
+        case (.profiles, .loft(var x)):
+            if case .region(let s, let pt) = pick {
+                if let i = x.profiles.firstIndex(where: { $0.sketch == s }) {
+                    toggleRegion(&x.profiles[i], s, pt)
+                    if x.profiles[i].isEmpty { x.profiles.remove(at: i) }
+                } else {
+                    x.profiles.append(ProfileRef(sketch: s, points: [pt]))
+                }
+            }
+            kind = .loft(x)
+        case (.path, .sweep(var x)):
+            switch pick {
+            case .sketchLine(let s, _), .region(let s, _): x.path = s
+            default: break
+            }
+            kind = .sweep(x)
+            nextField = nil
+        case (.axis, .revolve(var x)):
+            if let a = axis() { x.axis = a; nextField = nil }
+            kind = .revolve(x)
+        case (.axis, .pattern(var x)):
+            if let a = axis() { x.axis = a; nextField = nil }
+            kind = .pattern(x)
+        case (.axis, .move(var x)):
+            if let a = axis() { x.axis = a; nextField = nil }
+            kind = .move(x)
+        case (.direction, .pattern(var x)):
+            if let a = axis() { x.direction = a; nextField = nil }
+            kind = .pattern(x)
+        case (.direction2, .pattern(var x)):
+            if let a = axis() { x.direction2 = a; nextField = nil }
+            kind = .pattern(x)
+        case (.edges, .fillet(var x)):
+            if case .edge(let b, let ed) = pick, let r = edgeRef(b, ed) { toggle(&x.edges, r) }
+            kind = .fillet(x)
+        case (.edges, .chamfer(var x)):
+            if case .edge(let b, let ed) = pick, let r = edgeRef(b, ed) { toggle(&x.edges, r) }
+            kind = .chamfer(x)
+        case (.faces, .shell(var x)):
+            if case .face(let b, let f) = pick, let r = faceRef(b, f) {
+                if !x.faces.isEmpty && x.body != b { x.faces = [] }
+                x.body = b
+                toggle(&x.faces, r)
+            }
+            kind = .shell(x)
+        case (.face, .hole(var x)):
+            if case .face(let b, let f) = pick, let r = faceRef(b, f) {
+                let at = point.map { $0 - r.normal * simd_dot($0 - r.centroid, r.normal) } ?? r.centroid
+                if x.face == r {
+                    if let i = x.points.firstIndex(where: { simd_length($0 - at) < max(x.diameter, 1) }) { x.points.remove(at: i) } else { x.points.append(at) }
+                } else {
+                    x.face = r
+                    x.points = [at]
+                    x.direction = -r.normal
+                }
+            }
+            kind = .hole(x)
+        case (.face, .pushPull(var x)):
+            if case .face(let b, let f) = pick, let r = faceRef(b, f) { x.face = r; nextField = nil }
+            kind = .pushPull(x)
+        case (.plane, .mirror(var x)):
+            if case .face(let b, let f) = pick, let r = faceRef(b, f) { x.plane = PlaneRef(base: .face(r)); nextField = nil }
+            kind = .mirror(x)
+        case (.plane, .split(var x)):
+            if case .face(let b, let f) = pick, let r = faceRef(b, f) { x.plane = PlaneRef(base: .face(r)); nextField = nil }
+            kind = .split(x)
+        case (.bodies, .pattern(var x)):
+            if let b = pick.body { toggle(&x.bodies, b); x.features = [] }
+            kind = .pattern(x)
+        case (.bodies, .mirror(var x)):
+            if let b = pick.body { toggle(&x.bodies, b); x.features = [] }
+            kind = .mirror(x)
+        case (.bodies, .move(var x)):
+            if let b = pick.body { toggle(&x.bodies, b) }
+            kind = .move(x)
+        case (.bodies, .split(var x)):
+            if let b = pick.body { x.body = b; nextField = nil }
+            kind = .split(x)
+        case (.target, .combine(var x)):
+            if let b = pick.body { x.target = b; x.tools.removeAll { $0 == b }; nextField = .tools }
+            kind = .combine(x)
+        case (.tools, .combine(var x)):
+            if let b = pick.body, b != x.target { toggle(&x.tools, b) }
+            kind = .combine(x)
+        default:
+            return
+        }
+        updateEdit { $0.kind = kind }
+        if nextField != field { setField(nextField) }
+    }
+
+    /// Adds or removes a feature from a pattern or mirror, from the timeline.
+    func toggleFeatureInEdit(_ id: UUID) {
+        guard let e = edit, e.field == .features else { return }
+        updateEdit { f in
+            switch f.kind {
+            case .pattern(var x):
+                if let i = x.features.firstIndex(of: id) { x.features.remove(at: i) } else { x.features.append(id); x.bodies = [] }
+                f.kind = .pattern(x)
+            case .mirror(var x):
+                if let i = x.features.firstIndex(of: id) { x.features.remove(at: i) } else { x.features.append(id); x.bodies = [] }
+                f.kind = .mirror(x)
+            default:
+                break
+            }
+        }
+    }
+}
+
+// MARK: - Inspector
+
+struct CadInspector: View {
+    let store: CadStore
+
+    var body: some View {
+        if let e = store.edit {
+            VStack(spacing: 0) {
+                header(e)
+                Divider()
+                Form {
+                    if let error = store.featureError(e.feature.id) {
+                        Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline) }
+                    }
+                    content(e)
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+            }
+            .frame(width: 330)
+            .background(Color(uiColor: .systemGroupedBackground))
+        }
+    }
+
+    private func header(_ e: EditSession) -> some View {
+        HStack {
+            Button("Cancel", role: .cancel) { store.cancelEdit() }
+                .keyboardShortcut(.cancelAction)
+            Spacer()
+            VStack(spacing: 1) {
+                Text(e.isNew ? e.feature.kind.typeName : e.feature.name).font(.headline)
+                if store.building {
+                    Text("Building…").font(.caption).foregroundStyle(.secondary)
+                } else if store.buildMillis > 0 {
+                    Text("\(store.buildMillis) ms").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            Spacer()
+            Button("OK") { store.commitEdit() }
+                .fontWeight(.semibold)
+                .keyboardShortcut(.return, modifiers: [])
+                .disabled(!isComplete(e.feature.kind))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private func isComplete(_ k: FeatureKind) -> Bool {
+        switch k {
+        case .extrude(let x): !x.profile.isEmpty
+        case .revolve(let x): !x.profile.isEmpty
+        case .sweep(let x): !x.profile.isEmpty && x.path != nil
+        case .loft(let x): x.profiles.count >= 2
+        case .fillet(let x): !x.edges.isEmpty
+        case .chamfer(let x): !x.edges.isEmpty
+        case .shell: true
+        case .hole(let x): x.face != nil && !x.points.isEmpty
+        case .pattern(let x): !x.bodies.isEmpty || !x.features.isEmpty
+        case .mirror(let x): !x.bodies.isEmpty || !x.features.isEmpty
+        case .pushPull(let x): x.face != nil
+        case .combine(let x): !x.tools.isEmpty
+        case .move(let x): !x.bodies.isEmpty
+        default: true
+        }
+    }
+
+    // MARK: Bindings
+
+    private func bind<T>(_ value: T, _ wrap: @escaping (T) -> FeatureKind, _ unwrap: @escaping (FeatureKind) -> T?) -> Binding<T> {
+        Binding(
+            get: { store.edit.flatMap { unwrap($0.feature.kind) } ?? value },
+            set: { v in store.updateEdit { $0.kind = wrap(v) } }
+        )
+    }
+
+    private var nameBinding: Binding<String> {
+        Binding(get: { store.edit?.feature.name ?? "" }, set: { n in store.updateEdit { $0.name = n } })
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private func content(_ e: EditSession) -> some View {
+        Section { TextField("Name", text: nameBinding) }
+        switch e.feature.kind {
+        case .extrude(let v):
+            let x = bind(v, { .extrude($0) }, { if case .extrude(let y) = $0 { y } else { nil } })
+            Section("Profile") { pickRow("Regions", profileSummary(v.profile), .profile, e) }
+            Section("Extent") {
+                Picker("Direction", selection: x.extent) { ForEach(ExtentKind.allCases) { Text($0.title).tag($0) } }
+                if v.extent != .throughAll { NumberField(title: v.extent == .twoSides ? "Side 1" : "Distance", value: x.distance) }
+                if v.extent == .twoSides { NumberField(title: "Side 2", value: x.distance2) }
+                NumberField(title: "Taper", value: x.taper, unit: "°", allowNegative: true)
+                Toggle("Flip direction", isOn: x.flip)
+            }
+            opSection(x.op)
+        case .revolve(let v):
+            let x = bind(v, { .revolve($0) }, { if case .revolve(let y) = $0 { y } else { nil } })
+            Section("Profile") {
+                pickRow("Regions", profileSummary(v.profile), .profile, e)
+                axisPicker(x.axis, sketch: v.profile.sketch, e)
+            }
+            Section("Angle") {
+                NumberField(title: "Angle", value: x.angle, unit: "°")
+                Toggle("Symmetric", isOn: x.symmetric)
+                Toggle("Flip direction", isOn: x.flip)
+            }
+            opSection(x.op)
+        case .sweep(let v):
+            let x = bind(v, { .sweep($0) }, { if case .sweep(let y) = $0 { y } else { nil } })
+            Section("Profile and path") {
+                pickRow("Profile", profileSummary(v.profile), .profile, e)
+                pickRow("Path", v.path.flatMap { store.doc.feature($0)?.name } ?? "Tap a sketch curve", .path, e)
+                Toggle("Keep profile upright", isOn: x.frenet)
+            }
+            opSection(x.op)
+        case .loft(let v):
+            let x = bind(v, { .loft($0) }, { if case .loft(let y) = $0 { y } else { nil } })
+            Section {
+                pickRow("Profiles", v.profiles.isEmpty ? "Tap regions in order" : "\(v.profiles.count) sketches", .profiles, e)
+                ForEach(Array(v.profiles.enumerated()), id: \.offset) { i, p in
+                    Text("\(i + 1). \(store.doc.feature(p.sketch)?.name ?? "Sketch")").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Toggle("Straight sections", isOn: x.ruled)
+            } footer: { Text("Profiles are joined in the order you tap them.") }
+            opSection(x.op)
+        case .fillet(let v):
+            let x = bind(v, { .fillet($0) }, { if case .fillet(let y) = $0 { y } else { nil } })
+            Section {
+                pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
+                NumberField(title: "Radius", value: x.radius)
+                NumberField(title: "End radius", value: x.radius2, zeroText: "Same")
+            } footer: { Text("Set an end radius for a fillet that changes along the edge.") }
+        case .chamfer(let v):
+            let x = bind(v, { .chamfer($0) }, { if case .chamfer(let y) = $0 { y } else { nil } })
+            Section {
+                pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
+                NumberField(title: "Distance", value: x.distance)
+                NumberField(title: "Second distance", value: x.distance2, zeroText: "Same")
+            }
+        case .shell(let v):
+            let x = bind(v, { .shell($0) }, { if case .shell(let y) = $0 { y } else { nil } })
+            Section {
+                pickRow("Open faces", v.faces.isEmpty ? "None (hollow)" : count(v.faces.count, "face"), .faces, e)
+                NumberField(title: "Thickness", value: x.thickness)
+            } footer: { Text("Pick the faces to remove. With none, the body is hollowed inside.") }
+        case .hole(let v):
+            let x = bind(v, { .hole($0) }, { if case .hole(let y) = $0 { y } else { nil } })
+            Section {
+                pickRow("Placement", v.face == nil ? "Tap a flat face" : count(v.points.count, "hole"), .face, e)
+            } footer: { Text("Tap a face where each hole goes. Tap a hole again to remove it.") }
+            Section("Hole") {
+                Picker("Type", selection: x.kind) { ForEach(HoleKind.allCases) { Text($0.title).tag($0) } }
+                NumberField(title: "Diameter", value: x.diameter)
+                NumberField(title: "Depth", value: x.depth, zeroText: "Through all")
+                if v.kind == .counterbore {
+                    NumberField(title: "Counterbore ⌀", value: x.cbDiameter)
+                    NumberField(title: "Counterbore depth", value: x.cbDepth)
+                }
+                if v.kind == .countersink {
+                    NumberField(title: "Countersink ⌀", value: x.csDiameter)
+                    NumberField(title: "Countersink angle", value: x.csAngle, unit: "°")
+                }
+                if v.depth > 0 { NumberField(title: "Tip angle", value: x.tipAngle, unit: "°", zeroText: "Flat") }
+            }
+            if !v.points.isEmpty {
+                Section("Positions") {
+                    ForEach(v.points.indices, id: \.self) { i in
+                        HStack {
+                            Text("Hole \(i + 1)")
+                            Spacer()
+                            Text("\(Format.number(v.points[i].x, digits: 2)), \(Format.number(v.points[i].y, digits: 2)), \(Format.number(v.points[i].z, digits: 2))")
+                                .foregroundStyle(.secondary).monospacedDigit().font(.subheadline)
+                        }
+                    }
+                }
+            }
+        case .pattern(let v):
+            let x = bind(v, { .pattern($0) }, { if case .pattern(let y) = $0 { y } else { nil } })
+            Section("Objects") {
+                pickRow("Bodies", v.bodies.isEmpty ? "None" : count(v.bodies.count, "body"), .bodies, e)
+                pickRow("Features", v.features.isEmpty ? "None" : count(v.features.count, "feature"), .features, e)
+            }
+            Section("Layout") {
+                Picker("Type", selection: x.kind) { ForEach(PatternKind.allCases) { Text($0.title).tag($0) } }
+                if v.kind == .linear {
+                    axisMenu("Direction", x.direction, field: .direction, e)
+                    Stepper("Count: \(v.count)", value: x.count, in: 1...100)
+                    NumberField(title: "Spacing", value: x.spacing, allowNegative: true)
+                    Stepper("Second count: \(v.count2)", value: x.count2, in: 1...100)
+                    if v.count2 > 1 {
+                        axisMenu("Second direction", Binding(get: { x.wrappedValue.direction2 ?? .y }, set: { x.wrappedValue.direction2 = $0 }), field: .direction2, e)
+                        NumberField(title: "Second spacing", value: x.spacing2, allowNegative: true)
+                    }
+                } else {
+                    axisMenu("Axis", x.axis, field: .axis, e)
+                    Stepper("Count: \(v.circularCount)", value: x.circularCount, in: 2...360)
+                    NumberField(title: "Total angle", value: x.angle, unit: "°")
+                }
+            }
+        case .mirror(let v):
+            let x = bind(v, { .mirror($0) }, { if case .mirror(let y) = $0 { y } else { nil } })
+            Section("Objects") {
+                pickRow("Bodies", v.bodies.isEmpty ? "None" : count(v.bodies.count, "body"), .bodies, e)
+                pickRow("Features", v.features.isEmpty ? "None" : count(v.features.count, "feature"), .features, e)
+            }
+            Section("Mirror plane") { planePicker(x.plane, e) }
+        case .pushPull(let v):
+            let x = bind(v, { .pushPull($0) }, { if case .pushPull(let y) = $0 { y } else { nil } })
+            Section {
+                pickRow("Face", v.face == nil ? "Tap a face" : "1 face", .face, e)
+                NumberField(title: "Distance", value: x.distance, allowNegative: true)
+            } footer: { Text("Moves a face along its normal. A negative distance pushes it in.") }
+        case .primitive(let v):
+            let x = bind(v, { .primitive($0) }, { if case .primitive(let y) = $0 { y } else { nil } })
+            Section(v.kind.title) {
+                switch v.kind {
+                case .box:
+                    NumberField(title: "Width (X)", value: x.size.x)
+                    NumberField(title: "Depth (Y)", value: x.size.y)
+                    NumberField(title: "Height (Z)", value: x.size.z)
+                case .cylinder:
+                    NumberField(title: "Radius", value: x.radius)
+                    NumberField(title: "Height", value: x.height)
+                case .sphere:
+                    NumberField(title: "Radius", value: x.radius)
+                case .cone:
+                    NumberField(title: "Base radius", value: x.radius)
+                    NumberField(title: "Top radius", value: x.radius2, zeroText: "Point")
+                    NumberField(title: "Height", value: x.height)
+                case .torus:
+                    NumberField(title: "Ring radius", value: x.radius)
+                    NumberField(title: "Tube radius", value: x.radius2)
+                }
+            }
+            Section("Position") {
+                NumberField(title: "X", value: x.position.x, allowNegative: true)
+                NumberField(title: "Y", value: x.position.y, allowNegative: true)
+                NumberField(title: "Z", value: x.position.z, allowNegative: true)
+            }
+            opSection(x.op)
+        case .combine(let v):
+            let x = bind(v, { .combine($0) }, { if case .combine(let y) = $0 { y } else { nil } })
+            Section {
+                pickRow("Target", bodyName(v.target), .target, e)
+                pickRow("Tools", v.tools.isEmpty ? "Tap bodies" : count(v.tools.count, "body"), .tools, e)
+                Picker("Operation", selection: x.op) {
+                    ForEach([BodyOp.join, .cut, .intersect]) { Text($0.title).tag($0) }
+                }
+                Toggle("Keep tools", isOn: x.keepTools)
+            }
+        case .split(let v):
+            let x = bind(v, { .split($0) }, { if case .split(let y) = $0 { y } else { nil } })
+            Section("Body") { pickRow("Body", bodyName(v.body), .bodies, e) }
+            Section("Split with") { planePicker(x.plane, e) }
+        case .move(let v):
+            let x = bind(v, { .move($0) }, { if case .move(let y) = $0 { y } else { nil } })
+            Section("Bodies") {
+                pickRow("Bodies", v.bodies.isEmpty ? "Tap bodies" : count(v.bodies.count, "body"), .bodies, e)
+                Toggle("Make a copy", isOn: x.copy)
+            }
+            Section("Move") {
+                NumberField(title: "X", value: x.translation.x, allowNegative: true)
+                NumberField(title: "Y", value: x.translation.y, allowNegative: true)
+                NumberField(title: "Z", value: x.translation.z, allowNegative: true)
+            }
+            Section("Rotate and scale") {
+                axisMenu("Axis", x.axis, field: .axis, e)
+                NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true)
+                NumberField(title: "Scale", value: x.scale, unit: "×")
+            }
+        case .sketch, .importSTEP:
+            EmptyView()
+        }
+    }
+
+    // MARK: Rows
+
+    private func count(_ n: Int, _ noun: String) -> String {
+        let plural = noun == "body" ? "bodies" : noun + "s"
+        return n == 1 ? "1 \(noun)" : "\(n) \(plural)"
+    }
+
+    private func bodyName(_ i: Int) -> String {
+        store.scene.bodies.indices.contains(i) ? store.scene.bodies[i].name : "Tap a body"
+    }
+
+    private func profileSummary(_ p: ProfileRef) -> String {
+        guard !p.isEmpty else { return "Tap regions" }
+        let name = store.doc.feature(p.sketch)?.name ?? "Sketch"
+        return p.points.count == 1 ? "1 region in \(name)" : "\(p.points.count) regions in \(name)"
+    }
+
+    private func pickRow(_ title: String, _ summary: String, _ field: PickField, _ e: EditSession) -> some View {
+        let active = e.field == field
+        return Button {
+            store.setField(active ? nil : field)
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(Color.primary)
+                Spacer()
+                Text(summary)
+                    .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                    .lineLimit(1)
+                Image(systemName: active ? "hand.tap.fill" : "hand.tap")
+                    .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                    .imageScale(.small)
+            }
+        }
+        .listRowBackground(active ? Color.accentColor.opacity(0.10) : nil)
+        .accessibilityHint(active ? "Picking now. Tap in the view to choose." : "Choose in the view")
+    }
+
+    private func opSection(_ op: Binding<BodyOp>) -> some View {
+        Section("Result") {
+            Picker("Operation", selection: op) { ForEach(BodyOp.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) } }
+                .pickerStyle(.menu)
+        }
+    }
+
+    private func axisPicker(_ axis: Binding<AxisRef>, sketch: UUID, _ e: EditSession) -> some View {
+        Menu {
+            Button("Sketch X axis") { axis.wrappedValue = .sketchX(sketch) }
+            Button("Sketch Y axis") { axis.wrappedValue = .sketchY(sketch) }
+            Divider()
+            Button("X axis") { axis.wrappedValue = .x }
+            Button("Y axis") { axis.wrappedValue = .y }
+            Button("Z axis") { axis.wrappedValue = .z }
+            Divider()
+            Button("Pick a line or edge…") { store.setField(.axis) }
+        } label: {
+            HStack {
+                Text("Axis").foregroundStyle(Color.primary)
+                Spacer()
+                Text(axis.wrappedValue.title).foregroundStyle(e.field == .axis ? Color.accentColor : Color.secondary)
+            }
+        }
+    }
+
+    private func axisMenu(_ title: String, _ axis: Binding<AxisRef>, field: PickField, _ e: EditSession) -> some View {
+        Menu {
+            Button("X axis") { axis.wrappedValue = .x }
+            Button("Y axis") { axis.wrappedValue = .y }
+            Button("Z axis") { axis.wrappedValue = .z }
+            Divider()
+            Button("Pick a line or edge…") { store.setField(field) }
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(Color.primary)
+                Spacer()
+                Text(axis.wrappedValue.title).foregroundStyle(e.field == field ? Color.accentColor : Color.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func planePicker(_ plane: Binding<PlaneRef>, _ e: EditSession) -> some View {
+        Menu {
+            Button("Top plane (XY)") { plane.wrappedValue.base = .xy }
+            Button("Front plane (XZ)") { plane.wrappedValue.base = .xz }
+            Button("Right plane (YZ)") { plane.wrappedValue.base = .yz }
+            Divider()
+            Button("Pick a flat face…") { store.setField(.plane) }
+        } label: {
+            HStack {
+                Text("Plane").foregroundStyle(Color.primary)
+                Spacer()
+                Text(plane.wrappedValue.title).foregroundStyle(e.field == .plane ? Color.accentColor : Color.secondary)
+            }
+        }
+        NumberField(title: "Offset", value: plane.offset, allowNegative: true)
+    }
+}
+
+/// A number typed as text, with sums and units ("20 + 2.5", "1 in"), set
+/// when the field is submitted or loses focus.
+struct NumberField: View {
+    let title: String
+    @Binding var value: Double
+    var unit = "mm"
+    var allowNegative = false
+    var zeroText: String?
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField(zeroText ?? "0", text: $text)
+                .multilineTextAlignment(.trailing)
+                .keyboardType(.numbersAndPunctuation)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .monospacedDigit()
+                .focused($focused)
+                .frame(maxWidth: 120)
+                .onSubmit(commit)
+            Text(unit).foregroundStyle(.secondary).frame(minWidth: 22, alignment: .leading)
+        }
+        .onAppear(perform: refresh)
+        .onChange(of: value) { _, _ in if !focused { refresh() } }
+        .onChange(of: focused) { _, now in if !now { commit() } }
+    }
+
+    private func refresh() {
+        text = value == 0 && zeroText != nil ? "" : Format.number(value, digits: 3)
+    }
+
+    private func commit() {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty, zeroText != nil {
+            value = 0
+            return
+        }
+        guard var v = ValueParser.parse(trimmed, angle: unit == "°") else { refresh(); return }
+        if !allowNegative { v = abs(v) }
+        if v != value { value = v } else { refresh() }
+    }
+}

@@ -21,6 +21,15 @@ jobs:
           if [ -n "$xc" ]; then sudo xcode-select -s "$xc/Contents/Developer"; fi
           xcodebuild -version
       - run: brew install xcodegen
+      - name: OpenCascade for the CAD tab (built by the OCCT workflow)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ios/Frameworks
+          gh release download occt-ios -p occt-ios.tar.gz -D "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/occt-ios.tar.gz" -C ios/Frameworks
+          rm -rf ios/Frameworks/occt && mv ios/Frameworks/occt-ios ios/Frameworks/occt
+          cat ios/Frameworks/occt/VERSION
       - run: scripts/build-ios.sh
       - uses: actions/upload-artifact@v4
         with:

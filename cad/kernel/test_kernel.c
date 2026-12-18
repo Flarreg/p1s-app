@@ -1,0 +1,253 @@
+// Tests for the C interface, run on Linux against the system OCCT:
+//   cad/kernel/test.sh
+#define _USE_MATH_DEFINES
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+#include "cad_kernel.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static int failures = 0;
+#define CHECK(cond, ...)                                  \
+    do {                                                  \
+        if (!(cond)) {                                    \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__);   \
+            printf(__VA_ARGS__);                          \
+            printf(" (%s)\n", cad_last_error());          \
+            failures++;                                   \
+        }                                                 \
+    } while (0)
+#define NEAR(a, b, tol) (fabs((a) - (b)) <= (tol))
+
+static CadPlane xy = {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}};
+
+static CadShape *rect_with_hole(void) {
+    CadSegment s[5] = {0};
+    double pts[4][2] = {{0, 0}, {40, 0}, {40, 20}, {0, 20}};
+    for (int i = 0; i < 4; i++) {
+        s[i].kind = CAD_LINE;
+        s[i].a[0] = pts[i][0];
+        s[i].a[1] = pts[i][1];
+        s[i].b[0] = pts[(i + 1) % 4][0];
+        s[i].b[1] = pts[(i + 1) % 4][1];
+    }
+    // Clockwise hole as a full turn the other way.
+    s[4].kind = CAD_ARC;
+    s[4].center[0] = 10;
+    s[4].center[1] = 10;
+    s[4].radius = 4;
+    s[4].start = 0;
+    s[4].sweep = -2 * M_PI;
+    int32_t sizes[2] = {4, 1};
+    return cad_face(&xy, s, sizes, 2);
+}
+
+int main(void) {
+    CadProperties p;
+
+    CadShape *face = rect_with_hole();
+    CHECK(face, "face");
+    double up[3] = {0, 0, 1};
+    CadShape *plate = cad_extrude(face, up, 10, 0, 0);
+    CHECK(plate && cad_solid_count(plate) == 1, "extrude");
+    cad_properties(plate, &p);
+    CHECK(NEAR(p.volume, (800 - M_PI * 16) * 10, 0.01), "plate volume %f", p.volume);
+    CHECK(cad_face_count(plate) == 7, "faces %d", cad_face_count(plate));
+
+    CadShape *both = cad_extrude(face, up, 5, 5, 0);
+    cad_properties(both, &p);
+    CHECK(NEAR(p.bbox_min[2], -5, 1e-6) && NEAR(p.bbox_max[2], 5, 1e-6), "symmetric extrude");
+
+    CadShape *taper = cad_extrude(face, up, 10, 0, 5 * M_PI / 180);
+    CHECK(taper, "taper");
+    if (taper) {
+        cad_properties(taper, &p);
+        CHECK(p.volume < (800 - M_PI * 16) * 10 && p.volume > 4000, "taper volume %f", p.volume);
+    }
+
+    // Fillet the four vertical outer edges.
+    int32_t verticals[8], nv = 0;
+    for (int e = 1; e <= cad_edge_count(plate); e++) {
+        CadEdgeInfo ei;
+        if (cad_edge_info(plate, e, &ei) && ei.kind == 0 && !ei.seam && fabs(ei.tangent[2]) > 0.99) verticals[nv++] = e;
+    }
+    CHECK(nv == 4, "vertical edges %d", nv);
+    CadShape *rounded = cad_fillet(plate, verticals, nv, 3, 0);
+    CHECK(rounded, "fillet");
+    if (rounded) {
+        cad_properties(rounded, &p);
+        double removed = 4 * (9 - M_PI * 9 / 4) * 10;
+        CHECK(NEAR(p.volume, (800 - M_PI * 16) * 10 - removed, 0.05), "fillet volume %f", p.volume);
+    }
+    CadShape *var = cad_fillet(plate, verticals, 1, 2, 5);
+    CHECK(var, "variable fillet");
+    CadShape *ch = cad_chamfer(plate, verticals, nv, 2, 0);
+    CHECK(ch, "chamfer");
+    CadShape *ch2 = cad_chamfer(plate, verticals, 1, 2, 4);
+    CHECK(ch2, "asymmetric chamfer");
+
+    // Shell from the top face.
+    int32_t top = 0;
+    for (int f = 1; f <= cad_face_count(plate); f++) {
+        CadFaceInfo fi;
+        if (cad_face_info(plate, f, &fi) && fi.planar && fi.normal[2] > 0.99 && NEAR(fi.centroid[2], 10, 1e-6)) top = f;
+    }
+    CHECK(top > 0, "top face");
+    CadShape *box = cad_box((double[3]){0, 0, 0}, 30, 20, 15);
+    int32_t boxtop = 0;
+    for (int f = 1; f <= cad_face_count(box); f++) {
+        CadFaceInfo fi;
+        if (cad_face_info(box, f, &fi) && fi.normal[2] > 0.99) boxtop = f;
+    }
+    CadShape *cup = cad_shell(box, &boxtop, 1, 2);
+    CHECK(cup, "shell");
+    if (cup) {
+        cad_properties(cup, &p);
+        CHECK(NEAR(p.volume, 30 * 20 * 15 - 26 * 16 * 13, 0.5), "shell volume %f", p.volume);
+    }
+
+    // Holes: through, counterbored, blind with a tip.
+    CadShape *h1 = cad_hole(box, (double[3]){5, 5, 15}, (double[3]){0, 0, -1}, 3, 0, 6, 3, 0, 0, 0);
+    CHECK(h1, "counterbore hole");
+    if (h1) {
+        cad_properties(h1, &p);
+        double expect = 9000 - M_PI * 1.5 * 1.5 * 12 - M_PI * 9 * 3;
+        CHECK(NEAR(p.volume, expect, 0.5), "hole volume %f vs %f", p.volume, expect);
+    }
+    CadShape *h2 = cad_hole(box, (double[3]){15, 10, 15}, (double[3]){0, 0, -1}, 5, 8, 0, 0, 10, M_PI / 2, 118 * M_PI / 180);
+    CHECK(h2, "countersunk blind hole");
+    CadShape *tool = cad_hole_tool((double[3]){0, 0, 0}, (double[3]){0, 0, -1}, 4, 10, 0, 0, 0, 0, 0, 0);
+    CHECK(tool, "hole tool");
+    if (tool) {
+        cad_properties(tool, &p);
+        CHECK(NEAR(p.volume, M_PI * 4 * 10.01, 0.05), "hole tool volume %f", p.volume);
+        CHECK(NEAR(p.bbox_min[2], -10, 0.02), "hole tool goes down %f", p.bbox_min[2]);
+        cad_free(tool);
+    }
+
+    // Revolve a rectangle into a ring.
+    CadSegment r[4] = {0};
+    double rp[4][2] = {{10, 0}, {15, 0}, {15, 5}, {10, 5}};
+    for (int i = 0; i < 4; i++) {
+        r[i].kind = CAD_LINE;
+        r[i].a[0] = rp[i][0];
+        r[i].a[1] = rp[i][1];
+        r[i].b[0] = rp[(i + 1) % 4][0];
+        r[i].b[1] = rp[(i + 1) % 4][1];
+    }
+    int32_t four = 4;
+    CadShape *rf = cad_face(&xy, r, &four, 1);
+    CadShape *ring = cad_revolve(rf, (double[3]){0, 0, 0}, (double[3]){0, 1, 0}, 2 * M_PI);
+    CHECK(ring, "revolve");
+    if (ring) {
+        cad_properties(ring, &p);
+        CHECK(NEAR(p.volume, M_PI * (225 - 100) * 5, 0.5), "ring volume %f", p.volume);
+    }
+
+    // Sweep a circle along an L path, loft square to circle.
+    CadPlane xz = {{0, 0, 0}, {1, 0, 0}, {0, -1, 0}};
+    CadSegment path[2] = {0};
+    path[0].kind = CAD_LINE;
+    path[0].b[1] = 50;
+    path[1].kind = CAD_LINE;
+    path[1].a[1] = 50;
+    path[1].b[0] = 30;
+    path[1].b[1] = 50;
+    CadShape *pw = cad_wire(&xz, path, 2);
+    CHECK(pw, "path");
+    CadSegment circ = {0};
+    circ.kind = CAD_CIRCLE;
+    circ.radius = 3;
+    int32_t one = 1;
+    CadShape *disc = cad_face(&xy, &circ, &one, 1);
+    CadShape *pipe = cad_sweep(disc, pw, 0);
+    CHECK(pipe && cad_solid_count(pipe) == 1, "sweep");
+    CadShape *pipe2 = cad_sweep(disc, pw, 1);
+    CHECK(pipe2, "sweep frenet");
+
+    CadPlane high = {{0, 0, 30}, {1, 0, 0}, {0, 0, 1}};
+    CadSegment sq[4] = {0};
+    double sp[4][2] = {{-10, -10}, {10, -10}, {10, 10}, {-10, 10}};
+    for (int i = 0; i < 4; i++) {
+        sq[i].kind = CAD_LINE;
+        sq[i].a[0] = sp[i][0];
+        sq[i].a[1] = sp[i][1];
+        sq[i].b[0] = sp[(i + 1) % 4][0];
+        sq[i].b[1] = sp[(i + 1) % 4][1];
+    }
+    CadShape *sqf = cad_face(&xy, sq, &four, 1);
+    CadSegment c2 = {0};
+    c2.kind = CAD_CIRCLE;
+    c2.radius = 6;
+    CadShape *cf = cad_face(&high, &c2, &one, 1);
+    const CadShape *secs[2] = {sqf, cf};
+    CadShape *loft = cad_loft(secs, 2, 1, 0);
+    CHECK(loft && cad_solid_count(loft) == 1, "loft");
+
+    // Booleans, mirror, transform, pattern-style copies.
+    CadShape *cyl = cad_cylinder((double[3]){15, 10, -1}, up, 4, 20);
+    CadShape *cut = cad_boolean(box, cyl, CAD_CUT);
+    CHECK(cut, "cut");
+    cad_properties(cut, &p);
+    CHECK(NEAR(p.volume, 9000 - M_PI * 16 * 15, 0.5), "cut volume %f", p.volume);
+    CadShape *mir = cad_mirror(box, (double[3]){0, 0, 0}, (double[3]){1, 0, 0});
+    cad_properties(mir, &p);
+    CHECK(NEAR(p.bbox_min[0], -30, 1e-6), "mirror %f", p.bbox_min[0]);
+    double m[12] = {1, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0};
+    CadShape *moved = cad_transform(box, m);
+    CadShape *both_boxes = cad_boolean(box, moved, CAD_FUSE);
+    CHECK(cad_solid_count(both_boxes) == 2, "two bodies %d", cad_solid_count(both_boxes));
+
+    // Section and split.
+    CadShape *half = cad_section_cut(box, (double[3]){15, 0, 0}, (double[3]){1, 0, 0});
+    cad_properties(half, &p);
+    CHECK(NEAR(p.volume, 4500, 0.1), "section %f", p.volume);
+    CadShape *halves = cad_split(box, (double[3]){10, 0, 0}, (double[3]){1, 0, 0});
+    CHECK(cad_solid_count(halves) == 2, "split");
+    CadShape *curves = cad_section_curves(box, (double[3]){0, 0, 5}, up);
+    CHECK(curves && cad_edge_count(curves) == 4, "section curves");
+
+    // Push/pull the top face.
+    CadShape *taller = cad_offset_face(box, boxtop, 5);
+    cad_properties(taller, &p);
+    CHECK(NEAR(p.bbox_max[2], 20, 1e-6) && NEAR(p.volume, 12000, 0.1), "push %f", p.volume);
+    CadShape *shorter = cad_offset_face(box, boxtop, -5);
+    cad_properties(shorter, &p);
+    CHECK(NEAR(p.volume, 6000, 0.1), "pull %f", p.volume);
+
+    // Mesh with face and edge ids.
+    CadMesh *mesh = cad_mesh(rounded ? rounded : plate, 0.05, 0.3);
+    CHECK(mesh && mesh->triangle_count > 20, "mesh");
+    if (mesh) {
+        int bad = 0;
+        for (int i = 0; i < mesh->triangle_count; i++)
+            if (mesh->triangle_face[i] < 1 || mesh->triangle_face[i] > cad_face_count(rounded ? rounded : plate)) bad++;
+        CHECK(!bad, "triangle faces");
+        CHECK(mesh->edge_starts[mesh->edge_count] == mesh->edge_point_count, "edge offsets");
+        cad_mesh_free(mesh);
+    }
+
+    // Distance and files.
+    CadShape *pt = cad_point((double[3]){0, 0, 50});
+    double a[3], b[3];
+    double d = cad_distance(box, pt, a, b);
+    CHECK(NEAR(d, 35, 1e-6), "distance %f", d);
+    const CadShape *out[2] = {plate, ring};
+    const char *names[2] = {"Plate", "Ring"};
+    CHECK(cad_write_step(out, names, 2, "/tmp/cad_test.step"), "step write");
+    CadShape *back = cad_read_step("/tmp/cad_test.step");
+    CHECK(back && cad_solid_count(back) == 2, "step read");
+    CHECK(cad_write_stl(plate, "/tmp/cad_test.stl", 0.05), "stl");
+    CHECK(cad_write_brep(plate, "/tmp/cad_test.brep") && cad_read_brep("/tmp/cad_test.brep"), "brep");
+
+    // Errors come back as messages, not crashes.
+    CadShape *bad = cad_fillet(box, (int32_t[1]){999}, 1, 1, 0);
+    CHECK(!bad && cad_last_error()[0], "bad edge id gives an error");
+    CadShape *toobig = cad_fillet(box, verticals, 1, 50, 0);
+    CHECK(!toobig, "huge fillet fails cleanly");
+
+    printf("%s (%d failures)\n", failures ? "FAILED" : "ok", failures);
+    return failures ? 1 : 0;
+}

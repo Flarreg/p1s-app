@@ -963,6 +963,7 @@ impl PrinterSession {
     }
 }
 
+mod cad;
 mod demo;
 mod explore;
 mod library;
