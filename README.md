@@ -139,6 +139,18 @@ icon comes from `xtool.yml` and the accent colour from Settings. This route
 hasn't been run end to end yet; the Rust half has been cross-compiled for
 arm64 iOS on Linux.
 
+Theos works too, the same way an earlier version of this app was built.
+Install Theos with its Linux Swift toolchain and put an iOS SDK in
+`$THEOS/sdks`, then:
+
+```sh
+THEOS=/opt/theos scripts/build-ipa-theos.sh   # → ios/build/theos/P1S.ipa
+```
+
+The script rebuilds the Rust library and starts Theos clean every time,
+because Theos doesn't notice a changed library. The icon goes in as loose
+PNGs (ImageMagick makes the sizes if it's installed). Not run end to end yet.
+
 To try the app without the printer, run `p1s-mock --bind 0.0.0.0 …` on a PC
 on the same Wi-Fi and enter its address and custom ports under Advanced.
 
