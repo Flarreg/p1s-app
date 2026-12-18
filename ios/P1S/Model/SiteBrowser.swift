@@ -304,7 +304,11 @@ final class BrowserTab: Identifiable {
     var displayTitle: String { title.isEmpty ? source.name : title }
 
     func reloadOrStop() {
-        isLoading ? webView.stopLoading() : webView.reload()
+        if isLoading {
+            webView.stopLoading()
+        } else {
+            webView.reload()
+        }
     }
 
     func toggleDesktop() {
