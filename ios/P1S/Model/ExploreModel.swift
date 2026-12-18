@@ -51,6 +51,9 @@ final class ExploreModel {
         let text: String
     }
 
+    /// The app's own browser for the sites without an API.
+    let browser: SiteBrowser
+
     private let printer: PrinterModel
     private let library: LibraryModel
     private let explore: Explore
@@ -70,6 +73,10 @@ final class ExploreModel {
         self.settings = settings
         explore = Explore(transport: URLSessionTransport(), settings: settings)
         needsKey = (settings.thingiverseToken ?? "").isEmpty
+        browser = SiteBrowser()
+        browser.onDownload = { [weak self] data, name, page in
+            Task { await self?.importAndPrint(data, fileName: name, pageURL: page) }
+        }
     }
 
     // MARK: Settings
@@ -127,6 +134,12 @@ final class ExploreModel {
             searchError = describe(error)
             canLoadMore = false
         }
+    }
+
+    /// Open a site in the app's browser, at a search for the current query.
+    func browse(_ source: ExploreSource) {
+        guard let url = browseURL(for: source) else { return }
+        browser.open(source, url: url)
     }
 
     func browseURL(for source: ExploreSource) -> URL? {

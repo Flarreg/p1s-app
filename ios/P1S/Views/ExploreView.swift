@@ -6,15 +6,8 @@ struct ExploreView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(Router.self) private var router
     @State private var showSettings = false
-    @State private var browsing: BrowseTarget?
     @State private var confirming: RemoteModel?
     @AppStorage(PrefKey.confirmExplorePrint) private var askFirst = false
-
-    struct BrowseTarget: Identifiable {
-        let source: ExploreSource
-        let url: URL
-        var id: String { source.id }
-    }
 
     private let columns = [GridItem(.adaptive(minimum: 210), spacing: 20, alignment: .top)]
     private let siteColumns = [GridItem(.adaptive(minimum: 250), spacing: 0)]
@@ -50,7 +43,18 @@ struct ExploreView: View {
         .onChange(of: router.incomingModel) { _, _ in takeIncomingModel() }
         .onChange(of: explore.importStage == nil) { _, idle in if idle { takeIncomingModel() } }
         .toolbar {
+            if !explore.browser.tabs.isEmpty {
+                // Back to the sites left open, as they were.
+                Button { explore.browser.isPresented = true } label: {
+                    Label("Open browser", systemImage: "safari")
+                }
+            }
             Button { showSettings = true } label: { Label("Explore settings", systemImage: "gearshape") }
+        }
+        .task {
+            // Start the browser's web processes once the tab has drawn.
+            try? await Task.sleep(for: .seconds(1))
+            explore.browser.prewarm()
         }
     }
 
@@ -58,11 +62,10 @@ struct ExploreView: View {
         @Bindable var explore = explore
         return content
         .sheet(isPresented: $showSettings) { ExploreSettingsView() }
-        .sheet(item: $browsing) { target in
-            SiteBrowserView(source: target.source, start: target.url) { data, name, page in
-                browsing = nil
-                Task { await explore.importAndPrint(data, fileName: name, pageURL: page) }
-            }
+        .fullScreenCover(isPresented: Binding(
+            get: { explore.browser.isPresented }, set: { explore.browser.isPresented = $0 }
+        )) {
+            SiteBrowserView(browser: explore.browser)
         }
         .sheet(item: $explore.pendingReview) { review in
             ReadyToPrintView(review: review)
@@ -198,9 +201,7 @@ struct ExploreView: View {
         LazyVGrid(columns: siteColumns, spacing: 0) {
             ForEach(explore.browserSources, id: \.id) { source in
                 Button {
-                    if let url = explore.browseURL(for: source) {
-                        browsing = BrowseTarget(source: source, url: url)
-                    }
+                    explore.browse(source)
                 } label: {
                     SiteRow(source: source)
                 }

@@ -1,224 +1,296 @@
 import SwiftUI
 import WebKit
 
-/// A model site in an in-app browser.
-///
-/// The person browses and signs in on the site's own pages as they would in
-/// Safari; the app never sees or stores their password. When they tap the
-/// site's Download button and the file is a model (3MF, STL, OBJ, STEP or a
-/// ZIP of them), the browser hands the file to `onDownload` instead of saving it.
+/// The app's own browser, full screen: tabs for the sites that are open, an
+/// address bar that also searches the site, and the usual Safari controls.
+/// Model files the person downloads go straight to the printer.
 struct SiteBrowserView: View {
-    let source: ExploreSource
-    let start: URL
-    let onDownload: (Data, String, String?) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var state = BrowserState()
-
-    // Written out because a private @State with a default value makes the
-    // synthesized memberwise initializer private, and ExploreView calls this.
-    init(source: ExploreSource, start: URL, onDownload: @escaping (Data, String, String?) -> Void) {
-        self.source = source
-        self.start = start
-        self.onDownload = onDownload
-    }
+    @Bindable var browser: SiteBrowser
+    @Environment(ExploreModel.self) private var explore
+    @FocusState private var addressFocused: Bool
+    @State private var address = ""
 
     var body: some View {
-        NavigationStack {
-            WebView(start: start, state: state, onDownload: onDownload)
+        VStack(spacing: 0) {
+            topBar
+            if browser.tabs.count > 1 { tabStrip }
+            Divider()
+            WebContainer(webView: browser.selected?.webView)
                 .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .bottom) {
-                    if let note = state.note {
-                        Label {
-                            Text(note)
-                        } icon: {
-                            if state.downloading {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "checkmark.circle")
-                            }
-                        }
-                        .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                            .glassSurface(in: Capsule())
-                            .padding()
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .animation(.dsSpring, value: state.note)
-                .navigationTitle(source.name)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        Button { state.webView?.goBack() } label: { Image(systemName: "chevron.backward") }
-                            .disabled(!state.canGoBack)
-                        Button { state.webView?.goForward() } label: { Image(systemName: "chevron.forward") }
-                            .disabled(!state.canGoForward)
-                        Spacer()
-                        if state.downloading { ProgressView().transition(.opacity) }
-                        Spacer()
-                        Text("Tap the site's Download button to print")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                .overlay(alignment: .bottom) { noteView }
+                .animation(.dsSpring, value: browser.note)
         }
+        .background(Color(uiColor: .systemBackground))
+        .background { shortcuts }
+        .onChange(of: browser.selectedID) { _, _ in addressFocused = false }
+    }
+
+    // MARK: Top bar
+
+    private var topBar: some View {
+        HStack(spacing: 18) {
+            Button("Done") { browser.isPresented = false }
+                .fontWeight(.semibold)
+            Button { browser.selected?.webView.goBack() } label: {
+                Image(systemName: "chevron.backward")
+            }
+            .disabled(!(browser.selected?.canGoBack ?? false))
+            .accessibilityLabel("Back")
+            Button { browser.selected?.webView.goForward() } label: {
+                Image(systemName: "chevron.forward")
+            }
+            .disabled(!(browser.selected?.canGoForward ?? false))
+            .accessibilityLabel("Forward")
+
+            Spacer(minLength: 8)
+            addressField.frame(maxWidth: 620)
+            Spacer(minLength: 8)
+
+            if let tab = browser.selected {
+                Button { tab.reloadOrStop() } label: {
+                    Image(systemName: tab.isLoading ? "xmark" : "arrow.clockwise")
+                }
+                .accessibilityLabel(tab.isLoading ? "Stop loading" : "Reload")
+                if let url = tab.url {
+                    ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel("Share")
+                }
+            }
+            moreMenu
+        }
+        .font(.system(size: 17, weight: .regular))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private var addressField: some View {
+        let tab = browser.selected
+        return ZStack {
+            TextField(tab.map { "Search \($0.source.name) or enter an address" } ?? "Address", text: $address)
+                .focused($addressFocused)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.webSearch)
+                .submitLabel(.go)
+                .onSubmit {
+                    tab?.go(address)
+                    addressFocused = false
+                }
+                .padding(.leading, 12)
+                .padding(.trailing, 30)
+                .opacity(addressFocused ? 1 : 0)
+            if addressFocused {
+                if !address.isEmpty {
+                    HStack {
+                        Spacer()
+                        Button { address = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear")
+                        .padding(.trailing, 8)
+                    }
+                }
+            } else {
+                // The host alone, as Safari shows it until the field is tapped.
+                HStack(spacing: 5) {
+                    if tab?.isSecure == true {
+                        Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(tab?.host ?? "")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .font(.subheadline)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { beginEditing() }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Address, \(tab?.host ?? "")")
+            }
+        }
+        .frame(height: 36)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(alignment: .bottom) { progressLine(tab) }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func progressLine(_ tab: BrowserTab?) -> some View {
+        if let tab, tab.isLoading, !addressFocused {
+            GeometryReader { geo in
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(width: geo.size.width * max(0.05, tab.progress), height: 2)
+                    .animation(.easeOut(duration: 0.2), value: tab.progress)
+            }
+            .frame(height: 2)
+            .transition(.opacity)
+        }
+    }
+
+    private func beginEditing() {
+        address = browser.selected?.url?.absoluteString ?? ""
+        addressFocused = true
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            if let tab = browser.selected {
+                if let url = tab.url {
+                    Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(url) }
+                    Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+                }
+                Button(tab.contentMode == .desktop ? "Request Mobile Website" : "Request Desktop Website",
+                       systemImage: tab.contentMode == .desktop ? "iphone" : "desktopcomputer") {
+                    tab.toggleDesktop()
+                }
+            }
+            Toggle(isOn: $browser.blocksTrackers) {
+                Label("Block Ads and Trackers", systemImage: "hand.raised")
+            }
+            Divider()
+            Menu("Open Site", systemImage: "plus") { siteButtons }
+            if let tab = browser.selected {
+                Button("Close Tab", systemImage: "xmark", role: .destructive) { browser.close(tab) }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("More")
+    }
+
+    @ViewBuilder
+    private var siteButtons: some View {
+        ForEach(explore.browserSources, id: \.id) { source in
+            Button(source.name) { explore.browse(source) }
+        }
+    }
+
+    // MARK: Tabs
+
+    private var tabStrip: some View {
+        HStack(spacing: 6) {
+            ForEach(browser.tabs) { tab in
+                TabButton(tab: tab, selected: tab.id == browser.selectedID,
+                          select: { browser.select(tab) }, close: { browser.close(tab) })
+            }
+            Menu { siteButtons } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 32, height: 30)
+            }
+            .disabled(browser.tabs.count >= SiteBrowser.maxTabs)
+            .accessibilityLabel("Open another site")
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .background(.bar)
+    }
+
+    // MARK: Notes and keys
+
+    @ViewBuilder
+    private var noteView: some View {
+        if let note = browser.note {
+            Label {
+                Text(note)
+            } icon: {
+                if browser.downloading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.down.circle")
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .glassSurface(in: Capsule())
+            .padding(.bottom, 24)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    /// Safari's keys with a keyboard attached.
+    private var shortcuts: some View {
+        Group {
+            Button("Address") { beginEditing() }.keyboardShortcut("l", modifiers: .command)
+            Button("Reload") { browser.selected?.webView.reload() }.keyboardShortcut("r", modifiers: .command)
+            Button("Back") { browser.selected?.webView.goBack() }.keyboardShortcut("[", modifiers: .command)
+            Button("Forward") { browser.selected?.webView.goForward() }.keyboardShortcut("]", modifiers: .command)
+            Button("Close tab") {
+                if let tab = browser.selected { browser.close(tab) }
+            }
+            .keyboardShortcut("w", modifiers: .command)
+            Button("Close browser") { browser.isPresented = false }.keyboardShortcut(.escape, modifiers: [])
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 }
 
-@MainActor
-@Observable
-final class BrowserState {
-    weak var webView: WKWebView?
-    var canGoBack = false
-    var canGoForward = false
-    var downloading = false
-    var note: String?
+/// One tab in the strip under the toolbar.
+private struct TabButton: View {
+    let tab: BrowserTab
+    let selected: Bool
+    let select: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+            }
+            .buttonStyle(.plain)
+            .opacity(selected ? 1 : 0)
+            .allowsHitTesting(selected)
+            .accessibilityLabel("Close \(tab.source.name)")
+            Text(tab.displayTitle)
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+            if tab.isLoading {
+                ProgressView().controlSize(.mini)
+            } else {
+                Color.clear.frame(width: 20, height: 20)
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, minHeight: 30)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(uiColor: .tertiarySystemFill))
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
 }
 
-private struct WebView: UIViewRepresentable {
-    let start: URL
-    let state: BrowserState
-    let onDownload: (Data, String, String?) -> Void
+/// Shows the selected tab's web view. Switching tabs swaps the view in place,
+/// so a tab's page, scroll position and sign-in stay as they were.
+private struct WebContainer: UIViewRepresentable {
+    let webView: WKWebView?
 
-    func makeCoordinator() -> Coordinator { Coordinator(state: state, onDownload: onDownload) }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        // Keep the person's sign-ins between visits, as Safari would.
-        config.websiteDataStore = .default()
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
-        view.allowsBackForwardNavigationGestures = true
-        state.webView = view
-        view.load(URLRequest(url: start))
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .systemBackground
         return view
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {}
-
-    @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKDownloadDelegate {
-        private let state: BrowserState
-        private let onDownload: (Data, String, String?) -> Void
-        private struct Pending {
-            var url: URL?
-            var name = ""
-            let page: String?
-        }
-        private var files: [ObjectIdentifier: Pending] = [:]
-        /// Same limit as the Rust side (`MAX_DOWNLOAD`, 500 MB).
-        static let maxBytes: Int64 = 500 * 1024 * 1024
-
-        init(state: BrowserState, onDownload: @escaping (Data, String, String?) -> Void) {
-            self.state = state
-            self.onDownload = onDownload
-        }
-
-        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            // A note about an earlier download stops applying once the person moves on.
-            if !state.downloading { state.note = nil }
-        }
-
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            state.canGoBack = webView.canGoBack
-            state.canGoForward = webView.canGoForward
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            // <a download> links and blob: downloads.
-            if action.shouldPerformDownload { return .download }
-            // Only web pages; let iOS open mailto:, app links and so on.
-            guard let scheme = action.request.url?.scheme?.lowercased(),
-                  ["https", "http", "blob", "data", "about"].contains(scheme) else { return .cancel }
-            return .allow
-        }
-
-        func webView(_ webView: WKWebView,
-                     decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-            let http = response.response as? HTTPURLResponse
-            let disposition = http?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
-            let name = response.response.suggestedFilename ?? response.response.url?.lastPathComponent ?? ""
-            let isModel = exploreIsModelDownload(fileName: name, mimeType: response.response.mimeType)
-            if isModel && (disposition.hasPrefix("attachment") || !response.canShowMIMEType) {
-                return .download
-            }
-            if !response.canShowMIMEType {
-                state.note = "That file isn't a model this app can print"
-                return .cancel
-            }
-            return .allow
-        }
-
-        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-            start(download, page: webView.url)
-        }
-
-        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-            start(download, page: webView.url)
-        }
-
-        private func start(_ download: WKDownload, page: URL?) {
-            download.delegate = self
-            state.downloading = true
-            state.note = "Downloading…"
-            files[ObjectIdentifier(download)] = Pending(page: page?.absoluteString)
-        }
-
-        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
-                      suggestedFilename: String) async -> URL? {
-            let name = suggestedFilename.isEmpty ? "model" : suggestedFilename
-            guard exploreIsModelDownload(fileName: name, mimeType: response.mimeType) else {
-                files[ObjectIdentifier(download)] = nil
-                state.downloading = !files.isEmpty
-                state.note = "\(name) isn't a model this app can print"
-                return nil
-            }
-            if response.expectedContentLength > Self.maxBytes {
-                files[ObjectIdentifier(download)] = nil
-                state.downloading = !files.isEmpty
-                state.note = "\(name) is too big to print from the iPad"
-                return nil
-            }
-            let folder = FileManager.default.temporaryDirectory
-                .appendingPathComponent("explore-\(UUID().uuidString)", isDirectory: true)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            // Only the last part of the name, and never "/", "." or "..".
-            let last = (name as NSString).lastPathComponent
-            let safe = ["", "/", ".", ".."].contains(last) ? "model" : last
-            let url = folder.appendingPathComponent(safe)
-            files[ObjectIdentifier(download), default: Pending(page: nil)].url = url
-            files[ObjectIdentifier(download), default: Pending(page: nil)].name = name
-            return url
-        }
-
-        func downloadDidFinish(_ download: WKDownload) {
-            // Two downloads can run at once; the spinner stays for the other.
-            let file = files.removeValue(forKey: ObjectIdentifier(download))
-            state.downloading = !files.isEmpty
-            guard let file, let url = file.url else { return }
-            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-            // The server may not have sent a length; check what actually arrived.
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard Int64(size) <= Self.maxBytes else {
-                state.note = "\(file.name) is too big to print from the iPad"
-                return
-            }
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-                state.note = "Couldn't read the download"
-                return
-            }
-            state.note = nil
-            onDownload(data, file.name, file.page)
-        }
-
-        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-            let url = files.removeValue(forKey: ObjectIdentifier(download))?.url
-            state.downloading = !files.isEmpty
-            if let url {
-                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-            }
-            state.note = "Download failed: \(error.localizedDescription)"
-        }
+    func updateUIView(_ container: UIView, context: Context) {
+        guard container.subviews.first !== webView else { return }
+        container.subviews.forEach { $0.removeFromSuperview() }
+        guard let webView else { return }
+        webView.frame = container.bounds
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(webView)
     }
 }
