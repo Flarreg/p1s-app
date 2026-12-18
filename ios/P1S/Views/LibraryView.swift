@@ -72,7 +72,7 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label("No saved models yet", systemImage: "star.square.on.square")
                     } description: {
-                        Text("Add sliced .3mf files here to reprint them, keep favorites and queue several prints.")
+                        Text("Add 3MF, STL, STEP or other model files here to reprint them, keep favorites and queue several prints.")
                     } actions: {
                         Button("Add a file") { showImporter = true }.primaryActionStyle()
                     }

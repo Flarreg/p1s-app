@@ -350,6 +350,10 @@ const MAX_FRAME: usize = 8 * 1024 * 1024;
 const DETECT_WIDTH: usize = 640;
 /// TLS handshakes that take longer than this are dropped.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Connections open at once. A phone or two needs a handful; the cap keeps
+/// something on the network that opens thousands from using up memory and
+/// file handles.
+const MAX_CONNECTIONS: usize = 64;
 
 /// Shared state for every connection.
 pub struct Server {
@@ -382,11 +386,18 @@ impl Server {
         listener: TcpListener,
         tls: Option<tokio_rustls::TlsAcceptor>,
     ) -> std::io::Result<()> {
+        let open = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         loop {
             let (stream, peer) = listener.accept().await?;
+            // Over the cap: close at once rather than queue.
+            let Ok(permit) = open.clone().try_acquire_owned() else {
+                drop(stream);
+                continue;
+            };
             let me = self.clone();
             let tls = tls.clone();
             tokio::spawn(async move {
+                let _permit = permit;
                 let result = match tls {
                     Some(acceptor) => match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
                         Ok(Ok(s)) => me.connection(s).await,
