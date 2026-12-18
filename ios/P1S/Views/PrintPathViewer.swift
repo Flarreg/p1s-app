@@ -271,6 +271,7 @@ struct PrintPathViewer: UIViewRepresentable {
             guard let path, !path.layers.isEmpty, let below, let current else { return }
             let layer = min(max(cursor.layer, 0), path.layers.count - 1)
             let (start, count) = path.drawn(at: PathCursor(layer: layer, progress: cursor.progress))
+            let remap = remap
             let mapped = { (i: Int) -> Int in
                 guard let remap else { return i }
                 return Int(remap[min(max(i, 0), remap.count - 1)])

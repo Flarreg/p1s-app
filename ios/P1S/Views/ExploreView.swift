@@ -19,9 +19,15 @@ struct ExploreView: View {
     private let columns = [GridItem(.adaptive(minimum: 210), spacing: 20, alignment: .top)]
     private let siteColumns = [GridItem(.adaptive(minimum: 250), spacing: 0)]
 
+    // The modifiers are split into steps so the compiler can type-check
+    // each one quickly.
     var body: some View {
+        printAlerts(on: printDialogs(on: sheets(on: page)))
+    }
+
+    private var page: some View {
         @Bindable var explore = explore
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 activity
                 thingiverse
@@ -46,6 +52,11 @@ struct ExploreView: View {
         .toolbar {
             Button { showSettings = true } label: { Label("Explore settings", systemImage: "gearshape") }
         }
+    }
+
+    private func sheets(on content: some View) -> some View {
+        @Bindable var explore = explore
+        return content
         .sheet(isPresented: $showSettings) { ExploreSettingsView() }
         .sheet(item: $browsing) { target in
             SiteBrowserView(source: target.source, start: target.url) { data, name, page in
@@ -57,6 +68,10 @@ struct ExploreView: View {
             ReadyToPrintView(review: review)
         }
         .dsHaptic(.success, trigger: explore.justSent.count) { old, new in new > old }
+    }
+
+    private func printDialogs(on content: some View) -> some View {
+        content
         .confirmationDialog("Print this model?", isPresented: Binding(
             get: { confirming != nil }, set: { if !$0 { confirming = nil } }
         ), titleVisibility: .visible, presenting: confirming) { model in
@@ -73,6 +88,10 @@ struct ExploreView: View {
         } message: { warning in
             Text(warning.text + "\n\n\(warning.model.name) is saved in your library.")
         }
+    }
+
+    private func printAlerts(on content: some View) -> some View {
+        content
         .alert("This file needs slicing", isPresented: Binding(
             get: { explore.needsSlicer != nil }, set: { if !$0 { explore.needsSlicer = nil } }
         ), presenting: explore.needsSlicer) { _ in

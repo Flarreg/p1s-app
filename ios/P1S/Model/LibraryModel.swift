@@ -45,9 +45,9 @@ final class LibraryModel {
     /// Favourites, renames and queue moves can be undone.
     let history: UndoHistory
 
-    init(printer: PrinterModel, history: UndoHistory = UndoHistory()) {
+    init(printer: PrinterModel, history: UndoHistory? = nil) {
         self.printer = printer
-        self.history = history
+        self.history = history ?? UndoHistory()
         open()
         printer.onStatusChange = { [weak self] in self?.statusChanged() }
     }
