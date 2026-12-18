@@ -123,6 +123,22 @@ brew install xcodegen
 scripts/build-ios.sh          # → ios/build/P1S.ipa
 ```
 
+On Linux (for example Arch), [xtool](https://github.com/xtool-org/xtool)
+can build the same IPA. It needs the Swift toolchain (6.1 or newer), xtool,
+and the iOS SDK, which `xtool setup` unpacks from an `Xcode.xip` you
+download with your own Apple ID. Then:
+
+```sh
+sudo pacman -S clang llvm           # plus rustup, and swift-bin from the AUR
+xtool setup                         # once; points it at Xcode.xip
+scripts/build-ipa-linux.sh          # → ios/build/linux/P1S.ipa
+```
+
+The Linux build leaves out the asset catalog (Linux has no `actool`), so the
+icon comes from `xtool.yml` and the accent colour from Settings. This route
+hasn't been run end to end yet; the Rust half has been cross-compiled for
+arm64 iOS on Linux.
+
 To try the app without the printer, run `p1s-mock --bind 0.0.0.0 …` on a PC
 on the same Wi-Fi and enter its address and custom ports under Advanced.
 

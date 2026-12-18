@@ -1,0 +1,7 @@
+# xtool build settings (https://github.com/xtool-org/xtool), used by
+# scripts/build-ipa-linux.sh.
+version: 1
+bundleID: app.p1s.control
+product: P1S
+infoPath: build/linux/Info.plist
+iconPath: P1S/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png

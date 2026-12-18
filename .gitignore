@@ -5,3 +5,5 @@
 /ios/P1S.xcodeproj
 /ios/Frameworks
 /ios/P1S/Bridge/p1s_ffi.swift
+/ios/xtool
+/ios/.build
