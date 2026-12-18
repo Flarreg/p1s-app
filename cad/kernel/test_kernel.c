@@ -261,6 +261,39 @@ int main(void) {
     CHECK(iso && iso->hidden_count > 0, "iso view has hidden lines");
     cad_drawing_free(iso);
 
+    // Surfaces: six box faces sewn back together make a solid of the same volume.
+    {
+        int nf = cad_face_count(box);
+        const CadShape *faces[6];
+        CadShape *own[6];
+        for (int i = 0; i < nf && i < 6; i++) { own[i] = cad_sub_face(box, i + 1); faces[i] = own[i]; }
+        CHECK(cad_is_surface(own[0]) && !cad_is_surface(box), "surface test");
+        CadShape *sewn = cad_sew(faces, 6, 1e-3, 1);
+        CHECK(sewn && cad_solid_count(sewn) == 1, "sew to solid");
+        if (sewn) {
+            cad_properties(sewn, &p);
+            CHECK(NEAR(p.volume, 30 * 20 * 15, 1e-3), "sewn volume %f", p.volume);
+        }
+        // Patch: the four edges of the top face fill back into a face.
+        int32_t top_edges[16];
+        int top = -1;
+        for (int i = 1; i <= nf; i++) {
+            CadFaceInfo fi;
+            if (cad_face_info(box, i, &fi) && fi.centroid[2] > 14.9) top = i;
+        }
+        int ne = top > 0 ? cad_face_edges(box, top, top_edges, 16) : 0;
+        const CadShape *owners[16];
+        for (int i = 0; i < ne; i++) owners[i] = box;
+        CadShape *patch = ne == 4 ? cad_fill(owners, top_edges, 4) : NULL;
+        CHECK(patch && cad_is_surface(patch), "patch %d edges", ne);
+        if (patch) {
+            cad_properties(patch, &p);
+            CHECK(NEAR(p.area, 600, 1), "patch area %f", p.area);
+        }
+        CadShape *thick = patch ? cad_thicken(patch, 2) : NULL;
+        CHECK(thick && cad_solid_count(thick) == 1, "thicken patch");
+    }
+
     // Errors come back as messages, not crashes.
     CadShape *bad = cad_fillet(box, (int32_t[1]){999}, 1, 1, 0);
     CHECK(!bad && cad_last_error()[0], "bad edge id gives an error");

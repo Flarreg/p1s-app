@@ -117,7 +117,7 @@ struct EditSession: Equatable {
 
 enum PickField: String, Equatable {
     case profile, profiles, path, axis, edges, faces, face, plane, bodies, target, tools, features, direction, direction2
-    case jointMoving, jointFixed
+    case jointMoving, jointFixed, curves
 }
 
 struct CadDocSummary: Codable, Identifiable, Equatable {
@@ -363,7 +363,7 @@ final class CadStore {
         let d = buildDoc
         let start = Date()
         let hiddenBodies = d.hiddenBodies, names = d.bodyNames, colors = d.bodyColors
-        let showAllSketches = edit.map { [PickField.profile, .profiles, .path, .axis, .plane].contains($0.field) } ?? false
+        let showAllSketches = edit.map { [PickField.profile, .profiles, .path, .axis, .plane, .curves].contains($0.field) } ?? false
         let hiddenSketches = showAllSketches ? Set<UUID>() : d.hiddenSketches
         let editingID = edit?.feature.id
         let cache = meshCache
@@ -627,6 +627,8 @@ final class CadStore {
         case .revolve(let x): consumed = [x.profile.sketch]
         case .sweep(let x): consumed = [x.profile.sketch] + (x.path.map { [$0] } ?? [])
         case .loft(let x): consumed = x.profiles.map(\.sketch)
+        case .sheetMetal(let x): consumed = [x.profile.sketch]
+        case .surface(let x): consumed = x.sketches
         default: break
         }
         if let i = e.index {
@@ -744,7 +746,11 @@ final class CadStore {
         let shapes = bodies.map { ($0.name, $0.shape, $0.properties) }
         return try await Kernel.run {
             try shapes.map { name, shape, props in
-                guard shape.solidCount > 0 else { throw CadError(message: "\(name) isn't a closed solid") }
+                guard shape.solidCount > 0 else {
+                    throw CadError(message: shape.isSurface
+                        ? "\(name) is a surface. Thicken it, or sew it closed, so it can be printed."
+                        : "\(name) isn't a closed solid")
+                }
                 let diag = props.map { simd_length($0.size) } ?? 100
                 let m = try Kernel.mesh(shape, linear: min(max(diag * 0.0005, 0.005), 0.05), angular: 0.15)
                 let pos = m.positions.withUnsafeBufferPointer { Data(buffer: $0) }

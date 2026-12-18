@@ -201,6 +201,7 @@ struct CadView: View {
         case .features: return "Tap features in the history"
         case .jointMoving: return "Tap a face or edge on the part that moves"
         case .jointFixed: return "Tap a face or edge on the part it attaches to"
+        case .curves: return "Tap a curve in each sketch to use"
         }
     }
 
@@ -333,6 +334,8 @@ struct CadView: View {
                         extra: [.box, .cylinder, .sphere, .cone, .torus])
             featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .pushPull, .split, .combine, .move])
             featureMenu("Pattern", "square.grid.3x3", [.pattern, .mirror])
+            featureMenu("Surface", "water.waves", [.surfaceExtrude, .surfaceRevolve, .surfaceLoft, .patch, .sew, .thicken])
+            featureMenu("Sheet Metal", "rectangle.portrait.and.arrow.forward", [.sheetMetal])
             Button { store.start(.joint) } label: { Label("Joint", systemImage: "link") }
                 .help("Place one body against another with a joint")
                 .disabled(store.edit != nil || store.scene.bodies.count < 2)

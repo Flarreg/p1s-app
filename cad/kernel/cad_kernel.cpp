@@ -16,6 +16,11 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepOffsetAPI_MakeFilling.hxx>
+#include <ShapeFix_Solid.hxx>
+#include <BRepCheck_Analyzer.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
@@ -722,6 +727,57 @@ CadShape *cad_thicken(const CadShape *s, double thickness) {
         if (!m.IsDone()) throw Standard_Failure("thicken");
         return wrap(m.Shape());
     });
+}
+
+CadShape *cad_sew(const CadShape *const *shapes, int32_t count, double tolerance, int32_t make_solid) {
+    return guard("Sew", [&]() -> CadShape * {
+        if (count < 1) throw Standard_Failure("nothing to sew");
+        BRepBuilderAPI_Sewing sew(tolerance > 0 ? tolerance : 1e-3);
+        for (int32_t i = 0; i < count; i++) sew.Add(shapes[i]->shape);
+        sew.Perform();
+        TopoDS_Shape out = sew.SewedShape();
+        if (out.IsNull()) throw Standard_Failure("the faces don't meet");
+        if (make_solid) {
+            for (TopExp_Explorer e(out, TopAbs_SHELL); e.More(); e.Next()) {
+                const TopoDS_Shell &shell = TopoDS::Shell(e.Current());
+                if (!BRep_Tool::IsClosed(shell)) continue;
+                BRepBuilderAPI_MakeSolid ms(shell);
+                if (!ms.IsDone()) continue;
+                ShapeFix_Solid fix(ms.Solid());
+                fix.Perform();
+                TopoDS_Shape solid = fix.Solid();
+                GProp_GProps g;
+                BRepGProp::VolumeProperties(solid, g);
+                if (g.Mass() < 0) solid.Reverse();
+                return wrap(solid);
+            }
+        }
+        return wrap(out);
+    });
+}
+
+CadShape *cad_fill(const CadShape *const *shapes, const int32_t *edges, int32_t count) {
+    return guard("Patch", [&]() -> CadShape * {
+        if (count < 1) throw Standard_Failure("pick the boundary edges");
+        BRepOffsetAPI_MakeFilling fill;
+        for (int32_t i = 0; i < count; i++) {
+            TopTools_IndexedMapOfShape map;
+            TopExp::MapShapes(shapes[i]->shape, TopAbs_EDGE, map);
+            if (edges[i] < 1 || edges[i] > map.Extent()) throw Standard_Failure("an edge is missing");
+            fill.Add(TopoDS::Edge(map(edges[i])), GeomAbs_C0);
+        }
+        fill.Build();
+        if (!fill.IsDone()) throw Standard_Failure("the edges don't close a loop");
+        return wrap(fill.Shape());
+    });
+}
+
+int32_t cad_is_surface(const CadShape *s) {
+    if (!s || s->shape.IsNull()) return 0;
+    TopExp_Explorer solids(s->shape, TopAbs_SOLID);
+    if (solids.More()) return 0;
+    TopExp_Explorer faces(s->shape, TopAbs_FACE);
+    return faces.More() ? 1 : 0;
 }
 
 int32_t cad_face_count(const CadShape *s) {

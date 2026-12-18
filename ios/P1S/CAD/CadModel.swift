@@ -586,6 +586,11 @@ enum FeatureKind: Codable, Equatable {
     case importSTEP(ImportFeature)
     case plane(PlaneFeature)
     case joint(JointFeature)
+    case sheetMetal(SheetMetalFeature)
+    case surface(SurfaceFeature)
+    case patch(PatchFeature)
+    case sew(SewFeature)
+    case thicken(ThickenFeature)
 
     var typeName: String {
         switch self {
@@ -608,6 +613,11 @@ enum FeatureKind: Codable, Equatable {
         case .importSTEP: "Import"
         case .plane: "Plane"
         case .joint(let j): "\(j.kind.title) joint"
+        case .sheetMetal: "Sheet metal"
+        case .surface(let x): "\(x.kind.title) surface"
+        case .patch: "Patch"
+        case .sew: "Sew"
+        case .thicken: "Thicken"
         }
     }
 
@@ -632,6 +642,11 @@ enum FeatureKind: Codable, Equatable {
         case .importSTEP: "square.and.arrow.down"
         case .plane: "square.dashed"
         case .joint: "link"
+        case .sheetMetal: "rectangle.portrait.and.arrow.forward"
+        case .surface: "water.waves"
+        case .patch: "square.dashed.inset.filled"
+        case .sew: "needle"
+        case .thicken: "square.stack.3d.up"
         }
     }
 

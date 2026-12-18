@@ -33,6 +33,8 @@ final class BRep: @unchecked Sendable {
     var faceCount: Int { Int(cad_face_count(raw)) }
     var edgeCount: Int { Int(cad_edge_count(raw)) }
     var vertexCount: Int { Int(cad_vertex_count(raw)) }
+    /// Faces or shells with no solid: a surface body.
+    var isSurface: Bool { cad_is_surface(raw) != 0 }
 }
 
 @inline(__always) func v3(_ t: (Double, Double, Double)) -> V3 { V3(t.0, t.1, t.2) }
@@ -260,6 +262,25 @@ enum Kernel {
 
     static func thicken(_ s: BRep, thickness: Double) throws -> BRep {
         try BRep.take(cad_thicken(s.raw, thickness), "Thicken")
+    }
+
+    /// Sews faces and shells that meet within `tolerance` into one shell, or
+    /// a solid when it closes and `solid` is set.
+    static func sew(_ shapes: [BRep], tolerance: Double, solid: Bool) throws -> BRep {
+        let raws: [OpaquePointer?] = shapes.map { $0.raw }
+        return try withExtendedLifetime(shapes) {
+            try BRep.take(cad_sew(raws, Int32(raws.count), tolerance, solid ? 1 : 0), "Sew")
+        }
+    }
+
+    /// A surface filling a closed loop of edges, each given by its body and
+    /// edge number.
+    static func fill(_ edges: [(shape: BRep, edge: Int)]) throws -> BRep {
+        let raws: [OpaquePointer?] = edges.map { $0.shape.raw }
+        let ids = edges.map { Int32($0.edge) }
+        return try withExtendedLifetime(edges.map(\.shape)) {
+            try BRep.take(cad_fill(raws, ids, Int32(raws.count)), "Patch")
+        }
     }
 
     static func fix(_ s: BRep) throws -> BRep {

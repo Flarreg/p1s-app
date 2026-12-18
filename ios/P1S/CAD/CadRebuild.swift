@@ -282,6 +282,21 @@ final class CadBuilder: @unchecked Sendable {
         case .joint(let j):
             try applyJoint(j, &s)
 
+        case .sheetMetal(let m):
+            try record(f, try sheetMetalBody(m, s), op: .newBody, state: &s)
+
+        case .surface(let x):
+            try record(f, try surfaceBody(x, s), op: .newBody, state: &s)
+
+        case .patch(let p):
+            try record(f, try patchBody(p, s), op: .newBody, state: &s)
+
+        case .sew(let w):
+            try applySew(w, &s)
+
+        case .thicken(let t):
+            try applyThicken(t, &s)
+
         case .importSTEP(let imp):
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(f.id.uuidString).step")
             try imp.data.write(to: url)

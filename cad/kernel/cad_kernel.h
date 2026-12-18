@@ -101,6 +101,14 @@ CadShape *cad_section_curves(const CadShape *s, const double point[3], const dou
 CadShape *cad_split(const CadShape *s, const double point[3], const double normal[3]);
 /// Thickens a face or shell into a solid.
 CadShape *cad_thicken(const CadShape *s, double thickness);
+/* Sews faces and shells within `tolerance` into one shell; with make_solid,
+ * a closed result becomes a solid. */
+CadShape *cad_sew(const CadShape *const *shapes, int32_t count, double tolerance, int32_t make_solid);
+/* A surface filling a closed boundary; edge i is edge number edges[i] of
+ * shapes[i]. */
+CadShape *cad_fill(const CadShape *const *shapes, const int32_t *edges, int32_t count);
+/* Whether a shape holds only faces and shells, no solid. */
+int32_t cad_is_surface(const CadShape *s);
 
 /// Topology for picking and references.
 int32_t cad_face_count(const CadShape *s);

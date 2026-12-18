@@ -10,6 +10,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
     case pattern, mirror, combine, split, move
     case box, cylinder, sphere, cone, torus
     case plane, joint
+    case sheetMetal, surfaceExtrude, surfaceRevolve, surfaceLoft, patch, sew, thicken
 
     var id: String { rawValue }
 
@@ -36,6 +37,13 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .torus: "Torus"
         case .plane: "Construction Plane"
         case .joint: "Joint"
+        case .sheetMetal: "Plate and Flanges"
+        case .surfaceExtrude: "Extrude Surface"
+        case .surfaceRevolve: "Revolve Surface"
+        case .surfaceLoft: "Loft Surface"
+        case .patch: "Patch"
+        case .sew: "Sew"
+        case .thicken: "Thicken"
         }
     }
 
@@ -64,6 +72,13 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .torus: .primitive(PrimitiveFeature(kind: .torus))
         case .plane: .plane(PlaneFeature())
         case .joint: .joint(JointFeature())
+        case .sheetMetal: .sheetMetal(SheetMetalFeature(profile: profile))
+        case .surfaceExtrude: .surface(SurfaceFeature(kind: .extrude))
+        case .surfaceRevolve: .surface(SurfaceFeature(kind: .revolve))
+        case .surfaceLoft: .surface(SurfaceFeature(kind: .loft))
+        case .patch: .patch(PatchFeature())
+        case .sew: .sew(SewFeature())
+        case .thicken: .thicken(ThickenFeature())
         }
     }
 }
@@ -92,8 +107,33 @@ extension CadStore {
         var kind = new.kind(profile: profile)
         var field: PickField?
         switch kind {
-        case .extrude, .revolve, .sweep:
+        case .extrude, .revolve, .sweep, .sheetMetal:
             field = profile.isEmpty ? .profile : nil
+        case .surface(var x):
+            let fromPicks = picks.compactMap { p -> UUID? in
+                switch p {
+                case .sketchLine(let s, _), .region(let s, _): return s
+                default: return nil
+                }
+            }
+            var seen = Set<UUID>()
+            x.sketches = fromPicks.filter { seen.insert($0).inserted }
+            if x.kind != .loft { x.sketches = Array(x.sketches.prefix(1)) }
+            if x.kind == .revolve, let s = x.sketches.first { x.axis = .sketchY(s) }
+            kind = .surface(x)
+            field = x.kind == .loft || x.sketches.isEmpty ? .curves : nil
+        case .patch(var x):
+            x.edges = edges
+            kind = .patch(x)
+            field = .edges
+        case .sew(var x):
+            x.bodies = bodies.isEmpty ? scene.bodies.filter { $0.shape.isSurface && !$0.hidden }.map(\.id) : bodies
+            kind = .sew(x)
+            field = .bodies
+        case .thicken(var x):
+            x.bodies = bodies.isEmpty ? scene.bodies.filter { $0.shape.isSurface && !$0.hidden }.map(\.id) : bodies
+            kind = .thicken(x)
+            field = x.bodies.isEmpty ? .bodies : nil
         case .loft(var x):
             let bySketch = Dictionary(grouping: regions, by: { $0.0 })
             x.profiles = bySketch.map { ProfileRef(sketch: $0.key, points: $0.value.map { $0.1 }) }
@@ -193,6 +233,7 @@ extension CadStore {
         case .bodies, .target, .tools: return .bodies
         case .features: return []
         case .jointMoving, .jointFixed: return [.faces, .edges]
+        case .curves: return [.sketchLines, .regions]
         }
     }
 
@@ -258,6 +299,39 @@ extension CadStore {
                 }
             }
             kind = .loft(x)
+        case (.profile, .sheetMetal(var x)):
+            if case .region(let s, let pt) = pick {
+                if x.profile.sketch != s { x.flanges = [] }
+                x.profile = ProfileRef(sketch: s, points: [pt])
+                nextField = nil
+            }
+            kind = .sheetMetal(x)
+        case (.curves, .surface(var x)):
+            switch pick {
+            case .sketchLine(let s, _), .region(let s, _):
+                if x.kind == .loft {
+                    toggle(&x.sketches, s)
+                } else {
+                    let changed = x.sketches.first != s
+                    x.sketches = [s]
+                    if changed, x.kind == .revolve { x.axis = .sketchY(s) }
+                    nextField = nil
+                }
+            default: break
+            }
+            kind = .surface(x)
+        case (.axis, .surface(var x)):
+            if let a = axis() { x.axis = a; nextField = nil }
+            kind = .surface(x)
+        case (.edges, .patch(var x)):
+            if case .edge(let b, let ed) = pick, let r = edgeRef(b, ed) { toggle(&x.edges, r) }
+            kind = .patch(x)
+        case (.bodies, .sew(var x)):
+            if let b = pick.body { toggle(&x.bodies, b) }
+            kind = .sew(x)
+        case (.bodies, .thicken(var x)):
+            if let b = pick.body { toggle(&x.bodies, b) }
+            kind = .thicken(x)
         case (.path, .sweep(var x)):
             switch pick {
             case .sketchLine(let s, _), .region(let s, _): x.path = s
@@ -407,6 +481,8 @@ extension CadStore {
 
 struct CadInspector: View {
     let store: CadStore
+    @State private var flatFile: ExportFile?
+    @State private var flatError: String?
 
     var body: some View {
         if let e = store.edit {
@@ -425,6 +501,10 @@ struct CadInspector: View {
             }
             .frame(width: 330)
             .background(Color(uiColor: .systemGroupedBackground))
+            .sheet(item: $flatFile) { file in ShareSheet(url: file.url).ignoresSafeArea() }
+            .alert("Couldn't export the flat pattern", isPresented: Binding(get: { flatError != nil }, set: { if !$0 { flatError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(flatError ?? "") }
         }
     }
 
@@ -468,6 +548,11 @@ struct CadInspector: View {
         case .move(let x): !x.bodies.isEmpty
         case .plane(let x): x.kind != .midplane || x.faces.count == 2
         case .joint(let x): x.moving.isSet && x.fixed.isSet
+        case .sheetMetal(let x): !x.profile.isEmpty
+        case .surface(let x): x.kind == .loft ? x.sketches.count >= 2 : !x.sketches.isEmpty
+        case .patch(let x): x.edges.count >= 2
+        case .sew(let x): !x.bodies.isEmpty
+        case .thicken(let x): !x.bodies.isEmpty
         default: true
         }
     }
@@ -704,6 +789,29 @@ struct CadInspector: View {
         case .joint(let v):
             let x = bind(v, { .joint($0) }, { guard case .joint(let y) = $0 else { return nil }; return y })
             jointContent(v, x, e)
+        case .sheetMetal(let v):
+            let x = bind(v, { .sheetMetal($0) }, { guard case .sheetMetal(let y) = $0 else { return nil }; return y })
+            sheetMetalContent(v, x, e)
+        case .surface(let v):
+            let x = bind(v, { .surface($0) }, { guard case .surface(let y) = $0 else { return nil }; return y })
+            surfaceContent(v, x, e)
+        case .patch(let v):
+            Section {
+                pickRow("Boundary", v.edges.isEmpty ? "Tap edges" : count(v.edges.count, "edge"), .edges, e)
+            } footer: { Text("Tap every edge around the opening. The patch is a new surface body; sew it to close a shape.") }
+        case .sew(let v):
+            let x = bind(v, { .sew($0) }, { guard case .sew(let y) = $0 else { return nil }; return y })
+            Section {
+                pickRow("Surfaces", v.bodies.isEmpty ? "Tap bodies" : count(v.bodies.count, "body"), .bodies, e)
+                NumberField(title: "Gap tolerance", value: x.tolerance, key: "tolerance")
+                Toggle("Make a solid when closed", isOn: x.solid)
+            } footer: { Text("Edges closer than the tolerance are joined into one.") }
+        case .thicken(let v):
+            let x = bind(v, { .thicken($0) }, { guard case .thicken(let y) = $0 else { return nil }; return y })
+            Section {
+                pickRow("Surfaces", v.bodies.isEmpty ? "Tap bodies" : count(v.bodies.count, "body"), .bodies, e)
+                NumberField(title: "Thickness", value: x.thickness, allowNegative: true, key: "thickness")
+            } footer: { Text("A negative thickness grows the solid to the other side of the surface.") }
         case .sketch, .importSTEP:
             EmptyView()
         }
@@ -966,6 +1074,129 @@ extension CadInspector {
                                 unit: v.kind.drivesAngle ? "°" : "mm", allowNegative: true)
                 }
             }
+        }
+    }
+}
+
+// MARK: - Sheet metal and surfaces
+
+extension CadInspector {
+    @ViewBuilder
+    fileprivate func sheetMetalContent(_ v: SheetMetalFeature, _ x: Binding<SheetMetalFeature>, _ e: EditSession) -> some View {
+        Section("Plate") {
+            pickRow("Region", profileSummary(v.profile), .profile, e)
+            NumberField(title: "Thickness", value: x.thickness, key: "thickness")
+            Toggle("Flip side", isOn: x.flip)
+        }
+        Section {
+            NumberField(title: "Bend radius", value: x.bendRadius, key: "bendRadius")
+            NumberField(title: "K-factor", value: x.kFactor, unit: "", key: "kFactor")
+        } header: {
+            Text("Bends")
+        } footer: {
+            Text("The K-factor places the neutral line through the thickness: about 0.44 for mild steel, 0.40 for aluminium, 0.33 for a tight bend in soft metal.")
+        }
+        let edges = store.sheetRegion(v).map(SheetMetal.edges(of:)) ?? []
+        Section {
+            if edges.isEmpty {
+                Text(v.profile.isEmpty ? "Pick the plate's region first." : "The region has no straight edges.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(edges.enumerated()), id: \.offset) { i, edge in
+                let index = v.flanges.firstIndex { SheetMetal.edge(for: $0, in: edges) == edge }
+                Toggle(isOn: Binding(
+                    get: { index != nil },
+                    set: { on in
+                        if on, index == nil {
+                            x.wrappedValue.flanges.append(SheetFlange(at: edge.mid))
+                        } else if !on, let k = index, x.wrappedValue.flanges.indices.contains(k) {
+                            x.wrappedValue.flanges.remove(at: k)
+                        }
+                    }
+                )) {
+                    Text("Edge \(i + 1)") + Text("  \(Format.mm(edge.length))").foregroundStyle(.secondary)
+                }
+                if let k = index, v.flanges.indices.contains(k) {
+                    let f = flangeBinding(x, k)
+                    NumberField(title: "Length", value: f.length, key: "flanges.\(k).length")
+                    NumberField(title: "Angle", value: f.angle, unit: "°", key: "flanges.\(k).angle")
+                    Picker("Direction", selection: f.down) {
+                        Text("Up").tag(false)
+                        Text("Down").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    NumberField(title: "End relief", value: f.inset, zeroText: "None", key: "flanges.\(k).inset")
+                }
+            }
+        } header: {
+            Text("Flanges")
+        } footer: {
+            Text("Length is the straight part past the bend. End relief keeps neighbouring flanges from touching at corners.")
+        }
+        Section("Flat pattern") {
+            Toggle("Show flat", isOn: x.flat)
+            if let region = store.sheetRegion(v) {
+                let pattern = SheetMetal.flatPattern(v, region: region)
+                if let size = SheetMetal.flatSize(pattern.outline) {
+                    LabeledContent("Blank size", value: "\(Format.number(size.x, digits: 2)) × \(Format.number(size.y, digits: 2)) mm")
+                }
+                LabeledContent("Bends", value: "\(pattern.bends.count / 2)")
+                if let first = v.flanges.first {
+                    LabeledContent("Bend allowance", value: Format.mm(SheetMetal.bendAllowance(v, angle: first.angle)))
+                }
+            }
+            Button {
+                do {
+                    flatFile = ExportFile(url: try store.flatPatternFile(v, name: store.edit?.feature.name ?? "Sheet metal"))
+                } catch {
+                    flatError = error.localizedDescription
+                }
+            } label: {
+                Label("Export Flat Pattern (DXF)", systemImage: "square.and.arrow.up")
+            }
+            .disabled(store.sheetRegion(v) == nil)
+        }
+    }
+
+    private func flangeBinding(_ x: Binding<SheetMetalFeature>, _ k: Int) -> Binding<SheetFlange> {
+        Binding(
+            get: { x.wrappedValue.flanges.indices.contains(k) ? x.wrappedValue.flanges[k] : SheetFlange(at: .zero) },
+            set: { v in if x.wrappedValue.flanges.indices.contains(k) { x.wrappedValue.flanges[k] = v } }
+        )
+    }
+
+    @ViewBuilder
+    fileprivate func surfaceContent(_ v: SurfaceFeature, _ x: Binding<SurfaceFeature>, _ e: EditSession) -> some View {
+        Section {
+            Picker("Type", selection: x.kind) { ForEach(SurfaceKind.allCases) { Text($0.title).tag($0) } }
+                .pickerStyle(.segmented)
+            let names = v.sketches.compactMap { store.doc.feature($0)?.name }
+            pickRow(v.kind == .loft ? "Sections" : "Curves",
+                    names.isEmpty ? "Tap a sketch curve" : (v.kind == .loft ? "\(names.count) sketches" : names[0]), .curves, e)
+            if v.kind == .loft {
+                ForEach(Array(names.enumerated()), id: \.offset) { i, n in
+                    Text("\(i + 1). \(n)").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            Text("Curves can be open. A sketch with one connected run of curves uses that run; otherwise each closed outline is used.")
+        }
+        switch v.kind {
+        case .extrude:
+            Section("Extent") {
+                NumberField(title: "Distance", value: x.distance, allowNegative: true, key: "distance")
+                Toggle("Symmetric", isOn: x.symmetric)
+                Toggle("Flip direction", isOn: x.flip)
+            }
+        case .revolve:
+            Section("Revolve") {
+                axisPicker(x.axis, sketch: v.sketches.first ?? UUID(), e)
+                NumberField(title: "Angle", value: x.angle, unit: "°", key: "angle")
+                Toggle("Symmetric", isOn: x.symmetric)
+                Toggle("Flip direction", isOn: x.flip)
+            }
+        case .loft:
+            Section { Toggle("Straight sections", isOn: x.ruled) }
         }
     }
 }
