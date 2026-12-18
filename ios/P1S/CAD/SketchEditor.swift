@@ -8,6 +8,7 @@ import simd
 enum SketchTool: String, CaseIterable, Identifiable {
     case select, line, rectangle, centerRectangle, circle, arc, arc3, polygon, slot, point, dimension
     case coincident, horizontal, vertical, parallel, perpendicular, tangent, equal, concentric, midpoint, symmetric, fix
+    case trim, offset, fillet, mirror, project
 
     var id: String { rawValue }
 
@@ -35,6 +36,11 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .midpoint: "Midpoint"
         case .symmetric: "Symmetric"
         case .fix: "Fix"
+        case .trim: "Trim"
+        case .offset: "Offset"
+        case .fillet: "Sketch fillet"
+        case .mirror: "Mirror"
+        case .project: "Project"
         }
     }
 
@@ -62,6 +68,11 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .midpoint: "circle.lefthalf.filled"
         case .symmetric: "arrow.left.and.right.righttriangle.left.righttriangle.right"
         case .fix: "lock"
+        case .trim: "scissors"
+        case .offset: "square.on.square"
+        case .fillet: "rectangle.roundedtop"
+        case .mirror: "flip.horizontal"
+        case .project: "square.and.arrow.down.on.square"
         }
     }
 
@@ -79,6 +90,14 @@ enum SketchTool: String, CaseIterable, Identifiable {
         }
     }
 
+    var isModify: Bool {
+        switch self {
+        case .trim, .offset, .fillet, .mirror, .project: true
+        default: false
+        }
+    }
+
+    static let modify: [SketchTool] = [.trim, .offset, .fillet, .mirror, .project]
     static let drawing: [SketchTool] = [.line, .rectangle, .centerRectangle, .circle, .arc, .arc3, .polygon, .slot, .point]
     static let constraints: [SketchTool] = [.coincident, .horizontal, .vertical, .parallel, .perpendicular, .tangent,
                                             .equal, .concentric, .midpoint, .symmetric, .fix]
@@ -101,14 +120,24 @@ final class SketchEditorModel {
     private(set) var report: SolveReport?
     private(set) var regions: [SketchRegion] = []
     var reference: [[SIMD2<Double>]] = []
+    /// The document's parameters, for dimensions typed as expressions.
+    var variables: [String: Double] = [:] {
+        didSet { if variables != oldValue { refreshExpressions() } }
+    }
 
     var tool: SketchTool = .line {
         didSet {
-            if tool != oldValue { cancelDraft(); picked = [] }
+            if tool != oldValue { cancelDraft(); picked = []; offsetChain = [] }
         }
     }
     var construction = false
     var polygonSides = 6
+    /// Distance for the offset tool, in millimetres.
+    var offsetDistance: Double = 2
+    /// Radius for the sketch fillet tool, in millimetres.
+    var filletRadius: Double = 2
+    /// The chain the offset tool picked, waiting for a tap on the side.
+    var offsetChain: [(entity: Int, forward: Bool)] = []
     /// Adds horizontal, vertical and coincident constraints while drawing.
     var autoConstrain = true
     var gridSnap = false
@@ -116,7 +145,7 @@ final class SketchEditorModel {
 
     var selection: Set<SketchItem> = []
     /// Items picked so far for a constraint or dimension tool.
-    private(set) var picked: [SketchItem] = []
+    var picked: [SketchItem] = []
     /// Points of a shape being drawn, in sketch millimetres.
     private(set) var draft: [SIMD2<Double>] = []
     /// Where the pointer is now, for the rubber band.
@@ -125,7 +154,7 @@ final class SketchEditorModel {
     private(set) var anchor: Int?
     /// A dimension whose value is being typed.
     var editingDimension: Int?
-    private(set) var status: String?
+    var status: String?
 
     private var undoStack: [SketchData] = []
     private var redoStack: [SketchData] = []
@@ -281,6 +310,7 @@ final class SketchEditorModel {
 
     func cancelDraft() {
         draft = []
+        offsetChain = []
         anchor = nil
         hover = nil
     }
@@ -565,6 +595,7 @@ final class SketchEditorModel {
 
     /// A tap with a constraint or dimension tool.
     func pick(at p: SIMD2<Double>, tol: Double) {
+        if tool.isModify { modify(at: p, tol: tol); return }
         let item: SketchItem
         if let i = nearestPoint(to: p, within: tol) {
             item = .point(i)
@@ -724,11 +755,28 @@ final class SketchEditorModel {
         // A dimension that over-constrains shows red; it stays so the person can fix it.
     }
 
-    func setDimension(_ index: Int, value: Double) {
+    func setDimension(_ index: Int, value: Double, expression: String? = nil) {
         guard data.constraints.indices.contains(index), data.constraints[index].kind.isDimension, value.isFinite else { return }
         let kind = data.constraints[index].kind
         guard kind == .angle || value > 0 || kind == .horizontalDistance || kind == .verticalDistance else { return }
-        change { $0.constraints[index].value = value }
+        change { d in
+            d.constraints[index].value = value
+            d.constraints[index].expression = expression
+        }
+    }
+
+    /// Works out dimensions that use parameters again.
+    private func refreshExpressions() {
+        var next = data
+        var changed = false
+        for (i, c) in next.constraints.enumerated() {
+            guard let e = c.expression, var v = try? ValueParser.evaluate(e, variables: variables) else { continue }
+            if c.kind == .angle { v *= .pi / 180 }
+            if c.value != v { next.constraints[i].value = v; changed = true }
+        }
+        guard changed else { return }
+        data = next
+        resolve()
     }
 
     func deleteConstraint(_ index: Int) {
@@ -764,76 +812,4 @@ func circumcenter(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) ->
     let a2 = simd_length_squared(a), b2 = simd_length_squared(b), c2 = simd_length_squared(c)
     return SIMD2((a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d,
                  (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d)
-}
-
-/// Reads "12.5", "1/4 in", "2*(3+4)", "45°" and the like. Lengths come out in
-/// millimetres, angles in degrees.
-enum ValueParser {
-    static func parse(_ text: String, angle: Bool = false) -> Double? {
-        var s = text.lowercased().trimmingCharacters(in: .whitespaces)
-        var scale = 1.0
-        let units: [(String, Double)] = angle
-            ? [("°", 1), ("deg", 1), ("rad", 180 / .pi)]
-            : [("mm", 1), ("cm", 10), ("in", 25.4), ("\"", 25.4), ("m", 1000), ("ft", 304.8)]
-        for (u, f) in units where s.hasSuffix(u) {
-            s = String(s.dropLast(u.count)).trimmingCharacters(in: .whitespaces)
-            scale = f
-            break
-        }
-        s = s.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "×", with: "*").replacingOccurrences(of: "÷", with: "/")
-        var p = Parser(chars: Array(s))
-        guard let v = p.expression(), p.atEnd, v.isFinite else { return nil }
-        return v * scale
-    }
-
-    private struct Parser {
-        let chars: [Character]
-        var i = 0
-        var atEnd: Bool {
-            mutating get { skip(); return i >= chars.count }
-        }
-
-        mutating func skip() {
-            while i < chars.count, chars[i] == " " { i += 1 }
-        }
-
-        mutating func expression() -> Double? {
-            guard var v = term() else { return nil }
-            while true {
-                skip()
-                guard i < chars.count, chars[i] == "+" || chars[i] == "-" else { return v }
-                let op = chars[i]; i += 1
-                guard let r = term() else { return nil }
-                v = op == "+" ? v + r : v - r
-            }
-        }
-
-        mutating func term() -> Double? {
-            guard var v = factor() else { return nil }
-            while true {
-                skip()
-                guard i < chars.count, chars[i] == "*" || chars[i] == "/" else { return v }
-                let op = chars[i]; i += 1
-                guard let r = factor() else { return nil }
-                if op == "/" { guard r != 0 else { return nil }; v /= r } else { v *= r }
-            }
-        }
-
-        mutating func factor() -> Double? {
-            skip()
-            guard i < chars.count else { return nil }
-            if chars[i] == "-" { i += 1; return factor().map { -$0 } }
-            if chars[i] == "(" {
-                i += 1
-                let v = expression()
-                skip()
-                guard i < chars.count, chars[i] == ")" else { return nil }
-                i += 1
-                return v
-            }
-            let start = i
-            while i < chars.count, chars[i].isNumber || chars[i] == "." { i += 1 }
-            return Double(String(chars[start..<i]))
-        }
-    }
 }

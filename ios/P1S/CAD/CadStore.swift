@@ -12,6 +12,7 @@ enum CadPick: Hashable {
     case body(Int)
     case region(sketch: UUID, point: SIMD2<Double>)
     case sketchLine(sketch: UUID, entity: Int)
+    case datum(UUID)
 
     var body: Int? {
         switch self {
@@ -27,6 +28,7 @@ enum CadPick: Hashable {
         case let (.body(a), .body(b)): a == b
         case let (.region(a, p), .region(b, q)): a == b && simd_length(p - q) < 1e-9
         case let (.sketchLine(a, e), .sketchLine(b, f)): a == b && e == f
+        case let (.datum(a), .datum(b)): a == b
         default: false
         }
     }
@@ -38,6 +40,7 @@ enum CadPick: Hashable {
         case .body(let b): h.combine(2); h.combine(b)
         case .region(let s, let p): h.combine(3); h.combine(s); h.combine(p.x); h.combine(p.y)
         case .sketchLine(let s, let e): h.combine(4); h.combine(s); h.combine(e)
+        case .datum(let id): h.combine(5); h.combine(id)
         }
     }
 }
@@ -51,7 +54,8 @@ struct PickFilter: OptionSet, Hashable {
     static let regions = PickFilter(rawValue: 8)
     static let sketchLines = PickFilter(rawValue: 16)
     static let planarFaces = PickFilter(rawValue: 32)
-    static let all: PickFilter = [.faces, .edges, .bodies, .regions]
+    static let datums = PickFilter(rawValue: 64)
+    static let all: PickFilter = [.faces, .edges, .bodies, .regions, .datums]
 }
 
 /// A body as drawn: its triangles and the facts needed to make references.
@@ -85,9 +89,16 @@ struct SceneSketch: Identifiable {
     var curves: [(points: [V3], construction: Bool, entity: Int)]
 }
 
+struct SceneDatum: Identifiable {
+    let id: UUID
+    var name: String
+    var frame: CadFrame
+}
+
 struct CadScene {
     var bodies: [SceneBody] = []
     var sketches: [SceneSketch] = []
+    var datums: [SceneDatum] = []
     var errors: [UUID: String] = [:]
     var bounds: (min: V3, max: V3)?
     /// Bumped on every build, so views know to redraw.
@@ -326,7 +337,7 @@ final class CadStore {
         let d = buildDoc
         let start = Date()
         let hiddenBodies = d.hiddenBodies, names = d.bodyNames, colors = d.bodyColors
-        let showAllSketches = edit.map { [PickField.profile, .profiles, .path, .axis].contains($0.field) } ?? false
+        let showAllSketches = edit.map { [PickField.profile, .profiles, .path, .axis, .plane].contains($0.field) } ?? false
         let hiddenSketches = showAllSketches ? Set<UUID>() : d.hiddenSketches
         let editingID = edit?.feature.id
         let cache = meshCache
@@ -363,6 +374,11 @@ final class CadStore {
                     for c in scene.sketches.last?.curves ?? [] {
                         for p in c.points { lo = simd_min(lo, p); hi = simd_max(hi, p) }
                     }
+                }
+                for f in d.features.prefix(d.activeCount) {
+                    guard case .plane = f.kind, let frame = state.planes[f.id] else { continue }
+                    guard !hiddenSketches.contains(f.id) || f.id == editingID else { continue }
+                    scene.datums.append(SceneDatum(id: f.id, name: f.name, frame: frame))
                 }
                 scene.errors = state.errors
                 if lo.x.isFinite { scene.bounds = (lo, hi) }
@@ -462,6 +478,31 @@ final class CadStore {
     // MARK: - Features
 
     func featureError(_ id: UUID) -> String? { scene.errors[id] }
+
+    // MARK: - Parameters
+
+    var parameterValues: ParameterValues { ParameterValues(doc.parameterList) }
+
+    func setParameters(_ list: [CadParameter]) {
+        mutate("Parameters") { $0.parameterList = list }
+        sketch?.variables = parameterValues.values
+    }
+
+    /// Lets the inspector's number fields read and write expressions on the
+    /// feature being edited.
+    var expressionContext: CadExpressionContext {
+        CadExpressionContext(
+            variables: parameterValues.values,
+            expression: { [weak self] key in self?.edit?.feature.expressions?[key] },
+            setExpression: { [weak self] key, text in
+                self?.updateEdit { f in
+                    var all = f.expressions ?? [:]
+                    all[key] = text
+                    f.expressions = all.isEmpty ? nil : all
+                }
+            }
+        )
+    }
 
     func setRollback(_ index: Int?) {
         let count = doc.features.count
@@ -601,6 +642,7 @@ final class CadStore {
             let editor = SketchEditorModel(index: index, plane: plane, frame: frame, data: data,
                                            name: index.map { doc.features[$0].name } ?? doc.nextName(for: .sketch(plane: plane, sketch: data)))
             editor.reference = Self.projectedEdges(scene, frame: frame)
+            editor.variables = parameterValues.values
             sketch = editor
             rebuild()
         }
@@ -649,6 +691,17 @@ final class CadStore {
     func cancelSketch() {
         sketch = nil
         rebuild()
+    }
+
+    /// Construction planes above the feature being edited, for plane pickers.
+    var datumFeatures: [CadFeature] {
+        doc.features.prefix(edit?.index ?? doc.activeCount).filter { $0.kind.isPlane }
+    }
+
+    /// A plane's name, with a construction plane's own name.
+    func planeTitle(_ ref: PlaneRef) -> String {
+        guard case .datum(let id) = ref.base, let f = doc.feature(id) else { return ref.title }
+        return abs(ref.offset) > 1e-9 ? "\(f.name), offset \(Format.mm(ref.offset))" : f.name
     }
 
     /// The sketches built so far, newest first, for profile pickers.

@@ -20,7 +20,7 @@ struct SketchEditorView: View {
                 HStack(alignment: .top, spacing: 12) {
                     toolRail
                     Spacer(minLength: 0)
-                    if !model.selection.isEmpty || model.tool.isConstraint || model.tool == .dimension {
+                    if !model.selection.isEmpty || model.tool.isConstraint || model.tool.isModify || model.tool == .dimension {
                         selectionPanel
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
@@ -87,6 +87,14 @@ struct SketchEditorView: View {
                     railIcon(model.tool.isConstraint ? model.tool.symbol : "link", selected: model.tool.isConstraint)
                 }
                 .help("Constraints")
+                Menu {
+                    ForEach(SketchTool.modify) { t in
+                        Button { model.tool = t } label: { Label(t.title, systemImage: t.symbol) }
+                    }
+                } label: {
+                    railIcon(model.tool.isModify ? model.tool.symbol : "scissors", selected: model.tool.isModify)
+                }
+                .help("Modify")
                 railDivider
                 Button { model.construction.toggle() } label: {
                     railIcon("line.diagonal", selected: model.construction, dashed: true)
@@ -129,13 +137,13 @@ struct SketchEditorView: View {
 
     private var selectionPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if model.tool.isConstraint || model.tool == .dimension {
+            if model.tool.isConstraint || model.tool.isModify || model.tool == .dimension {
                 Text(model.tool.title).font(.headline)
                 Text(toolHint).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !model.selection.isEmpty {
-                if model.tool.isConstraint || model.tool == .dimension { Divider() }
+                if model.tool.isConstraint || model.tool.isModify || model.tool == .dimension { Divider() }
                 Text(selectionTitle).font(.headline)
                 let constraints = selectedConstraints
                 if !constraints.isEmpty {
@@ -194,6 +202,11 @@ struct SketchEditorView: View {
         case .midpoint: "Tap a point, then the line it should sit at the middle of."
         case .symmetric: "Tap two points, then the line they mirror across."
         case .fix: "Tap a point to lock it where it is."
+        case .trim: "Tap the piece of a curve to cut away, up to where other curves cross it. A curve that nothing crosses is deleted."
+        case .offset: "Tap a curve to pick its connected chain, then tap the side to offset to."
+        case .fillet: "Tap a corner where two lines meet to round it."
+        case .mirror: "Select curves with the Select tool, then come back and tap the line to mirror across."
+        case .project: "Tap a model edge behind the sketch to turn it into fixed sketch geometry."
         default: ""
         }
     }
@@ -254,6 +267,18 @@ struct SketchEditorView: View {
                     .font(.footnote)
                     .fixedSize()
             }
+            if model.tool == .offset || model.tool == .fillet {
+                Divider().frame(height: 14)
+                Text(model.tool == .offset ? "Distance" : "Radius")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                TextField("mm", value: model.tool == .offset ? $model.offsetDistance : $model.filletRadius, format: .number.precision(.fractionLength(0...3)))
+                    .font(.footnote.monospacedDigit())
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 56)
+                Text("mm").font(.footnote).foregroundStyle(.secondary)
+            }
             Spacer()
             Text("\(model.regions.count) \(model.regions.count == 1 ? "profile" : "profiles")")
                 .font(.footnote)
@@ -279,7 +304,8 @@ struct SketchEditorView: View {
         let index = model.editingDimension ?? 0
         let c = model.data.constraints.indices.contains(index) ? model.data.constraints[index] : nil
         let isAngle = c?.kind == .angle
-        let parsed = ValueParser.parse(dimensionText, angle: isAngle)
+        let parsed = ValueParser.parse(dimensionText, angle: isAngle, variables: model.variables)
+        let names = model.variables.keys.sorted()
         return NavigationStack {
             Form {
                 Section {
@@ -297,6 +323,22 @@ struct SketchEditorView: View {
                         Text(isAngle ? "Type an angle, such as 45 or 90 - 30." : "Type a value or a sum, such as 25, 1 in or 40 / 2.")
                     }
                 }
+                if !names.isEmpty {
+                    Section("Parameters") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(names, id: \.self) { name in
+                                    Button(name) {
+                                        let t = dimensionText.trimmingCharacters(in: .whitespaces)
+                                        dimensionText = t.isEmpty || ValueParser.parse(t, variables: model.variables) != nil && !ValueParser.usesNames(t) ? name : t + " " + name
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .font(.callout.monospaced())
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle(c?.kind.title ?? "Dimension")
             .navigationBarTitleDisplayMode(.inline)
@@ -307,9 +349,15 @@ struct SketchEditorView: View {
                 }
             }
         }
-        .presentationDetents([.height(240)])
+        .presentationDetents([.height(names.isEmpty ? 240 : 330)])
         .onAppear {
-            if let v = c?.value { dimensionText = Format.number(isAngle ? v * 180 / .pi : v, digits: 3) } else { dimensionText = "" }
+            if let e = c?.expression {
+                dimensionText = e
+            } else if let v = c?.value {
+                dimensionText = Format.number(isAngle ? v * 180 / .pi : v, digits: 3)
+            } else {
+                dimensionText = ""
+            }
             dimensionFocused = true
         }
     }
@@ -317,8 +365,9 @@ struct SketchEditorView: View {
     private func applyDimension() {
         guard let i = model.editingDimension, model.data.constraints.indices.contains(i) else { return }
         let isAngle = model.data.constraints[i].kind == .angle
-        guard let v = ValueParser.parse(dimensionText, angle: isAngle), isAngle || v > 0 else { return }
-        model.setDimension(i, value: isAngle ? v * .pi / 180 : v)
+        let text = dimensionText.trimmingCharacters(in: .whitespaces)
+        guard let v = ValueParser.parse(text, angle: isAngle, variables: model.variables), isAngle || v > 0 else { return }
+        model.setDimension(i, value: isAngle ? v * .pi / 180 : v, expression: ValueParser.usesNames(text) ? text : nil)
         model.editingDimension = nil
     }
 

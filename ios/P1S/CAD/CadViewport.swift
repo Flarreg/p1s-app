@@ -59,6 +59,7 @@ struct CadViewport: UIViewRepresentable {
         private let world = SCNNode()
         private let bodiesNode = SCNNode()
         private let sketchNode = SCNNode()
+        private let datumNode = SCNNode()
         private let highlightNode = SCNNode()
         private let gridNode = SCNNode()
         private let camera = SCNNode()
@@ -76,6 +77,7 @@ struct CadViewport: UIViewRepresentable {
 
         static let bodyCategory = 1 << 1
         static let regionCategory = 1 << 2
+        static let datumCategory = 1 << 3
 
         // MARK: Set-up
 
@@ -93,7 +95,7 @@ struct CadViewport: UIViewRepresentable {
 
             world.eulerAngles.x = -Float.pi / 2
             s.rootNode.addChildNode(world)
-            for n in [gridNode, bodiesNode, sketchNode, highlightNode] { world.addChildNode(n) }
+            for n in [gridNode, bodiesNode, sketchNode, datumNode, highlightNode] { world.addChildNode(n) }
             highlightNode.renderingOrder = 10
 
             let cam = SCNCamera()
@@ -155,6 +157,8 @@ struct CadViewport: UIViewRepresentable {
                 bodiesNode.addChildNode(bodyNode(b, index: i, edges: showEdges))
             }
             for sk in new.sketches { sketchNode.addChildNode(makeSketchNode(sk)) }
+            datumNode.childNodes.forEach { $0.removeFromParentNode() }
+            for d in new.datums { datumNode.addChildNode(makeDatumNode(d, color: .systemTeal, alpha: 0.10)) }
             buildGrid(show: showGrid)
             lastSelection = []
             applySection()
@@ -253,6 +257,45 @@ struct CadViewport: UIViewRepresentable {
             return node
         }
 
+        /// Half the side of a construction plane's square, from the model's size.
+        private var datumHalfSize: Double {
+            guard let b = scene.bounds, b.min.x.isFinite else { return 30 }
+            return min(max(simd_length(b.max - b.min) * 0.35, 15), 400)
+        }
+
+        private func datumCorners(_ d: SceneDatum) -> [V3] {
+            let h = datumHalfSize
+            let f = d.frame
+            return [f.point(SIMD2(-h, -h)), f.point(SIMD2(h, -h)), f.point(SIMD2(h, h)), f.point(SIMD2(-h, h))]
+        }
+
+        private func makeDatumNode(_ d: SceneDatum, color: UIColor, alpha: CGFloat) -> SCNNode {
+            let c = datumCorners(d)
+            let pts = c.flatMap { [Float($0.x), Float($0.y), Float($0.z)] }
+            let n = d.frame.normal
+            let normals = (0..<4).flatMap { _ in [Float(n.x), Float(n.y), Float(n.z)] }
+            let fill = Self.triangles(pts, normals, [0, 1, 2, 0, 2, 3])
+            let fm = SCNMaterial()
+            fm.lightingModel = .constant
+            fm.diffuse.contents = color.withAlphaComponent(alpha)
+            fm.isDoubleSided = true
+            fm.writesToDepthBuffer = false
+            fill.materials = [fm]
+            let node = SCNNode(geometry: fill)
+            node.name = "datum:\(d.id.uuidString)"
+            node.categoryBitMask = Self.datumCategory
+            node.renderingOrder = 4
+            let border = Self.lines(pts, [0, 1, 1, 2, 2, 3, 3, 0])
+            let bm = SCNMaterial()
+            bm.lightingModel = .constant
+            bm.diffuse.contents = color.withAlphaComponent(min(1, alpha * 6))
+            border.materials = [bm]
+            let b = SCNNode(geometry: border)
+            b.renderingOrder = 4
+            node.addChildNode(b)
+            return node
+        }
+
         private func buildGrid(show: Bool) {
             gridNode.childNodes.forEach { $0.removeFromParentNode() }
             guard show else { return }
@@ -341,6 +384,9 @@ struct CadViewport: UIViewRepresentable {
                           let curve = sk.curves.first(where: { $0.entity == entity }) else { continue }
                     let pts = curve.points.flatMap { [Float($0.x), Float($0.y), Float($0.z)] }
                     highlightNode.addChildNode(tube(pts, radius: max(diag * 0.0025, 0.05), color: accent))
+                case .datum(let id):
+                    guard let d = scene.datums.first(where: { $0.id == id }) else { continue }
+                    highlightNode.addChildNode(makeDatumNode(d, color: accent, alpha: 0.3))
                 }
             }
             view?.setNeedsDisplay()
@@ -484,6 +530,7 @@ struct CadViewport: UIViewRepresentable {
             var mask = 0
             if !filter.isDisjoint(with: [.faces, .edges, .bodies, .planarFaces]) { mask |= Self.bodyCategory }
             if filter.contains(.regions) { mask |= Self.regionCategory }
+            if filter.contains(.datums) { mask |= Self.datumCategory }
             let hits = mask == 0 ? [] : view.hitTest(p, options: [
                 .searchMode: SCNHitTestSearchMode.all.rawValue,
                 .ignoreHiddenNodes: true,
@@ -504,6 +551,13 @@ struct CadViewport: UIViewRepresentable {
                 }
             }
             let bodyHit = hits.first { $0.node.name?.hasPrefix("body:") == true }
+            // A construction plane wins where it's the only thing hit, or, when
+            // faces aren't wanted, where it's in front of the body.
+            if filter.contains(.datums), let d = hits.first(where: { $0.node.name?.hasPrefix("datum:") == true }),
+               let id = d.node.name.flatMap({ UUID(uuidString: String($0.dropFirst(6))) }),
+               bodyHit.map({ !filter.contains(.faces) && dist($0.worldCoordinates) + 0.01 >= dist(d.worldCoordinates) }) ?? true {
+                return .datum(id)
+            }
             var bodyIndex: Int?
             if let name = bodyHit?.node.name, let i = Int(name.dropFirst(5)) { bodyIndex = i }
 

@@ -33,6 +33,8 @@ struct BuildState {
     var bodies: [BuiltBody] = []
     var sketches: [UUID: BuiltSketch] = [:]
     var tools: [UUID: [ToolRecord]] = [:]
+    /// Construction planes by feature.
+    var planes: [UUID: CadFrame] = [:]
     var errors: [UUID: String] = [:]
     /// The size of everything so far, for "through all".
     var extent: Double = 100
@@ -49,7 +51,9 @@ final class CadBuilder: @unchecked Sendable {
     func reset() { cache.removeAll() }
 
     /// Builds features up to the rollback bar. Call on `Kernel.queue`.
-    func build(_ doc: CadDocument) -> BuildState {
+    func build(_ source: CadDocument) -> BuildState {
+        // Parameters first: features see plain numbers.
+        let (doc, expressionErrors) = ExpressionResolver.apply(source)
         var state = BuildState()
         let active = Array(doc.features.prefix(doc.activeCount))
         var reused = 0
@@ -77,6 +81,7 @@ final class CadBuilder: @unchecked Sendable {
         if cache.count > active.count { cache.removeLast(cache.count - active.count) }
         // A cache entry is only valid if everything before it matched.
         if reused < active.count, cache.count > active.count { cache.removeLast(cache.count - active.count) }
+        for (id, message) in expressionErrors where state.errors[id] == nil { state.errors[id] = message }
         return state
     }
 
@@ -271,6 +276,9 @@ final class CadBuilder: @unchecked Sendable {
                 }
             }
 
+        case .plane(let p):
+            s.planes[f.id] = try datumFrame(p, s)
+
         case .importSTEP(let imp):
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(f.id.uuidString).step")
             try imp.data.write(to: url)
@@ -354,6 +362,9 @@ final class CadBuilder: @unchecked Sendable {
         case .xy: frame = .xy
         case .xz: frame = .xz
         case .yz: frame = .yz
+        case .datum(let id):
+            guard let f = s.planes[id] else { throw CadError(message: "The construction plane is gone or comes later") }
+            frame = f
         case .face(let fr):
             guard let (b, face) = resolveFace(fr, s), let info = Kernel.faceInfo(s.bodies[b].shape, face), info.planar else {
                 throw CadError(message: "The sketch's face is gone or isn't flat")
@@ -367,6 +378,41 @@ final class CadBuilder: @unchecked Sendable {
         }
         if ref.flip { frame = CadFrame(origin: frame.origin, x: -frame.x, normal: -frame.normal) }
         return frame.offset(ref.offset)
+    }
+
+    private func datumFrame(_ p: PlaneFeature, _ s: BuildState) throws -> CadFrame {
+        switch p.kind {
+        case .offset:
+            return try resolvePlane(p.base, s)
+        case .angle:
+            let base = try resolvePlane(PlaneRef(base: p.base.base, offset: 0, flip: p.base.flip), s)
+            let (origin, axis) = try resolveAxis(p.axis, s, frame: base)
+            let q = simd_quatd(angle: p.angle * .pi / 180, axis: simd_normalize(axis))
+            // Through the axis: put the origin on it so the plane turns about it.
+            let o = origin + axis * simd_dot(base.origin - origin, axis)
+            var x = q.act(base.x)
+            let n = q.act(base.normal)
+            x -= n * simd_dot(x, n)
+            guard simd_length(x) > 1e-9 else { throw CadError(message: "The axis lies across the plane") }
+            return CadFrame(origin: o, x: simd_normalize(x), normal: simd_normalize(n)).offset(p.base.offset)
+        case .midplane:
+            guard p.faces.count == 2 else { throw CadError(message: "Pick two flat faces") }
+            var infos: [FaceInfo] = []
+            for ref in p.faces {
+                guard let (b, face) = resolveFace(ref, s), let info = Kernel.faceInfo(s.bodies[b].shape, face), info.planar else {
+                    throw CadError(message: "A picked face is gone or isn't flat")
+                }
+                infos.append(info)
+            }
+            let n1 = simd_normalize(infos[0].normal), n2 = simd_normalize(infos[1].normal)
+            var n = simd_dot(n1, n2) < 0 ? n1 - n2 : n1 + n2
+            if simd_length(n) < 1e-9 { n = n1 }
+            n = simd_normalize(n)
+            let o = (infos[0].centroid + infos[1].centroid) / 2
+            var x = infos[0].frame.x - n * simd_dot(infos[0].frame.x, n)
+            if simd_length(x) < 1e-6 { x = abs(n.z) < 0.9 ? simd_cross(V3(0, 0, 1), n) : V3(1, 0, 0) }
+            return CadFrame(origin: o, x: simd_normalize(x), normal: n).offset(p.base.offset)
+        }
     }
 
     func resolveAxis(_ ref: AxisRef, _ s: BuildState, frame: CadFrame) throws -> (V3, V3) {

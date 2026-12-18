@@ -9,6 +9,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
     case extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, pushPull
     case pattern, mirror, combine, split, move
     case box, cylinder, sphere, cone, torus
+    case plane
 
     var id: String { rawValue }
 
@@ -33,6 +34,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .sphere: "Sphere"
         case .cone: "Cone"
         case .torus: "Torus"
+        case .plane: "Construction Plane"
         }
     }
 
@@ -59,6 +61,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .sphere: .primitive(PrimitiveFeature(kind: .sphere))
         case .cone: .primitive(PrimitiveFeature(kind: .cone))
         case .torus: .primitive(PrimitiveFeature(kind: .torus))
+        case .plane: .plane(PlaneFeature())
         }
     }
 }
@@ -140,6 +143,27 @@ extension CadStore {
             x.bodies = bodies.isEmpty ? (scene.bodies.isEmpty ? [] : [0]) : bodies
             kind = .move(x)
             field = bodies.isEmpty && scene.bodies.count > 1 ? .bodies : nil
+        case .plane(var x):
+            let planar = faces.filter { f in
+                picks.contains { p in
+                    guard case .face(let b, let i) = p, faceRef(b, i) == f else { return false }
+                    return faceInfo(p)?.planar ?? false
+                }
+            }
+            let datum = picks.compactMap { p -> UUID? in
+                guard case .datum(let id) = p else { return nil }
+                return id
+            }.first
+            if planar.count == 2 {
+                x.kind = .midplane
+                x.faces = planar
+                x.base.offset = 0
+            } else if let f = planar.first {
+                x.base = PlaneRef(base: .face(f), offset: 10)
+            } else if let d = datum {
+                x.base = PlaneRef(base: .datum(d), offset: 10)
+            }
+            kind = .plane(x)
         default:
             break
         }
@@ -148,7 +172,7 @@ extension CadStore {
 
     /// What a tap may pick right now.
     var pickFilter: PickFilter {
-        guard let e = edit else { return [.faces, .edges, .regions] }
+        guard let e = edit else { return [.faces, .edges, .regions, .datums] }
         switch e.field {
         case nil: return []
         case .profile, .profiles: return .regions
@@ -157,7 +181,7 @@ extension CadStore {
         case .edges: return .edges
         case .faces: return .faces
         case .face: return .planarFaces
-        case .plane: return .planarFaces
+        case .plane: return [.planarFaces, .datums]
         case .bodies, .target, .tools: return .bodies
         case .features: return []
         }
@@ -180,6 +204,15 @@ extension CadStore {
         func toggleRegion(_ p: inout ProfileRef, _ sketch: UUID, _ pt: SIMD2<Double>) {
             if p.sketch != sketch { p = ProfileRef(sketch: sketch, points: [pt]); return }
             if let i = p.points.firstIndex(where: { simd_length($0 - pt) < 1e-6 }) { p.points.remove(at: i) } else { p.points.append(pt) }
+        }
+        func planeRef() -> PlaneRef? {
+            switch pick {
+            case .face(let b, let f):
+                guard let info = faceInfo(pick), info.planar, let r = faceRef(b, f) else { return nil }
+                return PlaneRef(base: .face(r))
+            case .datum(let id): return PlaneRef(base: .datum(id))
+            default: return nil
+            }
         }
         func axis() -> AxisRef? {
             switch pick {
@@ -267,11 +300,24 @@ extension CadStore {
             if case .face(let b, let f) = pick, let r = faceRef(b, f) { x.face = r; nextField = nil }
             kind = .pushPull(x)
         case (.plane, .mirror(var x)):
-            if case .face(let b, let f) = pick, let r = faceRef(b, f) { x.plane = PlaneRef(base: .face(r)); nextField = nil }
+            if let p = planeRef() { x.plane = p; nextField = nil }
             kind = .mirror(x)
         case (.plane, .split(var x)):
-            if case .face(let b, let f) = pick, let r = faceRef(b, f) { x.plane = PlaneRef(base: .face(r)); nextField = nil }
+            if let p = planeRef() { x.plane = p; nextField = nil }
             kind = .split(x)
+        case (.plane, .plane(var x)):
+            if let p = planeRef() { x.base = PlaneRef(base: p.base, offset: x.base.offset, flip: x.base.flip); nextField = nil }
+            kind = .plane(x)
+        case (.faces, .plane(var x)):
+            if case .face(let b, let f) = pick, let info = faceInfo(pick), info.planar, let r = faceRef(b, f) {
+                toggle(&x.faces, r)
+                if x.faces.count > 2 { x.faces.removeFirst(x.faces.count - 2) }
+                if x.faces.count == 2 { nextField = nil }
+            }
+            kind = .plane(x)
+        case (.axis, .plane(var x)):
+            if let a = axis() { x.axis = a; nextField = nil }
+            kind = .plane(x)
         case (.bodies, .pattern(var x)):
             if let b = pick.body { toggle(&x.bodies, b); x.features = [] }
             kind = .pattern(x)
@@ -333,6 +379,7 @@ struct CadInspector: View {
                 }
                 .formStyle(.grouped)
                 .scrollContentBackground(.hidden)
+                .environment(\.cadExpressions, store.expressionContext)
             }
             .frame(width: 330)
             .background(Color(uiColor: .systemGroupedBackground))
@@ -377,6 +424,7 @@ struct CadInspector: View {
         case .pushPull(let x): x.face != nil
         case .combine(let x): !x.tools.isEmpty
         case .move(let x): !x.bodies.isEmpty
+        case .plane(let x): x.kind != .midplane || x.faces.count == 2
         default: true
         }
     }
@@ -405,9 +453,9 @@ struct CadInspector: View {
             Section("Profile") { pickRow("Regions", profileSummary(v.profile), .profile, e) }
             Section("Extent") {
                 Picker("Direction", selection: x.extent) { ForEach(ExtentKind.allCases) { Text($0.title).tag($0) } }
-                if v.extent != .throughAll { NumberField(title: v.extent == .twoSides ? "Side 1" : "Distance", value: x.distance) }
-                if v.extent == .twoSides { NumberField(title: "Side 2", value: x.distance2) }
-                NumberField(title: "Taper", value: x.taper, unit: "°", allowNegative: true)
+                if v.extent != .throughAll { NumberField(title: v.extent == .twoSides ? "Side 1" : "Distance", value: x.distance, key: "distance") }
+                if v.extent == .twoSides { NumberField(title: "Side 2", value: x.distance2, key: "distance2") }
+                NumberField(title: "Taper", value: x.taper, unit: "°", allowNegative: true, key: "taper")
                 Toggle("Flip direction", isOn: x.flip)
             }
             opSection(x.op)
@@ -418,7 +466,7 @@ struct CadInspector: View {
                 axisPicker(x.axis, sketch: v.profile.sketch, e)
             }
             Section("Angle") {
-                NumberField(title: "Angle", value: x.angle, unit: "°")
+                NumberField(title: "Angle", value: x.angle, unit: "°", key: "angle")
                 Toggle("Symmetric", isOn: x.symmetric)
                 Toggle("Flip direction", isOn: x.flip)
             }
@@ -445,21 +493,21 @@ struct CadInspector: View {
             let x = bind(v, { .fillet($0) }, { guard case .fillet(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
-                NumberField(title: "Radius", value: x.radius)
-                NumberField(title: "End radius", value: x.radius2, zeroText: "Same")
+                NumberField(title: "Radius", value: x.radius, key: "radius")
+                NumberField(title: "End radius", value: x.radius2, zeroText: "Same", key: "radius2")
             } footer: { Text("Set an end radius for a fillet that changes along the edge.") }
         case .chamfer(let v):
             let x = bind(v, { .chamfer($0) }, { guard case .chamfer(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
-                NumberField(title: "Distance", value: x.distance)
-                NumberField(title: "Second distance", value: x.distance2, zeroText: "Same")
+                NumberField(title: "Distance", value: x.distance, key: "distance")
+                NumberField(title: "Second distance", value: x.distance2, zeroText: "Same", key: "distance2")
             }
         case .shell(let v):
             let x = bind(v, { .shell($0) }, { guard case .shell(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Open faces", v.faces.isEmpty ? "None (hollow)" : count(v.faces.count, "face"), .faces, e)
-                NumberField(title: "Thickness", value: x.thickness)
+                NumberField(title: "Thickness", value: x.thickness, key: "thickness")
             } footer: { Text("Pick the faces to remove. With none, the body is hollowed inside.") }
         case .hole(let v):
             let x = bind(v, { .hole($0) }, { guard case .hole(let y) = $0 else { return nil }; return y })
@@ -468,17 +516,17 @@ struct CadInspector: View {
             } footer: { Text("Tap a face where each hole goes. Tap a hole again to remove it.") }
             Section("Hole") {
                 Picker("Type", selection: x.kind) { ForEach(HoleKind.allCases) { Text($0.title).tag($0) } }
-                NumberField(title: "Diameter", value: x.diameter)
-                NumberField(title: "Depth", value: x.depth, zeroText: "Through all")
+                NumberField(title: "Diameter", value: x.diameter, key: "diameter")
+                NumberField(title: "Depth", value: x.depth, zeroText: "Through all", key: "depth")
                 if v.kind == .counterbore {
-                    NumberField(title: "Counterbore ⌀", value: x.cbDiameter)
-                    NumberField(title: "Counterbore depth", value: x.cbDepth)
+                    NumberField(title: "Counterbore ⌀", value: x.cbDiameter, key: "cbDiameter")
+                    NumberField(title: "Counterbore depth", value: x.cbDepth, key: "cbDepth")
                 }
                 if v.kind == .countersink {
-                    NumberField(title: "Countersink ⌀", value: x.csDiameter)
-                    NumberField(title: "Countersink angle", value: x.csAngle, unit: "°")
+                    NumberField(title: "Countersink ⌀", value: x.csDiameter, key: "csDiameter")
+                    NumberField(title: "Countersink angle", value: x.csAngle, unit: "°", key: "csAngle")
                 }
-                if v.depth > 0 { NumberField(title: "Tip angle", value: x.tipAngle, unit: "°", zeroText: "Flat") }
+                if v.depth > 0 { NumberField(title: "Tip angle", value: x.tipAngle, unit: "°", zeroText: "Flat", key: "tipAngle") }
             }
             if !v.points.isEmpty {
                 Section("Positions") {
@@ -503,16 +551,16 @@ struct CadInspector: View {
                 if v.kind == .linear {
                     axisMenu("Direction", x.direction, field: .direction, e)
                     Stepper("Count: \(v.count)", value: x.count, in: 1...100)
-                    NumberField(title: "Spacing", value: x.spacing, allowNegative: true)
+                    NumberField(title: "Spacing", value: x.spacing, allowNegative: true, key: "spacing")
                     Stepper("Second count: \(v.count2)", value: x.count2, in: 1...100)
                     if v.count2 > 1 {
                         axisMenu("Second direction", Binding(get: { x.wrappedValue.direction2 ?? .y }, set: { x.wrappedValue.direction2 = $0 }), field: .direction2, e)
-                        NumberField(title: "Second spacing", value: x.spacing2, allowNegative: true)
+                        NumberField(title: "Second spacing", value: x.spacing2, allowNegative: true, key: "spacing2")
                     }
                 } else {
                     axisMenu("Axis", x.axis, field: .axis, e)
                     Stepper("Count: \(v.circularCount)", value: x.circularCount, in: 2...360)
-                    NumberField(title: "Total angle", value: x.angle, unit: "°")
+                    NumberField(title: "Total angle", value: x.angle, unit: "°", key: "angle")
                 }
             }
         case .mirror(let v):
@@ -521,39 +569,39 @@ struct CadInspector: View {
                 pickRow("Bodies", v.bodies.isEmpty ? "None" : count(v.bodies.count, "body"), .bodies, e)
                 pickRow("Features", v.features.isEmpty ? "None" : count(v.features.count, "feature"), .features, e)
             }
-            Section("Mirror plane") { planePicker(x.plane, e) }
+            Section("Mirror plane") { planePicker(x.plane, e, offsetKey: "plane.offset") }
         case .pushPull(let v):
             let x = bind(v, { .pushPull($0) }, { guard case .pushPull(let y) = $0 else { return nil }; return y })
             Section {
                 pickRow("Face", v.face == nil ? "Tap a face" : "1 face", .face, e)
-                NumberField(title: "Distance", value: x.distance, allowNegative: true)
+                NumberField(title: "Distance", value: x.distance, allowNegative: true, key: "distance")
             } footer: { Text("Moves a face along its normal. A negative distance pushes it in.") }
         case .primitive(let v):
             let x = bind(v, { .primitive($0) }, { guard case .primitive(let y) = $0 else { return nil }; return y })
             Section(v.kind.title) {
                 switch v.kind {
                 case .box:
-                    NumberField(title: "Width (X)", value: x.size.x)
-                    NumberField(title: "Depth (Y)", value: x.size.y)
-                    NumberField(title: "Height (Z)", value: x.size.z)
+                    NumberField(title: "Width (X)", value: x.size.x, key: "size.0")
+                    NumberField(title: "Depth (Y)", value: x.size.y, key: "size.1")
+                    NumberField(title: "Height (Z)", value: x.size.z, key: "size.2")
                 case .cylinder:
-                    NumberField(title: "Radius", value: x.radius)
-                    NumberField(title: "Height", value: x.height)
+                    NumberField(title: "Radius", value: x.radius, key: "radius")
+                    NumberField(title: "Height", value: x.height, key: "height")
                 case .sphere:
-                    NumberField(title: "Radius", value: x.radius)
+                    NumberField(title: "Radius", value: x.radius, key: "radius")
                 case .cone:
-                    NumberField(title: "Base radius", value: x.radius)
-                    NumberField(title: "Top radius", value: x.radius2, zeroText: "Point")
-                    NumberField(title: "Height", value: x.height)
+                    NumberField(title: "Base radius", value: x.radius, key: "radius")
+                    NumberField(title: "Top radius", value: x.radius2, zeroText: "Point", key: "radius2")
+                    NumberField(title: "Height", value: x.height, key: "height")
                 case .torus:
-                    NumberField(title: "Ring radius", value: x.radius)
-                    NumberField(title: "Tube radius", value: x.radius2)
+                    NumberField(title: "Ring radius", value: x.radius, key: "radius")
+                    NumberField(title: "Tube radius", value: x.radius2, key: "radius2")
                 }
             }
             Section("Position") {
-                NumberField(title: "X", value: x.position.x, allowNegative: true)
-                NumberField(title: "Y", value: x.position.y, allowNegative: true)
-                NumberField(title: "Z", value: x.position.z, allowNegative: true)
+                NumberField(title: "X", value: x.position.x, allowNegative: true, key: "position.0")
+                NumberField(title: "Y", value: x.position.y, allowNegative: true, key: "position.1")
+                NumberField(title: "Z", value: x.position.z, allowNegative: true, key: "position.2")
             }
             opSection(x.op)
         case .combine(let v):
@@ -569,7 +617,7 @@ struct CadInspector: View {
         case .split(let v):
             let x = bind(v, { .split($0) }, { guard case .split(let y) = $0 else { return nil }; return y })
             Section("Body") { pickRow("Body", bodyName(v.body), .bodies, e) }
-            Section("Split with") { planePicker(x.plane, e) }
+            Section("Split with") { planePicker(x.plane, e, offsetKey: "plane.offset") }
         case .move(let v):
             let x = bind(v, { .move($0) }, { guard case .move(let y) = $0 else { return nil }; return y })
             Section("Bodies") {
@@ -577,14 +625,38 @@ struct CadInspector: View {
                 Toggle("Make a copy", isOn: x.copy)
             }
             Section("Move") {
-                NumberField(title: "X", value: x.translation.x, allowNegative: true)
-                NumberField(title: "Y", value: x.translation.y, allowNegative: true)
-                NumberField(title: "Z", value: x.translation.z, allowNegative: true)
+                NumberField(title: "X", value: x.translation.x, allowNegative: true, key: "translation.0")
+                NumberField(title: "Y", value: x.translation.y, allowNegative: true, key: "translation.1")
+                NumberField(title: "Z", value: x.translation.z, allowNegative: true, key: "translation.2")
             }
             Section("Rotate and scale") {
                 axisMenu("Axis", x.axis, field: .axis, e)
-                NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true)
-                NumberField(title: "Scale", value: x.scale, unit: "×")
+                NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true, key: "angle")
+                NumberField(title: "Scale", value: x.scale, unit: "×", key: "scale")
+            }
+        case .plane(let v):
+            let x = bind(v, { .plane($0) }, { guard case .plane(let y) = $0 else { return nil }; return y })
+            Section {
+                Picker("Type", selection: x.kind) { ForEach(DatumKind.allCases) { Text($0.title).tag($0) } }
+                    .pickerStyle(.segmented)
+            }
+            switch v.kind {
+            case .offset:
+                Section("From") { planePicker(x.base, e, offsetKey: "base.offset") }
+            case .angle:
+                Section("From") {
+                    planePicker(x.base, e, offsetKey: "base.offset")
+                    axisMenu("Turn about", x.axis, field: .axis, e)
+                    NumberField(title: "Angle", value: x.angle, unit: "°", allowNegative: true, key: "angle")
+                }
+            case .midplane:
+                Section("Between") {
+                    pickRow("Faces", v.faces.count == 2 ? "2 faces" : "Tap \(2 - v.faces.count) flat \(v.faces.count == 1 ? "face" : "faces")", .faces, e)
+                    NumberField(title: "Offset", value: x.base.offset, allowNegative: true, key: "base.offset")
+                }
+            }
+            Section {
+                Toggle("Flip normal", isOn: x.base.flip)
             }
         case .sketch, .importSTEP:
             EmptyView()
@@ -671,21 +743,27 @@ struct CadInspector: View {
     }
 
     @ViewBuilder
-    private func planePicker(_ plane: Binding<PlaneRef>, _ e: EditSession) -> some View {
+    private func planePicker(_ plane: Binding<PlaneRef>, _ e: EditSession, offsetKey: String? = nil) -> some View {
         Menu {
             Button("Top plane (XY)") { plane.wrappedValue.base = .xy }
             Button("Front plane (XZ)") { plane.wrappedValue.base = .xz }
             Button("Right plane (YZ)") { plane.wrappedValue.base = .yz }
+            if !store.datumFeatures.isEmpty {
+                Divider()
+                ForEach(store.datumFeatures) { f in
+                    Button(f.name) { plane.wrappedValue.base = .datum(f.id) }
+                }
+            }
             Divider()
-            Button("Pick a flat face…") { store.setField(.plane) }
+            Button("Pick a flat face or plane…") { store.setField(.plane) }
         } label: {
             HStack {
                 Text("Plane").foregroundStyle(Color.primary)
                 Spacer()
-                Text(plane.wrappedValue.title).foregroundStyle(e.field == .plane ? Color.accentColor : Color.secondary)
+                Text(store.planeTitle(plane.wrappedValue)).foregroundStyle(e.field == .plane ? Color.accentColor : Color.secondary)
             }
         }
-        NumberField(title: "Offset", value: plane.offset, allowNegative: true)
+        NumberField(title: "Offset", value: plane.offset, allowNegative: true, key: offsetKey)
     }
 }
 
@@ -697,22 +775,36 @@ struct NumberField: View {
     var unit = "mm"
     var allowNegative = false
     var zeroText: String?
+    /// Where an expression for this number is kept on the feature, if it can have one.
+    var key: String?
+    @Environment(\.cadExpressions) private var expressions
     @State private var text = ""
     @FocusState private var focused: Bool
+
+    private var fullKey: String? { key.map { unit == "°" ? "°" + $0 : $0 } }
+    private var expression: String? { fullKey.flatMap { expressions.expression($0) } }
 
     var body: some View {
         HStack {
             Text(title)
             Spacer()
-            TextField(zeroText ?? "0", text: $text)
-                .multilineTextAlignment(.trailing)
-                .keyboardType(.numbersAndPunctuation)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .monospacedDigit()
-                .focused($focused)
-                .frame(maxWidth: 120)
-                .onSubmit(commit)
+            VStack(alignment: .trailing, spacing: 0) {
+                TextField(zeroText ?? "0", text: $text)
+                    .multilineTextAlignment(.trailing)
+                    .keyboardType(.numbersAndPunctuation)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .monospacedDigit()
+                    .focused($focused)
+                    .onSubmit(commit)
+                if expression != nil, !focused {
+                    Text("= \(Format.number(value))")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: expression == nil ? 120 : 160)
             Text(unit).foregroundStyle(.secondary).frame(minWidth: 22, alignment: .leading)
         }
         .onAppear(perform: refresh)
@@ -721,17 +813,29 @@ struct NumberField: View {
     }
 
     private func refresh() {
-        text = value == 0 && zeroText != nil ? "" : Format.number(value, digits: 3)
+        if let expression {
+            text = expression
+        } else {
+            text = value == 0 && zeroText != nil ? "" : Format.number(value, digits: 3)
+        }
     }
 
     private func commit() {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty, zeroText != nil {
+            if let fullKey, expression != nil { expressions.setExpression(fullKey, nil) }
             value = 0
             return
         }
-        guard var v = ValueParser.parse(trimmed, angle: unit == "°") else { refresh(); return }
+        guard var v = ValueParser.parse(trimmed, angle: unit == "°", variables: expressions.variables) else { refresh(); return }
         if !allowNegative { v = abs(v) }
+        if let fullKey {
+            if ValueParser.usesNames(trimmed) {
+                if expression != trimmed { expressions.setExpression(fullKey, trimmed) }
+            } else if expression != nil {
+                expressions.setExpression(fullKey, nil)
+            }
+        }
         if v != value { value = v } else { refresh() }
     }
 }

@@ -28,6 +28,7 @@ struct CadView: View {
     @State private var docName = ""
     @State private var renamingFeature: CadFeature?
     @State private var featureName = ""
+    @State private var showParameters = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -57,6 +58,7 @@ struct CadView: View {
             if let sketch = store.sketch { SketchEditorView(model: sketch, store: store) }
         }
         .sheet(item: $exportFile) { file in ShareSheet(url: file.url).ignoresSafeArea() }
+        .sheet(isPresented: $showParameters) { ParametersView(store: store) }
         .fileImporter(isPresented: $importing, allowedContentTypes: stepTypes) { result in importSTEP(result) }
         .alert("Rename design", isPresented: $renamingDoc) {
             TextField("Name", text: $docName)
@@ -303,27 +305,32 @@ struct CadView: View {
                 Button("Front plane (XZ)") { store.newSketch(on: PlaneRef(base: .xz)) }
                 Button("Right plane (YZ)") { store.newSketch(on: PlaneRef(base: .yz)) }
                 Divider()
-                Button("On selected face") {
-                    if case .face(let b, let f)? = store.selection.first, let r = store.faceRef(b, f) {
-                        store.newSketch(on: PlaneRef(base: .face(r)))
-                    }
+                ForEach(store.doc.features.prefix(store.doc.activeCount).filter { $0.kind.isPlane }) { f in
+                    Button(f.name) { store.newSketch(on: PlaneRef(base: .datum(f.id))) }
                 }
-                .disabled(!selectedPlanarFace)
+                Divider()
+                Button("On selected face or plane") {
+                    if let p = selectedSketchPlane { store.newSketch(on: p) }
+                }
+                .disabled(selectedSketchPlane == nil)
+                Divider()
+                Button { store.start(.plane) } label: { Label("Construction Plane", systemImage: "square.dashed") }
+                    .disabled(store.edit != nil)
             } label: {
                 Label("Sketch", systemImage: "pencil.and.outline")
             } primaryAction: {
-                if selectedPlanarFace, case .face(let b, let f)? = store.selection.first, let r = store.faceRef(b, f) {
-                    store.newSketch(on: PlaneRef(base: .face(r)))
-                } else {
-                    store.newSketch(on: PlaneRef(base: .xy))
-                }
+                store.newSketch(on: selectedSketchPlane ?? PlaneRef(base: .xy))
             }
-            .help("New sketch (on the selected face, or the top plane)")
+            .help("New sketch (on the selected face or plane, or the top plane)")
 
             featureMenu("Create", "square.3.layers.3d.top.filled", [.extrude, .revolve, .sweep, .loft, .hole],
                         extra: [.box, .cylinder, .sphere, .cone, .torus])
             featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .pushPull, .split, .combine, .move])
             featureMenu("Pattern", "square.grid.3x3", [.pattern, .mirror])
+
+            Button { showParameters = true } label: { Label("Parameters", systemImage: "function") }
+                .help("Named values that drive dimensions and features")
+                .disabled(store.edit != nil)
 
             Menu {
                 Toggle(isOn: $measuring) { Label("Measure", systemImage: "ruler") }
@@ -349,9 +356,18 @@ struct CadView: View {
         }
     }
 
-    private var selectedPlanarFace: Bool {
-        guard store.selection.count == 1, case .face? = store.selection.first, let info = store.faceInfo(store.selection[0]) else { return false }
-        return info.planar
+    /// Where a new sketch goes: the one selected flat face or construction plane.
+    private var selectedSketchPlane: PlaneRef? {
+        guard store.selection.count == 1, let pick = store.selection.first else { return nil }
+        switch pick {
+        case .face(let b, let f):
+            guard store.faceInfo(pick)?.planar == true, let r = store.faceRef(b, f) else { return nil }
+            return PlaneRef(base: .face(r))
+        case .datum(let id):
+            return PlaneRef(base: .datum(id))
+        default:
+            return nil
+        }
     }
 
     private func featureMenu(_ title: String, _ symbol: String, _ items: [NewFeature], extra: [NewFeature] = []) -> some View {
@@ -527,13 +543,13 @@ struct CadBrowser: View {
                 if let error {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help(error)
                 }
-                if f.kind.isSketch {
+                if f.kind.isSketch || f.kind.isPlane {
                     Button { store.toggleSketchHidden(f.id) } label: {
                         Image(systemName: store.doc.hiddenSketches.contains(f.id) ? "eye.slash" : "eye")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel(store.doc.hiddenSketches.contains(f.id) ? "Show sketch" : "Hide sketch")
+                    .accessibilityLabel(store.doc.hiddenSketches.contains(f.id) ? "Show \(f.kind.typeName.lowercased())" : "Hide \(f.kind.typeName.lowercased())")
                 }
                 if picking && included { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
             }

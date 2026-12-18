@@ -109,6 +109,9 @@ struct SketchConstraint: Codable, Equatable, Hashable {
     var y: Double?
     /// Millimetres, or radians for `angle`.
     var value: Double?
+    /// A parameter expression that sets `value` (degrees for angles). Kept
+    /// on the Swift side only; the solver hands it back untouched.
+    var expression: String?
 
     /// The entities this constraint refers to.
     var entities: [Int] { [line, circle, a, b].compactMap { $0 } }
@@ -247,7 +250,14 @@ enum SketchSolver {
         let json = String(decoding: try JSONEncoder().encode(sketch), as: UTF8.self)
         let d = drag.map { CadDrag(point: UInt32($0.0), x: $0.1.x, y: $0.1.y) }
         let out = try cadSolveSketch(sketchJson: json, drag: d)
-        return try JSONDecoder().decode(SolveResult.self, from: Data(out.utf8))
+        var result = try JSONDecoder().decode(SolveResult.self, from: Data(out.utf8))
+        // The solver doesn't know about expressions; put them back.
+        if result.sketch.constraints.count == sketch.constraints.count {
+            for (i, c) in sketch.constraints.enumerated() where c.expression != nil {
+                result.sketch.constraints[i].expression = c.expression
+            }
+        }
+        return result
     }
 }
 
@@ -274,6 +284,8 @@ struct PlaneRef: Codable, Equatable {
     enum Base: Codable, Equatable {
         case xy, xz, yz
         case face(FaceRef)
+        /// A construction plane feature.
+        case datum(UUID)
     }
     var base: Base = .xy
     var offset: Double = 0
@@ -286,6 +298,7 @@ struct PlaneRef: Codable, Equatable {
         case .xz: name = "Front plane"
         case .yz: name = "Right plane"
         case .face: name = "Face"
+        case .datum: name = "Construction plane"
         }
         if abs(offset) > 1e-9 { return "\(name), offset \(Format.mm(offset))" }
         return name
@@ -522,6 +535,31 @@ struct MoveFeature: Codable, Equatable {
     var copy = false
 }
 
+enum DatumKind: String, Codable, CaseIterable, Identifiable {
+    case offset, angle, midplane
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .offset: "Offset"
+        case .angle: "At an angle"
+        case .midplane: "Midplane"
+        }
+    }
+}
+
+/// A construction plane to sketch on, mirror about or split with.
+struct PlaneFeature: Codable, Equatable {
+    var kind: DatumKind = .offset
+    /// The plane it starts from; its offset moves it along its normal.
+    var base = PlaneRef(base: .xy, offset: 20)
+    /// For `angle`: the base plane turns about this line.
+    var axis: AxisRef = .x
+    /// Degrees.
+    var angle: Double = 45
+    /// For `midplane`: the two faces it lies halfway between.
+    var faces: [FaceRef] = []
+}
+
 struct ImportFeature: Codable, Equatable {
     var name: String
     /// The STEP file as it was imported, kept in the document.
@@ -546,6 +584,7 @@ enum FeatureKind: Codable, Equatable {
     case split(SplitFeature)
     case move(MoveFeature)
     case importSTEP(ImportFeature)
+    case plane(PlaneFeature)
 
     var typeName: String {
         switch self {
@@ -566,6 +605,7 @@ enum FeatureKind: Codable, Equatable {
         case .split: "Split"
         case .move: "Move"
         case .importSTEP: "Import"
+        case .plane: "Plane"
         }
     }
 
@@ -588,11 +628,17 @@ enum FeatureKind: Codable, Equatable {
         case .split: "scissors"
         case .move: "move.3d"
         case .importSTEP: "square.and.arrow.down"
+        case .plane: "square.dashed"
         }
     }
 
     var isSketch: Bool {
         if case .sketch = self { return true }
+        return false
+    }
+
+    var isPlane: Bool {
+        if case .plane = self { return true }
         return false
     }
 }
@@ -602,6 +648,8 @@ struct CadFeature: Codable, Equatable, Identifiable {
     var name: String
     var kind: FeatureKind
     var suppressed = false
+    /// Field path to a parameter expression, for numbers driven by parameters.
+    var expressions: [String: String]?
 }
 
 struct CadDocument: Codable, Equatable, Identifiable {
@@ -616,6 +664,8 @@ struct CadDocument: Codable, Equatable, Identifiable {
     var hiddenSketches: Set<UUID> = []
     /// Body colours by index, as RRGGBB.
     var bodyColors: [Int: String] = [:]
+    /// Named parameters; nil in documents from before they existed.
+    var parameters: [CadParameter]?
 
     /// A name like "Extrude 3" that isn't taken yet.
     func nextName(for kind: FeatureKind) -> String {

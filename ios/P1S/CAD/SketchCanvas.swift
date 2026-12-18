@@ -520,6 +520,7 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
     }
 
     private func drawDimension(_ ctx: CGContext, _ c: SketchConstraint, index: Int, color: UIColor) {
+        let fx = c.expression == nil ? "" : "ƒ "
         let value = c.value ?? 0
         ctx.saveGState()
         ctx.setStrokeColor(color.withAlphaComponent(0.7).cgColor)
@@ -557,7 +558,7 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             ctx.move(to: toScreen(pb)); ctx.addLine(to: toScreen(pb + off * 1.2))
             ctx.strokePath()
             arrowLine(sa, sb)
-            drawLabel(ctx, Format.number(value, digits: 2), at: CGPoint(x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2), color: color, index: index)
+            drawLabel(ctx, fx + Format.number(value, digits: 2), at: CGPoint(x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2), color: color, index: index)
         case .pointLineDistance:
             guard let p = model.point(c.p), let l = c.line, model.data.entities.indices.contains(l),
                   let a = model.point(model.data.entities[l].a), let b = model.point(model.data.entities[l].b) else { return }
@@ -565,7 +566,7 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             let foot = a + u * simd_dot(p - a, u)
             let sa = toScreen(p), sb = toScreen(foot)
             arrowLine(sa, sb)
-            drawLabel(ctx, Format.number(value, digits: 2), at: CGPoint(x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2), color: color, index: index)
+            drawLabel(ctx, fx + Format.number(value, digits: 2), at: CGPoint(x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2), color: color, index: index)
         case .radius, .diameter:
             guard let e = c.circle, model.data.entities.indices.contains(e), let center = model.point(model.data.entities[e].center) else { return }
             let ent = model.data.entities[e]
@@ -574,7 +575,7 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             let rim = toScreen(center + dir * r)
             let s = toScreen(center)
             if c.kind == .diameter { arrowLine(toScreen(center - dir * r), rim) } else { arrowLine(s, rim) }
-            let label = (c.kind == .diameter ? "⌀" : "R") + Format.number(value, digits: 2)
+            let label = fx + (c.kind == .diameter ? "⌀" : "R") + Format.number(value, digits: 2)
             drawLabel(ctx, label, at: CGPoint(x: rim.x + 18, y: rim.y - 10), color: color, index: index)
         case .angle:
             guard let la = c.a, let lb = c.b, model.data.entities.indices.contains(la), model.data.entities.indices.contains(lb),
@@ -596,7 +597,7 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             ctx.addPath(path); ctx.strokePath()
             let mid = start + sweep / 2
             let lp = toScreen(at + SIMD2(cos(mid), sin(mid)) * r * 1.5)
-            drawLabel(ctx, Format.degrees(value), at: lp, color: color, index: index)
+            drawLabel(ctx, fx + Format.degrees(value), at: lp, color: color, index: index)
         default:
             break
         }
