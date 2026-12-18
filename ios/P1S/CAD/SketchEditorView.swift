@@ -215,7 +215,10 @@ struct SketchEditorView: View {
     }
 
     private var hasSelectedEntities: Bool {
-        model.selection.contains { if case .entity = $0 { true } else { false } }
+        model.selection.contains { item in
+            if case .entity = item { return true }
+            return false
+        }
     }
 
     /// Constraints that are selected, or that touch what is selected.

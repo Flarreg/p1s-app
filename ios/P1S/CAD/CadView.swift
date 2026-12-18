@@ -637,11 +637,13 @@ enum CadMeasure {
         var lines: [String] = []
         let d = try? await Kernel.run { () -> (distance: Double, a: V3, b: V3)? in
             func shape(_ p: CadPick) -> BRep? {
+                guard let b = p.body, scene.bodies.indices.contains(b) else { return nil }
+                let whole = scene.bodies[b].shape
                 switch p {
-                case .face(let b, let f): scene.bodies.indices.contains(b) ? try? Kernel.subFace(scene.bodies[b].shape, f) : nil
-                case .edge(let b, let e): scene.bodies.indices.contains(b) ? try? Kernel.subEdge(scene.bodies[b].shape, e) : nil
-                case .body(let b): scene.bodies.indices.contains(b) ? scene.bodies[b].shape : nil
-                default: nil
+                case .face(_, let f): return try? Kernel.subFace(whole, f)
+                case .edge(_, let e): return try? Kernel.subEdge(whole, e)
+                case .body: return whole
+                default: return nil
                 }
             }
             guard let sa = shape(first), let sb = shape(second) else { return nil }

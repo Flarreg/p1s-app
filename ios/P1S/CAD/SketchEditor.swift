@@ -522,9 +522,18 @@ final class SketchEditorModel {
     }
 
     func deleteSelection() {
-        let entities = Set(selection.compactMap { if case .entity(let e) = $0 { e } else { nil } })
-        let points = Set(selection.compactMap { if case .point(let p) = $0 { p } else { nil } })
-        let constraints = Set(selection.compactMap { if case .constraint(let c) = $0 { c } else { nil } })
+        let entities = Set(selection.compactMap { item -> Int? in
+            guard case .entity(let e) = item else { return nil }
+            return e
+        })
+        let points = Set(selection.compactMap { item -> Int? in
+            guard case .point(let p) = item else { return nil }
+            return p
+        })
+        let constraints = Set(selection.compactMap { item -> Int? in
+            guard case .constraint(let c) = item else { return nil }
+            return c
+        })
         guard !entities.isEmpty || !points.isEmpty || !constraints.isEmpty else { return }
         change { d in
             // Curves that use a deleted point go too.
@@ -537,7 +546,10 @@ final class SketchEditorModel {
     }
 
     func toggleConstruction() {
-        let entities = selection.compactMap { if case .entity(let e) = $0 { e } else { nil } }
+        let entities = selection.compactMap { item -> Int? in
+            guard case .entity(let e) = item else { return nil }
+            return e
+        }
         guard !entities.isEmpty else { construction.toggle(); return }
         change { d in
             for e in entities where d.entities.indices.contains(e) { d.entities[e].construction.toggle() }
@@ -567,8 +579,14 @@ final class SketchEditorModel {
     }
 
     private func tryConstraint() {
-        let pts = picked.compactMap { if case .point(let i) = $0 { i } else { nil } }
-        let ents = picked.compactMap { if case .entity(let e) = $0 { e } else { nil } }
+        let pts = picked.compactMap { item -> Int? in
+            guard case .point(let i) = item else { return nil }
+            return i
+        }
+        let ents = picked.compactMap { item -> Int? in
+            guard case .entity(let e) = item else { return nil }
+            return e
+        }
         let lines = ents.filter { data.entities[$0].kind == .line }
         let rounds = ents.filter { data.entities[$0].kind != .line }
         var made: SketchConstraint?
@@ -629,8 +647,14 @@ final class SketchEditorModel {
     }
 
     private func tryDimension(at tap: SIMD2<Double>) {
-        let pts = picked.compactMap { if case .point(let i) = $0 { i } else { nil } }
-        let ents = picked.compactMap { if case .entity(let e) = $0 { e } else { nil } }
+        let pts = picked.compactMap { item -> Int? in
+            guard case .point(let i) = item else { return nil }
+            return i
+        }
+        let ents = picked.compactMap { item -> Int? in
+            guard case .entity(let e) = item else { return nil }
+            return e
+        }
         var made: SketchConstraint?
         if picked.count == 1, let e = ents.first {
             let ent = data.entities[e]
