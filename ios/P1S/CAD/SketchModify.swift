@@ -595,3 +595,75 @@ extension SketchEditorModel {
         }
     }
 }
+
+// MARK: - Sketch patterns
+
+extension SketchEditorModel {
+    private var selectedEntityIndices: [Int] {
+        selection.compactMap { item -> Int? in
+            guard case .entity(let e) = item, data.entities.indices.contains(e) else { return nil }
+            return e
+        }.sorted()
+    }
+
+    /// The selected point, if one is picked beside the curves: the centre for
+    /// a circular pattern.
+    var patternCenter: SIMD2<Double> {
+        for item in selection {
+            if case .point(let i) = item, data.points.indices.contains(i) { return data.points[i].v }
+        }
+        return data.points.first?.v ?? .zero
+    }
+
+    /// `count` copies in all (the original is the first), `step` apart.
+    func patternLinear(count: Int, step: SIMD2<Double>) {
+        guard count >= 2 else { return }
+        copySelection(count: count) { k, p in p + step * Double(k) }
+    }
+
+    /// `count` copies in all around `center`, spread over `total` radians
+    /// (a full turn spaces them evenly with none on top of the first).
+    func patternCircular(count: Int, center: SIMD2<Double>, total: Double) {
+        guard count >= 2 else { return }
+        let full = abs(abs(total) - 2 * .pi) < 1e-9
+        let step = full ? total / Double(count) : total / Double(count - 1)
+        copySelection(count: count) { k, p in
+            let a = step * Double(k), v = p - center
+            return center + SIMD2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a))
+        }
+    }
+
+    private func copySelection(count: Int, _ place: @escaping (Int, SIMD2<Double>) -> SIMD2<Double>) {
+        let source = selectedEntityIndices
+        guard !source.isEmpty else {
+            flash("Select curves first")
+            return
+        }
+        change { d in
+            for k in 1..<count {
+                var map: [Int: Int] = [:]
+                func copy(_ i: Int?) -> Int? {
+                    guard let i, d.points.indices.contains(i) else { return nil }
+                    if let m = map[i] { return m }
+                    let n = d.addPoint(place(k, d.points[i].v))
+                    map[i] = n
+                    return n
+                }
+                for i in source {
+                    let e = d.entities[i]
+                    var c = e
+                    c.a = copy(e.a); c.b = copy(e.b); c.center = copy(e.center); c.start = copy(e.start); c.end = copy(e.end)
+                    if let fit = e.fit {
+                        var out: [Int] = []
+                        for f in fit { if let m = copy(f) { out.append(m) } }
+                        c.fit = out
+                    }
+                    d.entities.append(c)
+                    if e.kind == .circle || e.kind == .arc {
+                        d.constraints.append(SketchConstraint(kind: .equal, a: i, b: d.entities.count - 1))
+                    }
+                }
+            }
+        }
+    }
+}

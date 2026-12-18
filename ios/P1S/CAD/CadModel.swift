@@ -571,7 +571,7 @@ struct PushPullFeature: Codable, Equatable {
 }
 
 enum PrimitiveKind: String, Codable, CaseIterable, Identifiable {
-    case box, cylinder, sphere, cone, torus
+    case box, cylinder, sphere, cone, torus, coil
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
     var symbol: String {
@@ -581,6 +581,7 @@ enum PrimitiveKind: String, Codable, CaseIterable, Identifiable {
         case .sphere: "circle.circle"
         case .cone: "cone"
         case .torus: "torus"
+        case .coil: "hurricane"
         }
     }
 }
@@ -593,6 +594,18 @@ struct PrimitiveFeature: Codable, Equatable {
     var radius2: Double = 3
     var height: Double = 20
     var op: BodyOp = .newBody
+    /// Coil only: distance between turns, and winding direction.
+    var pitch: Double?
+    var leftHand: Bool?
+
+    var coilPitch: Double {
+        get { pitch ?? 5 }
+        set { pitch = newValue }
+    }
+    var coilLeftHand: Bool {
+        get { leftHand ?? false }
+        set { leftHand = newValue }
+    }
 }
 
 struct CombineFeature: Codable, Equatable {

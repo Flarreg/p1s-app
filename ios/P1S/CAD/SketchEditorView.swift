@@ -8,6 +8,11 @@ struct SketchEditorView: View {
     @Bindable var model: SketchEditorModel
     let store: CadStore
     @State private var fitRequest = 0
+    @State private var patternKind: SketchPatternKind?
+    @State private var patternCount = 4.0
+    @State private var patternDX = 20.0
+    @State private var patternDY = 0.0
+    @State private var patternAngle = 360.0
     @State private var dimensionText = ""
     @FocusState private var dimensionFocused: Bool
 
@@ -173,9 +178,16 @@ struct SketchEditorView: View {
                         }
                     }
                 }
+                if hasSelectedEntities, let kind = patternKind {
+                    patternFields(kind)
+                }
                 HStack {
                     if hasSelectedEntities {
                         Button { model.toggleConstruction() } label: { Label("Construction", systemImage: "line.diagonal") }
+                        Menu {
+                            Button("Linear Pattern") { patternKind = .linear }
+                            Button("Circular Pattern") { patternKind = .circular }
+                        } label: { Label("Pattern", systemImage: "square.grid.3x3") }
                     }
                     Spacer()
                     Button(role: .destructive) { model.deleteSelection() } label: { Label("Delete", systemImage: "trash") }
@@ -210,6 +222,36 @@ struct SketchEditorView: View {
         case .project: "Tap a model edge behind the sketch to turn it into fixed sketch geometry."
         default: ""
         }
+    }
+
+    @ViewBuilder
+    private func patternFields(_ kind: SketchPatternKind) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(kind == .linear ? "Linear pattern" : "Circular pattern").font(.subheadline.weight(.semibold))
+            NumberField(title: "Count", value: $patternCount, unit: "")
+            if kind == .linear {
+                NumberField(title: "Step X", value: $patternDX, allowNegative: true)
+                NumberField(title: "Step Y", value: $patternDY, allowNegative: true)
+            } else {
+                NumberField(title: "Angle", value: $patternAngle, unit: "°", allowNegative: true)
+                Text("Around the selected point, or the origin.").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Cancel") { patternKind = nil }
+                Spacer()
+                Button("Apply") {
+                    let n = max(2, min(Int(patternCount.rounded()), 200))
+                    if kind == .linear {
+                        model.patternLinear(count: n, step: SIMD2(patternDX, patternDY))
+                    } else {
+                        model.patternCircular(count: n, center: model.patternCenter, total: patternAngle * .pi / 180)
+                    }
+                    patternKind = nil
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .font(.subheadline)
     }
 
     private var selectionTitle: String {
@@ -398,3 +440,5 @@ struct SketchEditorView: View {
         Button("") { model.tool = tool }.keyboardShortcut(KeyEquivalent(key), modifiers: [])
     }
 }
+
+enum SketchPatternKind { case linear, circular }

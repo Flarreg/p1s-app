@@ -201,6 +201,10 @@ enum Kernel {
         try BRep.take(cad_torus(arr(origin), arr(axis), major, minor), "Torus")
     }
 
+    static func coil(origin: V3, axis: V3, radius: Double, pitch: Double, height: Double, wireRadius: Double, leftHand: Bool) throws -> BRep {
+        try BRep.take(cad_coil(arr(origin), arr(axis), radius, pitch, height, wireRadius, leftHand ? 1 : 0), "Coil")
+    }
+
     // MARK: Modifiers
 
     enum Boolean: Int32 { case fuse = 0, cut = 1, common = 2 }

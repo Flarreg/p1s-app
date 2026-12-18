@@ -440,6 +440,19 @@ int main(void) {
         }
     }
 
+    // Coil: 5 turns of 2 mm wire on a 10 mm radius, 5 mm pitch.
+    {
+        CadShape *spring = cad_coil((double[3]){0, 0, 0}, (double[3]){0, 0, 1}, 10, 5, 25, 1, 0);
+        CHECK(spring && cad_solid_count(spring) == 1, "coil: %s", cad_last_error());
+        if (spring) {
+            CadProperties q;
+            cad_properties(spring, &q);
+            double len = 5 * hypot(2 * M_PI * 10, 5), expect = M_PI * 1 * len;
+            CHECK(NEAR(q.volume, expect, expect * 0.03), "coil volume %f vs %f", q.volume, expect);
+        }
+        CHECK(!cad_coil((double[3]){0, 0, 0}, (double[3]){0, 0, 1}, 10, 1.5, 25, 1, 0), "touching turns refused");
+    }
+
     // Errors come back as messages, not crashes.
     CadShape *bad = cad_fillet(box, (int32_t[1]){999}, 1, 1, 0);
     CHECK(!bad && cad_last_error()[0], "bad edge id gives an error");

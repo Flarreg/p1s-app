@@ -658,6 +658,40 @@ CadShape *cad_draft(const CadShape *s, const int32_t *faces, int32_t count, cons
     });
 }
 
+CadShape *cad_coil(const double origin[3], const double axis[3], double radius, double pitch, double height, double wire_radius, int32_t left_hand) {
+    return guard("Coil", [&]() -> CadShape * {
+        if (!dir_ok(axis)) throw Standard_Failure("the axis is zero");
+        if (!(radius > 0) || !(pitch > 0) || !(height > 0) || !(wire_radius > 0)) throw Standard_Failure("sizes must be above zero");
+        if (wire_radius >= radius) throw Standard_Failure("the wire is thicker than the coil");
+        if (2 * wire_radius >= pitch) throw Standard_Failure("the turns would touch: make the pitch bigger than the wire");
+        gp_Dir z = dir(axis);
+        gp_Ax2 a2(pnt(origin), z);
+        gp_Ax3 frame(a2);
+        Handle(Geom_CylindricalSurface) cs = new Geom_CylindricalSurface(frame, radius);
+        double sign = left_hand ? -1 : 1;
+        Handle(Geom2d_Line) line = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(sign * 2 * M_PI, pitch));
+        double plen = height / pitch * std::hypot(2 * M_PI, pitch);
+        TopoDS_Edge helix = BRepBuilderAPI_MakeEdge(line, cs, 0, plen).Edge();
+        BRepLib::BuildCurves3d(helix);
+        TopoDS_Wire spine = BRepBuilderAPI_MakeWire(helix).Wire();
+        gp_XYZ x = frame.XDirection().XYZ(), y = frame.YDirection().XYZ();
+        gp_Pnt start(pnt(origin).XYZ() + x * radius);
+        gp_Dir tangent(y * (sign * 2 * M_PI * radius) + z.XYZ() * pitch);
+        gp_Circ c(gp_Ax2(start, tangent), wire_radius);
+        TopoDS_Wire profile = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(c).Edge()).Wire();
+        BRepOffsetAPI_MakePipeShell pipe(spine);
+        pipe.SetMode(z);
+        pipe.Add(profile);
+        pipe.Build();
+        if (!pipe.IsDone() || !pipe.MakeSolid()) throw Standard_Failure("couldn't sweep the coil");
+        TopoDS_Shape r = pipe.Shape();
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(r, g);
+        if (g.Mass() < 0) r.Reverse();
+        return wrap(r);
+    });
+}
+
 CadShape *cad_rib(const CadShape *body, const CadShape *wire, const CadPlane *plane, double thickness) {
     return guard("Rib", [&]() -> CadShape * {
         if (!(thickness > 0)) throw Standard_Failure("the thickness must be above zero");

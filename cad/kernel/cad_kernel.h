@@ -84,6 +84,9 @@ CadShape *cad_chamfer(const CadShape *s, const int32_t *edges, int32_t count, do
 CadShape *cad_shell(const CadShape *s, const int32_t *faces, int32_t count, double thickness);
 /// A web of `thickness` (centred on the sketch plane) that fills between an
 /// open sketch curve and the body, fused to it.
+/// A coil spring: a round wire of `wire_radius` along a helix of `radius`
+/// and `pitch`, `height` tall, standing on `origin` along `axis`.
+CadShape *cad_coil(const double origin[3], const double axis[3], double radius, double pitch, double height, double wire_radius, int32_t left_hand);
 CadShape *cad_rib(const CadShape *body, const CadShape *wire, const CadPlane *plane, double thickness);
 /// Cuts a modelled 60 degree thread into a cylindrical face: outward on a
 /// shaft, into the wall on a hole. `depth` 0 picks the ISO depth for the

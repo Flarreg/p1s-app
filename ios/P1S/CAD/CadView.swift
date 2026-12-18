@@ -340,7 +340,7 @@ struct CadView: View {
             .help("New sketch (on the selected face or plane, or the top plane)")
 
             featureMenu("Create", "square.3.layers.3d.top.filled", [.extrude, .revolve, .sweep, .loft, .hole, .thread, .rib],
-                        extra: [.box, .cylinder, .sphere, .cone, .torus])
+                        extra: [.box, .cylinder, .sphere, .cone, .torus, .coil])
             featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .draft, .pushPull, .split, .combine, .move])
             featureMenu("Pattern", "square.grid.3x3", [.pattern, .mirror])
             featureMenu("Surface", "water.waves", [.surfaceExtrude, .surfaceRevolve, .surfaceLoft, .patch, .sew, .thicken])

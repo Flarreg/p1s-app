@@ -8,7 +8,7 @@ import simd
 enum NewFeature: String, CaseIterable, Identifiable {
     case extrude, revolve, sweep, loft, hole, thread, rib, fillet, chamfer, shell, draft, pushPull
     case pattern, mirror, combine, split, move
-    case box, cylinder, sphere, cone, torus
+    case box, cylinder, sphere, cone, torus, coil
     case plane, joint
     case sheetMetal, surfaceExtrude, surfaceRevolve, surfaceLoft, patch, sew, thicken
 
@@ -38,6 +38,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .sphere: "Sphere"
         case .cone: "Cone"
         case .torus: "Torus"
+        case .coil: "Coil"
         case .plane: "Construction Plane"
         case .joint: "Joint"
         case .sheetMetal: "Plate and Flanges"
@@ -76,6 +77,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .sphere: .primitive(PrimitiveFeature(kind: .sphere))
         case .cone: .primitive(PrimitiveFeature(kind: .cone))
         case .torus: .primitive(PrimitiveFeature(kind: .torus))
+        case .coil: .primitive(PrimitiveFeature(kind: .coil, radius: 10, radius2: 1, height: 25))
         case .plane: .plane(PlaneFeature())
         case .joint: .joint(JointFeature())
         case .sheetMetal: .sheetMetal(SheetMetalFeature(profile: profile))
@@ -821,6 +823,12 @@ struct CadInspector: View {
                 case .torus:
                     NumberField(title: "Ring radius", value: x.radius, key: "radius")
                     NumberField(title: "Tube radius", value: x.radius2, key: "radius2")
+                case .coil:
+                    NumberField(title: "Coil radius", value: x.radius, key: "radius")
+                    NumberField(title: "Wire radius", value: x.radius2, key: "radius2")
+                    NumberField(title: "Pitch", value: x.coilPitch, key: "pitch")
+                    NumberField(title: "Height", value: x.height, key: "height")
+                    Toggle("Left hand", isOn: x.coilLeftHand)
                 }
             }
             Section("Position") {

@@ -263,6 +263,9 @@ final class CadBuilder: @unchecked Sendable {
             case .sphere: shape = try Kernel.sphere(center: p.position, radius: p.radius)
             case .cone: shape = try Kernel.cone(origin: p.position, axis: V3(0, 0, 1), r1: p.radius, r2: p.radius2, height: p.height)
             case .torus: shape = try Kernel.torus(origin: p.position, axis: V3(0, 0, 1), major: p.radius, minor: p.radius2)
+            case .coil:
+                shape = try Kernel.coil(origin: p.position, axis: V3(0, 0, 1), radius: p.radius, pitch: p.coilPitch,
+                                        height: p.height, wireRadius: p.radius2, leftHand: p.coilLeftHand)
             }
             try record(f, shape, op: p.op, state: &s)
 
