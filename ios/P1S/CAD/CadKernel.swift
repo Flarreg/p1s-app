@@ -224,6 +224,15 @@ enum Kernel {
         try BRep.take(cad_chamfer(s.raw, edges, Int32(edges.count), d1, d2), "Chamfer")
     }
 
+    static func rib(_ body: BRep, wire: BRep, frame: CadFrame, thickness: Double) throws -> BRep {
+        var plane = frame.c
+        return try BRep.take(cad_rib(body.raw, wire.raw, &plane, thickness), "Rib")
+    }
+
+    static func thread(_ s: BRep, face: Int, _ t: ThreadFeature) throws -> BRep {
+        try BRep.take(cad_thread(s.raw, Int32(face), t.pitch, t.depth, t.length, t.offset, t.leftHand ? 1 : 0, t.fromEnd ? 1 : 0), "Thread")
+    }
+
     static func draft(_ s: BRep, faces: [Int32], pull: V3, neutral: V3, angle: Double) throws -> BRep {
         let d = [pull.x, pull.y, pull.z], o = [neutral.x, neutral.y, neutral.z]
         return try BRep.take(cad_draft(s.raw, faces, Int32(faces.count), d, o, angle), "Draft")

@@ -20,6 +20,13 @@
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepOffsetAPI_MakeFilling.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
+#include <BRepLib.hxx>
+#include <BRepFeat_MakeLinearForm.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom2d_Line.hxx>
+#include <Geom_CylindricalSurface.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Lin2d.hxx>
 #include <ShapeFix_Solid.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -648,6 +655,109 @@ CadShape *cad_draft(const CadShape *s, const int32_t *faces, int32_t count, cons
         draft.Build();
         if (!draft.IsDone()) throw Standard_Failure("the draft didn't work out");
         return wrap(draft.Shape());
+    });
+}
+
+CadShape *cad_rib(const CadShape *body, const CadShape *wire, const CadPlane *plane, double thickness) {
+    return guard("Rib", [&]() -> CadShape * {
+        if (!(thickness > 0)) throw Standard_Failure("the thickness must be above zero");
+        TopoDS_Wire w = wire_of(wire->shape);
+        if (w.IsNull()) throw Standard_Failure("the rib needs an open curve");
+        gp_Ax3 ax = axes(*plane);
+        Handle(Geom_Plane) pl = new Geom_Plane(ax);
+        gp_Vec half = gp_Vec(ax.Direction()) * (thickness / 2);
+        // Which side gets filled follows the curve's direction and the plane's normal, so build both
+        // and keep the smaller web: the other one fills out to the far side.
+        GProp_GProps g0;
+        BRepGProp::VolumeProperties(body->shape, g0);
+        TopoDS_Shape r;
+        double best = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            Handle(Geom_Plane) side = pass ? new Geom_Plane(gp_Ax3(ax.Location(), ax.Direction().Reversed(), ax.XDirection())) : pl;
+            BRepFeat_MakeLinearForm form(body->shape, w, side, half, -half, 1, Standard_True);
+            form.Perform();
+            if (!form.IsDone() || form.Shape().IsNull()) continue;
+            GProp_GProps g;
+            BRepGProp::VolumeProperties(form.Shape(), g);
+            double added = g.Mass() - g0.Mass();
+            if (added > 1e-6 && (r.IsNull() || added < best)) {
+                r = form.Shape();
+                best = added;
+            }
+        }
+        if (r.IsNull()) throw Standard_Failure("the curve's ends must touch the body, with a gap under it to fill");
+        return wrap(r);
+    });
+}
+
+CadShape *cad_thread(const CadShape *s, int32_t face, double pitch, double depth, double length, double offset, int32_t left_hand, int32_t from_end) {
+    return guard("Thread", [&]() -> CadShape * {
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(s->shape, TopAbs_FACE, map);
+        if (face < 1 || face > map.Extent()) throw Standard_Failure("the face is missing");
+        TopoDS_Face f = TopoDS::Face(map(face));
+        BRepAdaptor_Surface surf(f);
+        if (surf.GetType() != GeomAbs_Cylinder) throw Standard_Failure("pick a round face (a shaft or a hole)");
+        if (!(pitch > 0.05)) throw Standard_Failure("the pitch is too small");
+        gp_Cylinder cyl = surf.Cylinder();
+        double R = cyl.Radius();
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(f, u0, u1, v0, v1);
+        // Outward normal pointing away from the axis means a shaft.
+        gp_Pnt at;
+        gp_Dir n;
+        gp_Pnt mid = surf.Value((u0 + u1) / 2, (v0 + v1) / 2);
+        face_normal(f, mid, at, n);
+        const gp_Pnt &A = cyl.Axis().Location();
+        gp_XYZ D = cyl.Axis().Direction().XYZ();
+        gp_XYZ proj = A.XYZ() + D * ((at.XYZ() - A.XYZ()).Dot(D));
+        bool external = n.XYZ().Dot(proj - at.XYZ()) < 0;
+        if (depth <= 0) depth = 0.6134 * pitch;
+        double margin = std::min(0.2, 0.1 * pitch);
+        double maxDepth = 0.95 * pitch / (2 * std::tan(M_PI / 6)) - margin;
+        if (depth > maxDepth) depth = maxDepth;
+        if (!external && depth >= R) throw Standard_Failure("the thread is deeper than the hole");
+        if (external && depth >= R * 0.9) depth = R * 0.9;
+        double span = v1 - v0;
+        if (offset < 0) offset = 0;
+        if (length <= 0 || length > span - offset) length = span - offset;
+        if (length < pitch) throw Standard_Failure("the face is shorter than one turn");
+        // A frame on the cylinder axis, with z up the thread.
+        gp_Ax3 ax = cyl.Position();
+        double zStart = from_end ? v1 - offset - length : v0 + offset;
+        gp_Ax3 frame(ax.Location().Translated(gp_Vec(ax.Direction()) * zStart), ax.Direction(), ax.XDirection());
+        // The helix on a cylinder through the groove's tip: u = angle, v = height.
+        double tipR = external ? R - depth : R + depth;
+        Handle(Geom_CylindricalSurface) helixSurf = new Geom_CylindricalSurface(frame, tipR);
+        double turns = length / pitch;
+        gp_Dir2d d2(left_hand ? -2 * M_PI : 2 * M_PI, pitch);
+        Handle(Geom2d_Line) line = new Geom2d_Line(gp_Pnt2d(0, 0), d2);
+        double plen = turns * std::hypot(2 * M_PI, pitch);
+        TopoDS_Edge helix = BRepBuilderAPI_MakeEdge(line, helixSurf, 0, plen).Edge();
+        BRepLib::BuildCurves3d(helix);
+        TopoDS_Wire spine = BRepBuilderAPI_MakeWire(helix).Wire();
+        // The groove: a 60 degree V with its tip on the helix, opening outward
+        // past the surface so the cut is clean.
+        double outR = external ? R + margin : R - margin;
+        double half = std::abs(outR - tipR) * std::tan(M_PI / 6);
+        gp_Dir x = frame.XDirection(), z = frame.Direction();
+        gp_Pnt o = frame.Location();
+        auto P = [&](double r, double h) { return gp_Pnt(o.XYZ() + x.XYZ() * r + z.XYZ() * h); };
+        BRepBuilderAPI_MakePolygon tri(P(tipR, 0), P(outR, half), P(outR, -half), Standard_True);
+        BRepOffsetAPI_MakePipeShell pipe(spine);
+        pipe.SetMode(z);
+        pipe.Add(tri.Wire());
+        pipe.Build();
+        if (!pipe.IsDone()) throw Standard_Failure("couldn't sweep the thread");
+        if (!pipe.MakeSolid()) throw Standard_Failure("couldn't close the thread");
+        TopoDS_Shape groove = pipe.Shape();
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(groove, g);
+        if (g.Mass() < 0) groove.Reverse();
+        // No SimplifyResult here: unifying the helical faces can run for minutes.
+        BRepAlgoAPI_Cut cut(s->shape, groove);
+        if (!cut.IsDone()) throw Standard_Failure("couldn't cut the thread");
+        return wrap(cut.Shape());
     });
 }
 

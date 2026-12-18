@@ -637,6 +637,7 @@ final class CadStore {
         case .extrude(let x): consumed = [x.profile.sketch]
         case .revolve(let x): consumed = [x.profile.sketch]
         case .sweep(let x): consumed = [x.profile.sketch] + (x.path.map { [$0] } ?? [])
+        case .rib(let x): consumed = x.sketch.map { [$0] } ?? []
         case .loft(let x): consumed = x.profiles.map(\.sketch)
         case .sheetMetal(let x): consumed = [x.profile.sketch]
         case .surface(let x): consumed = x.sketches

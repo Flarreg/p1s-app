@@ -6,7 +6,7 @@ import simd
 
 /// The things the toolbar can start.
 enum NewFeature: String, CaseIterable, Identifiable {
-    case extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, pushPull
+    case extrude, revolve, sweep, loft, hole, thread, rib, fillet, chamfer, shell, draft, pushPull
     case pattern, mirror, combine, split, move
     case box, cylinder, sphere, cone, torus
     case plane, joint
@@ -25,6 +25,8 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .chamfer: "Chamfer"
         case .shell: "Shell"
         case .draft: "Draft"
+        case .thread: "Thread"
+        case .rib: "Rib"
         case .pushPull: "Push/Pull"
         case .pattern: "Pattern"
         case .mirror: "Mirror"
@@ -61,6 +63,8 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .chamfer: .chamfer(ChamferFeature())
         case .shell: .shell(ShellFeature())
         case .draft: .draft(DraftFeature())
+        case .thread: .thread(ThreadFeature())
+        case .rib: .rib(RibFeature(sketch: profile.isEmpty ? nil : profile.sketch))
         case .pushPull: .pushPull(PushPullFeature())
         case .pattern: .pattern(PatternFeature())
         case .mirror: .mirror(MirrorFeature())
@@ -154,6 +158,17 @@ extension CadStore {
             x.body = faces.first?.body ?? bodies.first ?? 0
             kind = .shell(x)
             field = faces.isEmpty ? .faces : nil
+        case .rib(let x):
+            field = x.sketch == nil ? .path : nil
+        case .thread(var x):
+            if let p = picks.first(where: { faceInfo($0)?.cylindrical ?? false }), case .face(let b, let i) = p,
+               let info = faceInfo(p) {
+                x.face = faceRef(b, i)
+                x.diameter = info.radius * 2
+                x.pitch = ThreadFeature.coarsePitch(diameter: info.radius * 2)
+            }
+            kind = .thread(x)
+            field = x.face == nil ? .faces : nil
         case .draft(var x):
             x.faces = faces
             x.body = faces.first?.body ?? bodies.first ?? 0
@@ -352,6 +367,12 @@ extension CadStore {
         case (.bodies, .thicken(var x)):
             if let b = pick.body { toggle(&x.bodies, b) }
             kind = .thicken(x)
+        case (.path, .rib(var x)):
+            switch pick {
+            case .sketchLine(let s, _), .region(let s, _): x.sketch = s; nextField = nil
+            default: break
+            }
+            kind = .rib(x)
         case (.path, .sweep(var x)):
             switch pick {
             case .sketchLine(let s, _), .region(let s, _): x.path = s
@@ -382,6 +403,18 @@ extension CadStore {
             if case .edge(let b, let ed) = pick, let r = edgeRef(b, ed) { toggle(&x.edges, r) }
             if case .face(let b, let f) = pick { toggleAll(&x.edges, faceBoundary(b, f)) }
             kind = .chamfer(x)
+        case (.faces, .thread(var x)):
+            if case .face(let b, let f) = pick, let info = faceInfo(pick) {
+                if info.cylindrical, let r = faceRef(b, f) {
+                    if x.face != r { x.pitch = ThreadFeature.coarsePitch(diameter: info.radius * 2) }
+                    x.face = r
+                    x.diameter = info.radius * 2
+                    nextField = nil
+                } else {
+                    message = "Threads go on round faces: tap the side of a shaft or the inside of a hole."
+                }
+            }
+            kind = .thread(x)
         case (.faces, .draft(var x)):
             if case .face(let b, let f) = pick, let r = faceRef(b, f) {
                 if !x.faces.isEmpty && x.body != b { x.faces = [] }
@@ -586,6 +619,8 @@ struct CadInspector: View {
         case .sew(let x): !x.bodies.isEmpty
         case .thicken(let x): !x.bodies.isEmpty
         case .draft(let x): !x.faces.isEmpty
+        case .thread(let x): x.face != nil
+        case .rib(let x): x.sketch != nil
         default: true
         }
     }
@@ -663,6 +698,25 @@ struct CadInspector: View {
                 pickRow("Edges", count(v.edges.count, "edge"), .edges, e)
                 NumberField(title: "Distance", value: x.distance, key: "distance")
                 NumberField(title: "Second distance", value: x.distance2, zeroText: "Same", key: "distance2")
+            }
+        case .rib(let v):
+            let x = bind(v, { .rib($0) }, { guard case .rib(let y) = $0 else { return nil }; return y })
+            Section {
+                pickRow("Curve", v.sketch.flatMap { store.doc.feature($0)?.name } ?? "Tap a sketch line", .path, e)
+                NumberField(title: "Thickness", value: x.thickness, key: "thickness")
+            } footer: { Text("Draw an open line or curve on a plane through the part, with its ends on the body. The rib fills the gap under it, centred on the sketch plane.") }
+        case .thread(let v):
+            let x = bind(v, { .thread($0) }, { guard case .thread(let y) = $0 else { return nil }; return y })
+            Section {
+                pickRow("Face", v.face == nil ? "Tap a shaft or hole" : threadSize(v), .faces, e)
+                NumberField(title: "Pitch", value: x.pitch, key: "pitch")
+                NumberField(title: "Depth", value: x.depth, zeroText: "ISO", key: "depth")
+                Toggle("Left hand", isOn: x.leftHand)
+            } footer: { Text("A 60° metric thread, cut outward on a shaft and into the wall on a hole. Model the shaft or hole at the nominal size; for printed threads, make holes about 0.2 mm larger.") }
+            Section("Extent") {
+                NumberField(title: "Length", value: x.length, zeroText: "Whole face", key: "length")
+                NumberField(title: "Offset", value: x.offset, key: "offset")
+                Toggle("Start from the other end", isOn: x.fromEnd)
             }
         case .draft(let v):
             let x = bind(v, { .draft($0) }, { guard case .draft(let y) = $0 else { return nil }; return y })
@@ -875,6 +929,11 @@ struct CadInspector: View {
         guard !p.isEmpty else { return "Tap regions" }
         let name = store.doc.feature(p.sketch)?.name ?? "Sketch"
         return p.points.count == 1 ? "1 region in \(name)" : "\(p.points.count) regions in \(name)"
+    }
+
+    private func threadSize(_ t: ThreadFeature) -> String {
+        guard let d = t.diameter else { return "Round face" }
+        return "M\(Format.number(d, digits: 1)) × \(Format.number(t.pitch, digits: 2))"
     }
 
     private func pickRow(_ title: String, _ summary: String, _ field: PickField, _ e: EditSession) -> some View {

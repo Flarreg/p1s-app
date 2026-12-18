@@ -490,6 +490,35 @@ enum HoleKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// A web between an open sketch curve and the body, centred on the sketch plane.
+struct RibFeature: Codable, Equatable {
+    var sketch: UUID?
+    var thickness: Double = 3
+}
+
+/// A modelled 60 degree screw thread cut into a shaft or a hole.
+struct ThreadFeature: Codable, Equatable {
+    var face: FaceRef?
+    var pitch: Double = 1.5
+    /// 0 is the ISO depth for the pitch.
+    var depth: Double = 0
+    /// 0 threads the whole face.
+    var length: Double = 0
+    var offset: Double = 0
+    var leftHand = false
+    /// Measure the offset and length from the other end of the face.
+    var fromEnd = false
+    /// The face's diameter when it was picked, for the size label.
+    var diameter: Double?
+
+    /// The ISO metric coarse pitch for a nominal diameter.
+    static func coarsePitch(diameter d: Double) -> Double {
+        let table: [(Double, Double)] = [(1.6, 0.35), (2, 0.4), (2.5, 0.45), (3, 0.5), (4, 0.7), (5, 0.8), (6, 1), (8, 1.25),
+                                         (10, 1.5), (12, 1.75), (14, 2), (16, 2), (20, 2.5), (24, 3), (30, 3.5), (36, 4)]
+        return table.min { abs($0.0 - d) < abs($1.0 - d) }?.1 ?? 1.5
+    }
+}
+
 struct HoleFeature: Codable, Equatable {
     var face: FaceRef?
     /// Hole centres on the face, in model space.
@@ -629,6 +658,8 @@ enum FeatureKind: Codable, Equatable {
     case chamfer(ChamferFeature)
     case shell(ShellFeature)
     case draft(DraftFeature)
+    case thread(ThreadFeature)
+    case rib(RibFeature)
     case hole(HoleFeature)
     case pattern(PatternFeature)
     case mirror(MirrorFeature)
@@ -657,6 +688,8 @@ enum FeatureKind: Codable, Equatable {
         case .chamfer: "Chamfer"
         case .shell: "Shell"
         case .draft: "Draft"
+        case .rib: "Rib"
+        case .thread(let t): t.leftHand ? "Thread (left hand)" : "Thread"
         case .hole: "Hole"
         case .pattern: "Pattern"
         case .mirror: "Mirror"
@@ -687,6 +720,8 @@ enum FeatureKind: Codable, Equatable {
         case .chamfer: "skew"
         case .shell: "cube.transparent"
         case .draft: "trapezoid.and.line.vertical"
+        case .thread: "screwdriver"
+        case .rib: "triangle.lefthalf.filled"
         case .hole: "circle.circle"
         case .pattern: "square.grid.3x3"
         case .mirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"

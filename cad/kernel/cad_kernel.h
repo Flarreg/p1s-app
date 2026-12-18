@@ -82,6 +82,14 @@ CadShape *cad_fillet(const CadShape *s, const int32_t *edges, int32_t count, dou
 CadShape *cad_chamfer(const CadShape *s, const int32_t *edges, int32_t count, double d1, double d2);
 /// Hollow out, removing the given faces. Positive thickness grows inward.
 CadShape *cad_shell(const CadShape *s, const int32_t *faces, int32_t count, double thickness);
+/// A web of `thickness` (centred on the sketch plane) that fills between an
+/// open sketch curve and the body, fused to it.
+CadShape *cad_rib(const CadShape *body, const CadShape *wire, const CadPlane *plane, double thickness);
+/// Cuts a modelled 60 degree thread into a cylindrical face: outward on a
+/// shaft, into the wall on a hole. `depth` 0 picks the ISO depth for the
+/// pitch; `length` 0 threads the whole face; `offset` skips from the face's
+/// start (its lower end along the cylinder axis, or the upper end with `from_end`).
+CadShape *cad_thread(const CadShape *s, int32_t face, double pitch, double depth, double length, double offset, int32_t left_hand, int32_t from_end);
 /// Tilts faces by `angle` (radians) away from the pull direction, hinged
 /// where they cross the neutral plane through `neutral` normal to `pull`.
 CadShape *cad_draft(const CadShape *s, const int32_t *faces, int32_t count, const double pull[3], const double neutral[3], double angle);

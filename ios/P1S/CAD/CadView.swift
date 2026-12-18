@@ -189,7 +189,9 @@ struct CadView: View {
         switch f {
         case .profile: return "Tap the regions to use"
         case .profiles: return "Tap a region in each sketch, in order"
-        case .path: return "Tap a curve of the path sketch"
+        case .path:
+            if case .rib = e.feature.kind { return "Tap the rib's sketch line" }
+            return "Tap a curve of the path sketch"
         case .axis, .direction, .direction2: return "Tap a straight edge or sketch line"
         case .edges:
             switch e.feature.kind {
@@ -198,6 +200,7 @@ struct CadView: View {
             }
         case .faces:
             if case .draft = e.feature.kind { return "Tap the faces to tilt" }
+            if case .thread = e.feature.kind { return "Tap the side of a shaft or the inside of a hole" }
             return "Tap faces to remove"
         case .face: return "Tap a flat face"
         case .plane: return "Tap a flat face or construction plane"
@@ -336,7 +339,7 @@ struct CadView: View {
             }
             .help("New sketch (on the selected face or plane, or the top plane)")
 
-            featureMenu("Create", "square.3.layers.3d.top.filled", [.extrude, .revolve, .sweep, .loft, .hole],
+            featureMenu("Create", "square.3.layers.3d.top.filled", [.extrude, .revolve, .sweep, .loft, .hole, .thread, .rib],
                         extra: [.box, .cylinder, .sphere, .cone, .torus])
             featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .draft, .pushPull, .split, .combine, .move])
             featureMenu("Pattern", "square.grid.3x3", [.pattern, .mirror])

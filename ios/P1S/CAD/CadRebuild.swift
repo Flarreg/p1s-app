@@ -173,6 +173,29 @@ final class CadBuilder: @unchecked Sendable {
                 try Kernel.chamfer(shape, edges: edges, d1: c.distance, d2: c.distance2 > 0 ? c.distance2 : 0)
             }
 
+        case .rib(let r):
+            guard let id = r.sketch, let sk = s.sketches[id] else { throw CadError(message: "Pick the rib's sketch") }
+            guard let chain = sk.chain, !chain.isEmpty else {
+                throw CadError(message: "The rib sketch needs one open run of curves")
+            }
+            let wire = try Kernel.wire(sk.frame, profile: chain)
+            // The body the curve touches: the first one the rib joins.
+            var made = false
+            var lastError: Error?
+            for b in s.bodies.indices where !s.bodies[b].shape.isSurface {
+                do {
+                    s.bodies[b].shape = try Kernel.rib(s.bodies[b].shape, wire: wire, frame: sk.frame, thickness: r.thickness)
+                    made = true
+                    break
+                } catch { lastError = error }
+            }
+            if !made { throw lastError ?? CadError(message: "There's no body for the rib to join") }
+
+        case .thread(let t):
+            guard let ref = t.face else { throw CadError(message: "Tap a round face (a shaft or a hole)") }
+            guard let (body, face) = resolveFace(ref, s) else { throw CadError(message: "The threaded face is gone") }
+            s.bodies[body].shape = try Kernel.thread(s.bodies[body].shape, face: face, t)
+
         case .draft(let d):
             var body = d.body
             var faces: [Int32] = []

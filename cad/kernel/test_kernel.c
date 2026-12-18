@@ -385,6 +385,61 @@ int main(void) {
         }
     }
 
+    // Threads: an M10 x 1.5 shaft, and the same thread cut into a hole.
+    {
+        CadShape *rod = cad_cylinder((double[3]){0, 0, 0}, (double[3]){0, 0, 1}, 5, 20);
+        int side = 0;
+        for (int i = 1; rod && i <= cad_face_count(rod); i++) {
+            CadFaceInfo fi;
+            if (cad_face_info(rod, i, &fi) && fi.cylindrical) side = i;
+        }
+        CadShape *bolt = side ? cad_thread(rod, side, 1.5, 0, 15, 0, 0, 0) : NULL;
+        CHECK(bolt && cad_solid_count(bolt) == 1, "external thread: %s", cad_last_error());
+        if (bolt) {
+            CadProperties q;
+            cad_properties(bolt, &q);
+            double removed = M_PI * 25 * 20 - q.volume;
+            CHECK(removed > 100 && removed < 180, "thread removed %f", removed);
+            CHECK(NEAR(q.bbox_max[2], 20, 1e-3) && NEAR(q.bbox_min[2], 0, 1e-3), "thread keeps the length");
+        }
+        CadShape *blockh = cad_box((double[3]){-10, -10, 0}, 20, 20, 12);
+        CadShape *bore = cad_cylinder((double[3]){0, 0, -1}, (double[3]){0, 0, 1}, 4.2, 14);
+        CadShape *nut = (blockh && bore) ? cad_boolean(blockh, bore, CAD_CUT) : NULL;
+        int hole = 0;
+        for (int i = 1; nut && i <= cad_face_count(nut); i++) {
+            CadFaceInfo fi;
+            if (cad_face_info(nut, i, &fi) && fi.cylindrical) hole = i;
+        }
+        CadShape *tapped = hole ? cad_thread(nut, hole, 1.5, 0, 0, 0, 0, 0) : NULL;
+        CHECK(tapped && cad_solid_count(tapped) == 1, "internal thread: %s", cad_last_error());
+        if (tapped && nut) {
+            CadProperties a, b;
+            cad_properties(nut, &a);
+            cad_properties(tapped, &b);
+            CHECK(b.volume < a.volume - 50, "tapping removes material %f", a.volume - b.volume);
+        }
+    }
+
+    // Rib: an L bracket (40 long, 40 tall, 5 thick, 20 wide) braced by a
+    // 4 mm web drawn on its middle plane from the upright to the base.
+    {
+        CadShape *base = cad_box((double[3]){0, -10, 0}, 40, 20, 5);
+        CadShape *up = cad_box((double[3]){0, -10, 0}, 5, 20, 40);
+        CadShape *ell = (base && up) ? cad_boolean(base, up, CAD_FUSE) : NULL;
+        CadPlane front = {.origin = {0, 0, 0}, .xdir = {1, 0, 0}, .normal = {0, -1, 0}};
+        CadSegment diag = {.kind = CAD_LINE, .a = {5, 30}, .b = {30, 5}};
+        CadShape *w = cad_wire(&front, &diag, 1);
+        CadShape *ribbed = (ell && w) ? cad_rib(ell, w, &front, 4) : NULL;
+        CHECK(ribbed && cad_solid_count(ribbed) == 1, "rib: %s", cad_last_error());
+        if (ribbed && ell) {
+            CadProperties a, b;
+            cad_properties(ell, &a);
+            cad_properties(ribbed, &b);
+            double web = 0.5 * 25 * 25 * 4;
+            CHECK(NEAR(b.volume - a.volume, web, web * 0.05), "rib adds %f vs %f", b.volume - a.volume, web);
+        }
+    }
+
     // Errors come back as messages, not crashes.
     CadShape *bad = cad_fillet(box, (int32_t[1]){999}, 1, 1, 0);
     CHECK(!bad && cad_last_error()[0], "bad edge id gives an error");
