@@ -18,7 +18,7 @@ struct LibraryView: View {
     @State private var picked: Set<String> = []
     @Namespace private var zoom
 
-    private let columns = [GridItem(.adaptive(minimum: 190, maximum: 260), spacing: 16)]
+    private let columns = [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 20, alignment: .top)]
 
     var body: some View {
         @Bindable var library = library
@@ -26,12 +26,10 @@ struct LibraryView: View {
             if let error = library.loadError {
                 InlineError(message: error).padding([.horizontal, .top])
             }
-            LazyVGrid(columns: columns, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: 24) {
                 ForEach(library.models, id: \.id) { model in
                     ModelTile(model: model, image: library.thumbnail(for: model),
-                              picked: selecting ? picked.contains(model.id) : nil) {
-                        library.toggleFavorite(model)
-                    }
+                              picked: selecting ? picked.contains(model.id) : nil)
                     .onTapGesture {
                         if selecting { togglePick(model) } else { selected = model }
                     }
@@ -60,7 +58,8 @@ struct LibraryView: View {
                     }
                 }
             }
-            .padding()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
             .animation(.dsSpring, value: library.models.map(\.id))
             .animation(.dsSpring, value: library.models.map(\.favorite))
         }
@@ -250,76 +249,72 @@ extension LibraryView {
 
 extension SavedModel: Identifiable {}
 
+/// A saved model, laid out like an item in Files or Photos: the thumbnail
+/// on a plain rounded tile, the name and print time under it. Favourites
+/// carry a small star; favouriting is in the context menu and the selection
+/// bar, so the grid has no button on every item.
 private struct ModelTile: View {
     let model: SavedModel
     let image: UIImage?
     /// In select mode, whether this tile is picked; nil otherwise.
     var picked: Bool? = nil
-    let toggleFavorite: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topTrailing) {
-                Group {
-                    if let image {
-                        Image(uiImage: image).resizable().scaledToFit()
-                    } else {
-                        Image(systemName: "cube").font(.largeTitle).foregroundStyle(.secondary)
-                    }
+            Group {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit().padding(10)
+                } else {
+                    Image(systemName: "cube").font(.largeTitle).foregroundStyle(.tertiary)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 160)
-                .background(Color.primary.opacity(0.05), in: DS.inner)
-
-                Button(action: toggleFavorite) {
-                    Image(systemName: model.favorite ? "star.fill" : "star")
-                        .foregroundStyle(model.favorite ? Color.yellow : Color.secondary)
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 44, height: 44)
-                        .glassSurface(in: Circle(), interactive: true)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 150)
+            .contentSurface(in: DS.tile)
+            .overlay {
+                if picked == true {
+                    DS.tile.strokeBorder(Color.accentColor, lineWidth: 3)
                 }
-                .buttonStyle(.plain)
-                .padding(8)
-                .dsHaptic(.impact(weight: .light), trigger: model.favorite)
-                .accessibilityLabel(model.favorite ? "Remove from favorites" : "Add to favorites")
             }
-            Text(model.name).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
-                .foregroundStyle(.primary)
-            HStack(spacing: 8) {
-                Text(Format.duration(minutes: model.plates.first?.printMinutes))
-                if model.plates.count > 1 { Text("· \(model.plates.count) plates") }
-                if model.printCount > 0 { Text("· printed \(model.printCount)×") }
+            .overlay(alignment: .bottomTrailing) {
+                if let picked {
+                    Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(picked ? Color.white : Color.secondary,
+                                         picked ? Color.accentColor : Color.clear)
+                        .padding(8)
+                        .accessibilityHidden(true)
+                } else if model.favorite {
+                    Image(systemName: "star.fill")
+                        .font(.caption)
+                        .foregroundStyle(.yellow)
+                        .padding(8)
+                        .accessibilityLabel("Favorite")
+                }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            if let site = model.sourceSite {
-                Text(site).font(.caption2.weight(.medium)).foregroundStyle(.tint)
-            }
-        }
-        .padding(12)
-        .glassSurface(in: DS.card)
-        .overlay {
-            if picked == true {
-                DS.card.strokeBorder(Color.accentColor, lineWidth: 3)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if let picked {
-                Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(picked ? Color.white : Color.secondary, picked ? Color.accentColor : Color.clear)
-                    .padding(18)
-                    .transition(.scale.combined(with: .opacity))
-                    .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.name).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                    .foregroundStyle(.primary)
+                Text(meta).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .animation(.dsPop, value: picked)
-        .contentShape(DS.card)
+        .animation(.dsPop, value: model.favorite)
+        .contentShape(Rectangle())
+        .dsHaptic(.impact(weight: .light), trigger: model.favorite)
+    }
+
+    /// Print time, plates, times printed and the site, on one line.
+    private var meta: String {
+        var parts = [Format.duration(minutes: model.plates.first?.printMinutes)]
+        if model.plates.count > 1 { parts.append("\(model.plates.count) plates") }
+        if model.printCount > 0 { parts.append("printed \(model.printCount)×") }
+        if let site = model.sourceSite { parts.append(site) }
+        return parts.joined(separator: " · ")
     }
 }
 
-/// One saved model: pick a plate and copies, then queue it.
 private struct ModelDetail: View {
     let model: SavedModel
     @Environment(LibraryModel.self) private var library

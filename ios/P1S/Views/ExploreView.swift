@@ -16,18 +16,19 @@ struct ExploreView: View {
         var id: String { source.id }
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 230), spacing: 16)]
-    private let siteColumns = [GridItem(.adaptive(minimum: 200), spacing: 12)]
+    private let columns = [GridItem(.adaptive(minimum: 210), spacing: 20, alignment: .top)]
+    private let siteColumns = [GridItem(.adaptive(minimum: 250), spacing: 0)]
 
     var body: some View {
         @Bindable var explore = explore
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 28) {
                 activity
                 thingiverse
                 otherSites
             }
-            .padding()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
             .frame(maxWidth: 1200)
             .frame(maxWidth: .infinity)
             .animation(.dsSpring, value: explore.importStage)
@@ -104,14 +105,13 @@ struct ExploreView: View {
             ActivityCard {
                 StageTrack(stage: stage)
             }
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(.opacity)
         }
         if let progress = library.uploadProgress {
             ActivityCard {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Sending to the printer", systemImage: "arrow.up.circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tint)
+                    Text("Sending to the printer")
+                        .font(.subheadline.weight(.medium))
                     ProgressView(value: progress)
                     Text("\(Int(progress * 100))%")
                         .font(.caption.monospacedDigit())
@@ -120,7 +120,7 @@ struct ExploreView: View {
                         .animation(.dsSpring, value: progress)
                 }
             }
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(.opacity)
         }
     }
 
@@ -134,16 +134,13 @@ struct ExploreView: View {
         if explore.needsKey {
             ActivityCard {
                 HStack(spacing: 16) {
-                    Image(systemName: "key.horizontal.fill")
-                        .font(.title)
-                        .foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Connect Thingiverse").font(.headline)
                         Text("Add your own Thingiverse app token to search and print from Thingiverse here.")
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Button("Add token") { showSettings = true }.primaryActionStyle()
+                    Button("Add Token") { showSettings = true }.primaryActionStyle()
                 }
             }
         } else {
@@ -151,15 +148,15 @@ struct ExploreView: View {
                 InlineError(message: error) { Task { await explore.search() } }
             }
             if explore.searching && explore.results.isEmpty {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(0..<6, id: \.self) { _ in SkeletonCard() }
+                LazyVGrid(columns: columns, spacing: 24) {
+                    ForEach(0..<8, id: \.self) { _ in SkeletonCard() }
                 }
                 .transition(.opacity)
             } else if explore.results.isEmpty && explore.searchError == nil {
                 ContentUnavailableView.search(text: explore.query)
                     .frame(minHeight: 220)
             } else {
-                LazyVGrid(columns: columns, spacing: 16) {
+                LazyVGrid(columns: columns, spacing: 24) {
                     ForEach(explore.results, id: \.id) { model in
                         ModelCard(model: model, stage: explore.stages[model.id],
                                   sent: explore.justSent.contains(model.id)) {
@@ -178,51 +175,54 @@ struct ExploreView: View {
     @ViewBuilder private var otherSites: some View {
         SectionHeading("More sites",
                        subtitle: "These sites don't let apps download for you. Open one, tap its Download button, and the file goes straight to the printer.")
-        GlassGroup(spacing: 12) {
-            LazyVGrid(columns: siteColumns, spacing: 12) {
-                ForEach(explore.browserSources, id: \.id) { source in
-                    Button {
-                        if let url = explore.browseURL(for: source) {
-                            browsing = BrowseTarget(source: source, url: url)
-                        }
-                    } label: {
-                        SiteTile(source: source)
+        // One grouped surface of plain rows, not twelve separate tiles.
+        LazyVGrid(columns: siteColumns, spacing: 0) {
+            ForEach(explore.browserSources, id: \.id) { source in
+                Button {
+                    if let url = explore.browseURL(for: source) {
+                        browsing = BrowseTarget(source: source, url: url)
                     }
-                    .buttonStyle(.pressable)
+                } label: {
+                    SiteRow(source: source)
                 }
+                .buttonStyle(.pressable)
             }
         }
+        .padding(.vertical, 4)
+        .contentSurface(in: DS.card)
     }
 }
 
-/// A glass card for status at the top of a screen.
+/// Status at the top of a screen, on the plain content surface.
 private struct ActivityCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface(in: DS.tile)
+            .contentSurface(in: DS.card)
     }
 }
 
-private struct SiteTile: View {
+/// A site as a row: name, the files it usually has, and an arrow that says
+/// it opens in a browser.
+private struct SiteRow: View {
     let source: ExploreSource
 
     var body: some View {
         HStack(spacing: 12) {
             Monogram(name: source.name)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(source.name).font(.headline).foregroundStyle(.primary)
-                Text(source.usualFiles).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.name).foregroundStyle(.primary)
+                Text(source.usualFiles).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Image(systemName: "arrow.up.forward").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+            Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        .padding(12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassSurface(in: DS.tile, interactive: true)
-        .contentShape(DS.tile)
+        .contentShape(Rectangle())
     }
 }
 
@@ -235,76 +235,80 @@ private struct Monogram: View {
         Text(String(name.prefix(1)))
             .font(.headline)
             .foregroundStyle(.secondary)
-            .frame(width: 38, height: 38)
+            .frame(width: 32, height: 32)
             .background(Color.primary.opacity(0.07), in: DS.inner)
             .accessibilityHidden(true)
     }
 }
 
+/// A model in the results grid, drawn like an App Store or Music item: the
+/// picture with rounded corners, the name and creator under it, and a small
+/// capsule Print button. No card around it, and no prominent button on
+/// every item, so the grid reads as content rather than a wall of controls.
 private struct ModelCard: View {
     let model: RemoteModel
     let stage: PrepareStage?
     let sent: Bool
     let print: () -> Void
 
+    private var byline: String {
+        var parts: [String] = []
+        if let creator = model.creator, !creator.isEmpty { parts.append(creator) }
+        if let likes = model.likes { parts.append("\(likes) likes") }
+        return parts.isEmpty ? " " : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            RemoteThumbnail(url: model.thumbnailUrl.flatMap(URL.init(string:)), height: 170) { failed in
+            RemoteThumbnail(url: model.thumbnailUrl.flatMap(URL.init(string:)), height: 160) { failed in
                 placeholder(icon: failed ? "photo" : nil)
             }
-            .clipShape(DS.inner)
-            .overlay(alignment: .topTrailing) {
-                if let likes = model.likes {
-                    Label("\(likes)", systemImage: "heart.fill")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .glassSurface(in: Capsule())
-                        .padding(8)
-                }
-            }
+            .clipShape(DS.tile)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.name).font(.headline).lineLimit(2, reservesSpace: true)
-                Text(model.creator ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.name).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                    Text(byline).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                action
+                    .animation(.dsSpring, value: stage)
+                    .animation(.dsSpring, value: sent)
             }
-
-            HStack(spacing: 8) {
-                ZStack {
-                    if let stage {
-                        StageTrack(stage: stage)
-                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                            .transition(.opacity)
-                    } else if sent {
-                        Label("Sent", systemImage: "checkmark.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.green)
-                            .frame(maxWidth: .infinity, minHeight: 34)
-                            .transition(.opacity)
-                    } else {
-                        Button(action: print) {
-                            Label("Print", systemImage: "printer.fill").frame(maxWidth: .infinity)
-                        }
-                        .primaryActionStyle()
-                        .accessibilityLabel("Print \(model.name)")
-                        .transition(.opacity)
-                    }
-                }
-                .animation(.dsSpring, value: stage)
-                .animation(.dsSpring, value: sent)
-                if let page = URL(string: model.pageUrl) {
-                    Link(destination: page) { Image(systemName: "safari") }
-                        .secondaryActionStyle()
-                        .accessibilityLabel("Open on Thingiverse")
-                }
+            if let stage {
+                StageTrack(stage: stage).transition(.opacity)
             }
         }
-        .padding(12)
-        .glassSurface(in: DS.card)
+        .contextMenu {
+            Button("Print", systemImage: "printer", action: print)
+                .disabled(stage != nil)
+            if let page = URL(string: model.pageUrl) {
+                Link(destination: page) { Label("Open on Thingiverse", systemImage: "safari") }
+                ShareLink(item: page)
+            }
+        }
+    }
+
+    @ViewBuilder private var action: some View {
+        if stage != nil {
+            ProgressView().controlSize(.small).frame(minWidth: 56)
+        } else if sent {
+            Label("Sent", systemImage: "checkmark")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+        } else {
+            Button("Print", action: print)
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .accessibilityLabel("Print \(model.name)")
+        }
     }
 
     private func placeholder(icon: String?) -> some View {
         Rectangle()
-            .fill(Color.primary.opacity(0.06))
+            .fill(Color(uiColor: .secondarySystemGroupedBackground))
             .overlay {
                 if let icon { Image(systemName: icon).font(.title2).foregroundStyle(.tertiary) }
             }

@@ -11,8 +11,6 @@ struct QueueView: View {
     var body: some View {
         List {
             Section { header }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
             Section {
                 ForEach(library.queue, id: \.id) { entry in
                     row(entry)
@@ -70,10 +68,11 @@ struct QueueView: View {
     }
 
     private var header: some View {
+        // A plain list row: the state in words, and the one action when
+        // there is one.
         headerContent
-            .padding(16)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface(in: DS.card, tint: headerTint)
             .animation(.dsSpring, value: library.uploadProgress == nil)
             .dsHaptic(.warning, trigger: isClearPlate) { _, new in new }
     }
@@ -81,14 +80,6 @@ struct QueueView: View {
     private var isClearPlate: Bool {
         if case .clearPlate = library.next { return true }
         return false
-    }
-
-    private var headerTint: Color? {
-        switch library.next {
-        case .clearPlate: .orange.opacity(0.3)
-        case .ready: Color.accentColor.opacity(0.25)
-        default: nil
-        }
     }
 
     @ViewBuilder
@@ -134,9 +125,7 @@ struct QueueView: View {
     private func row(_ entry: QueueEntry) -> some View {
         HStack(spacing: 12) {
             stateIcon(entry.state)
-                .font(.title3)
-                .frame(width: 34, height: 34)
-                .background(Color.primary.opacity(0.05), in: Circle())
+                .frame(width: 24)
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.modelName.isEmpty ? "Removed model" : entry.modelName).lineLimit(1)

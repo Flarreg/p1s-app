@@ -272,15 +272,15 @@ struct PrintView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassSurface(in: DS.card)
-                    .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    .contentSurface(in: DS.card)
+                    .transition(.opacity)
                 } else {
                     Button { confirm = true } label: {
                         Label("Print", systemImage: "printer.fill").frame(maxWidth: .infinity)
                     }
                     .primaryActionStyle()
                     .controlSize(.large)
-                    .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    .transition(.opacity)
                     .disabled(blocker(preview) != nil)
                     if let reason = blocker(preview) {
                         Text(reason).font(.footnote).foregroundStyle(.secondary)

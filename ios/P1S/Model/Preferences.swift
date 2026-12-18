@@ -193,12 +193,10 @@ enum Density: String, CaseIterable, Identifiable {
     case comfortable, compact
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
-    /// Padding inside tiles and cards.
-    var padding: CGFloat { self == .compact ? 12 : 16 }
-    /// Gap between tiles.
-    var gap: CGFloat { self == .compact ? 8 : 12 }
-    /// Narrowest a dashboard tile may get.
-    var tileWidth: CGFloat { self == .compact ? 124 : 150 }
+    /// Vertical padding of one row in a panel.
+    var rowPadding: CGFloat { self == .compact ? 8 : 11 }
+    /// Space between panels on a screen.
+    var sectionGap: CGFloat { self == .compact ? 16 : 22 }
 }
 
 enum KeepAwake: String, CaseIterable, Identifiable {

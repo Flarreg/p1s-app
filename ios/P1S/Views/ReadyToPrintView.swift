@@ -103,7 +103,7 @@ struct ReadyToPrintView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassSurface(in: DS.tile, tint: .orange.opacity(0.15))
+                .contentSurface(in: DS.tile)
             }
 
             VStack(spacing: 10) {

@@ -1,50 +1,39 @@
 import SwiftUI
 
+/// The printer at a glance.
+///
+/// One primary element, the job: its name, progress, layer and time left,
+/// set as plain type with no box around it. Below it the readings are
+/// grouped by meaning into panels drawn like inset-grouped list sections:
+/// the camera and filament in the wide column, conditions and printer
+/// details in a narrow one, the way an inspector sits beside a canvas.
+/// Pause and Stop are in the toolbar, where iPadOS puts a screen's commands.
 struct DashboardView: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var confirmStop = false
+    @State private var following: PrinterModel.SentJob?
     @AppStorage(PrefKey.density) private var density = Density.comfortable
     @AppStorage(PrefKey.dashCamera) private var showCamera = true
     @AppStorage(PrefKey.dashAMS) private var showAMS = true
     @AppStorage(PrefKey.dashFans) private var showFans = true
     @AppStorage(PrefKey.dashDetails) private var showDetails = true
-    // Read so the tiles redraw at once when the unit changes in Settings.
+    // Read so the readings redraw at once when the unit changes in Settings.
     @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.celsius
-
-    private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: density.tileWidth), spacing: density.gap)]
-    }
 
     var body: some View {
         ScrollView {
             if let s = model.status, s.hasData {
-                VStack(spacing: DS.spacing) {
-                    JobCard(status: s, confirmStop: $confirmStop)
+                VStack(alignment: .leading, spacing: density.sectionGap) {
+                    JobHeader(status: s, following: $following)
                     if !s.alerts.isEmpty || s.errorCode != nil {
-                        AlertsCard(status: s)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                        AlertsPanel(status: s)
+                            .transition(.opacity)
                     }
-                    GlassGroup(spacing: density.gap) {
-                        LazyVGrid(columns: columns, spacing: density.gap) {
-                            TempTile(title: "Nozzle", icon: "flame", value: s.nozzleTemp, target: s.nozzleTarget)
-                            TempTile(title: "Bed", icon: "square.stack.3d.down.forward", value: s.bedTemp, target: s.bedTarget)
-                            TempTile(title: "Chamber", icon: "thermometer.medium", value: s.chamberTemp, target: nil)
-                            if showFans {
-                                FanTile(title: "Part fan", icon: "fan", percent: s.partFanPercent)
-                                FanTile(title: "Aux fan", icon: "fan", percent: s.auxFanPercent)
-                                FanTile(title: "Chamber fan", icon: "wind", percent: s.chamberFanPercent)
-                            }
-                            StatTile(title: "Speed", icon: "speedometer",
-                                     value: s.speed.map(Format.speed) ?? "–",
-                                     detail: s.speedPercent.map { "\($0)%" })
-                            LightTile(on: s.chamberLight)
-                        }
-                    }
-                    if showAMS { AmsCard(status: s) }
-                    if showCamera { CameraCard() }
-                    if showDetails { DetailsCard(status: s) }
+                    columns(s)
                 }
-                .padding()
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
                 .id(unit)
                 .frame(maxWidth: 1100)
                 .frame(maxWidth: .infinity)
@@ -53,7 +42,7 @@ struct DashboardView: View {
                 WaitingView()
             }
         }
-        .screenBackground(tint: model.status?.state.activeTint)
+        .screenBackground()
         .dsHaptic(trigger: model.status?.state) { old, new in
             switch new {
             case .finished?: .success
@@ -64,7 +53,31 @@ struct DashboardView: View {
             }
         }
         .navigationTitle("Dashboard")
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let s = model.status, s.jobActive {
+                    if s.state == .paused {
+                        Button("Resume", systemImage: "play.fill") {
+                            model.perform("Resume", success: "Resumed") { try await $0.resume() }
+                        }
+                        .disabled(model.pending != nil)
+                    } else {
+                        Button("Pause", systemImage: "pause.fill") {
+                            model.perform("Pause", success: "Paused") { try await $0.pause() }
+                        }
+                        .disabled(model.pending != nil)
+                    }
+                    Button("Stop", systemImage: "stop.fill", role: .destructive) {
+                        confirmStop = true
+                    }
+                    .disabled(model.pending != nil)
+                }
+            }
+        }
         .refreshable { await model.refresh() }
+        .sheet(item: $following) { job in
+            FollowPrintView(job: job)
+        }
         .confirmationDialog("Stop this print?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop print", role: .destructive) {
                 model.perform("Stop", success: "Print stopped") { try await $0.stop() }
@@ -72,6 +85,38 @@ struct DashboardView: View {
         } message: {
             Text("The job is cancelled and can't be resumed.")
         }
+    }
+
+    /// Two columns on a full-width iPad, one in Split View or when the wide
+    /// column has nothing to show.
+    @ViewBuilder
+    private func columns(_ s: StatusSnapshot) -> some View {
+        let hasWide = showCamera || showAMS
+        if sizeClass == .compact || !hasWide {
+            VStack(spacing: density.sectionGap) {
+                wide(s)
+                narrow(s)
+            }
+        } else {
+            HStack(alignment: .top, spacing: density.sectionGap) {
+                VStack(spacing: density.sectionGap) { wide(s) }
+                    .frame(maxWidth: .infinity)
+                VStack(spacing: density.sectionGap) { narrow(s) }
+                    .frame(width: 330)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func wide(_ s: StatusSnapshot) -> some View {
+        if showCamera { CameraPanel() }
+        if showAMS { FilamentPanel(status: s) }
+    }
+
+    @ViewBuilder
+    private func narrow(_ s: StatusSnapshot) -> some View {
+        ConditionsPanel(status: s, showFans: showFans)
+        if showDetails { PrinterPanel(status: s) }
     }
 }
 
@@ -104,107 +149,69 @@ private struct WaitingView: View {
     }
 }
 
-private struct JobCard: View {
+/// The job: name and state on the left, the percentage as the one large
+/// figure on the right, a thin progress bar and the time left below.
+private struct JobHeader: View {
     @Environment(PrinterModel.self) private var model
     let status: StatusSnapshot
-    @Binding var confirmStop: Bool
-    @State private var following: PrinterModel.SentJob?
+    @Binding var following: PrinterModel.SentJob?
+
+    private var fraction: Double { Double(min(status.percent ?? 0, 100)) / 100 }
 
     var body: some View {
-        card
-            .sheet(item: $following) { job in
-                FollowPrintView(job: job)
-            }
-    }
-
-    private var card: some View {
-        Card {
-            HStack(alignment: .center, spacing: 24) {
-                ProgressRing(fraction: Double(status.percent ?? 0) / 100, tint: status.state.tint)
-                    .frame(width: 128, height: 128)
-                    .overlay {
-                        VStack(spacing: 2) {
-                            Text(status.percent.map { "\($0)%" } ?? "–")
-                                .font(.title.weight(.semibold).monospacedDigit())
-                                .contentTransition(.numericText(value: Double(status.percent ?? 0)))
-                            if let layer = status.layer, let total = status.totalLayers, total > 0 {
-                                Text("\(layer)/\(total)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                    .contentTransition(.numericText(value: Double(layer)))
-                            }
-                        }
-                        .animation(.dsSpring, value: status.percent)
-                        .animation(.dsSpring, value: status.layer)
-                    }
-                VStack(alignment: .leading, spacing: 8) {
-                    StatusBadge(text: status.stateLabel, tint: status.state.tint,
-                                live: status.state == .printing || status.state == .preparing)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .lastTextBaseline, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(status.jobName ?? "No job")
                         .font(.title2.weight(.semibold))
                         .lineLimit(2)
                         .contentTransition(.opacity)
-                    if let stage = status.stageLabel {
-                        Text(stage).foregroundStyle(.secondary)
-                    }
-                    if status.jobActive {
-                        HStack(spacing: 16) {
-                            Label(Format.duration(minutes: status.remainingMinutes), systemImage: "hourglass")
-                            if let eta = Format.finishTime(minutes: status.remainingMinutes) {
-                                Label("Done at \(eta)", systemImage: "clock")
-                            }
+                    HStack(spacing: 6) {
+                        StatusBadge(text: status.stateLabel, tint: status.state.tint)
+                        if let layer = status.layer, let total = status.totalLayers, total > 0 {
+                            Text("·").foregroundStyle(.tertiary)
+                            Text("Layer \(layer) of \(total)")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .contentTransition(.numericText(value: Double(layer)))
                         }
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
-                        .animation(.dsSpring, value: status.remainingMinutes)
+                        if let stage = status.stageLabel {
+                            Text("·").foregroundStyle(.tertiary)
+                            Text(stage).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
+                if status.jobActive, let percent = status.percent {
+                    Text("\(percent)%")
+                        .font(.largeTitle.weight(.semibold).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(percent)))
+                        .animation(.dsSpring, value: percent)
+                }
             }
             if status.jobActive {
-                GlassGroup(spacing: 12) {
-                HStack(spacing: 12) {
-                    if status.state == .paused {
-                        Button {
-                            model.perform("Resume", success: "Resumed") { try await $0.resume() }
-                        } label: {
-                            Label("Resume", systemImage: "play.fill").frame(maxWidth: .infinity)
-                        }
-                        .primaryActionStyle()
-                    } else {
-                        Button {
-                            model.perform("Pause", success: "Paused") { try await $0.pause() }
-                        } label: {
-                            Label("Pause", systemImage: "pause.fill").frame(maxWidth: .infinity)
-                        }
-                        .secondaryActionStyle()
+                ProgressView(value: fraction)
+                    .tint(status.state.tint)
+                    .animation(.dsSpring, value: fraction)
+                HStack(spacing: 16) {
+                    Text("\(Format.duration(minutes: status.remainingMinutes)) left")
+                    if let eta = Format.finishTime(minutes: status.remainingMinutes) {
+                        Text("Done at \(eta)")
                     }
-                    Button(role: .destructive) {
-                        confirmStop = true
-                    } label: {
-                        Label("Stop", systemImage: "stop.fill").frame(maxWidth: .infinity)
-                    }
-                    .secondaryActionStyle()
-                    .tint(.red)
+                    Spacer(minLength: 0)
                     if let job = model.lastSent {
-                        Button {
-                            following = job
-                        } label: {
-                            Label("Follow in 3D", systemImage: "square.stack.3d.up").frame(maxWidth: .infinity)
-                        }
-                        .secondaryActionStyle()
-                        .accessibilityHint("Shows the print path up to the layer the printer is on.")
+                        Button("Follow in 3D", systemImage: "square.stack.3d.up") { following = job }
+                            .buttonStyle(.borderless)
+                            .accessibilityHint("Shows the print path up to the layer the printer is on.")
                     }
                 }
-                .controlSize(.large)
-                .disabled(model.pending != nil)
-                .contentTransition(.symbolEffect(.replace))
-                .animation(.dsSpring, value: status.state)
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
+                .animation(.dsSpring, value: status.remainingMinutes)
             }
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -242,7 +249,7 @@ private struct FollowPrintView: View {
     }
 }
 
-/// Print progress: a plain ring in the state colour on a faint track.
+/// Upload progress on Print a file: a plain ring on a faint track.
 struct ProgressRing: View {
     var fraction: Double
     var tint: Color
@@ -265,116 +272,140 @@ struct ProgressRing: View {
     }
 }
 
-private struct TempTile: View {
-    let title: String
-    let icon: String
-    let value: Float?
-    let target: Float?
-
-    /// Heating or cooling towards a set target by more than a few degrees.
-    private var changing: Bool {
-        guard let value, let target, target > 0 else { return false }
-        return abs(target - value) > 3
-    }
-
-    var body: some View {
-        StatTile(title: title, icon: icon, value: Format.temp(value),
-                 detail: target.flatMap { $0 > 0 ? "Target \(Format.temp($0))" : "Off" },
-                 numeric: value.map { Double(Format.display($0)) }, tint: changing ? .orange : nil)
-    }
-}
-
-struct StatTile: View {
-    let title: String
-    let icon: String
-    let value: String
-    var detail: String? = nil
-    /// The number behind `value`, so digits roll when it changes.
-    var numeric: Double? = nil
-    var tint: Color? = nil
-    var spinning = false
-    var layout = DensityPreference()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label {
-                Text(title)
-            } icon: {
-                Image(systemName: icon)
-                    .foregroundStyle(tint ?? .secondary)
-                    .spinningSymbol(spinning)
-            }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            Text(value)
-                .font(.title2.weight(.semibold).monospacedDigit())
-                .contentTransition(numeric.map { ContentTransition.numericText(value: $0) } ?? .interpolate)
-                .animation(.dsSpring, value: value)
-            Text(detail ?? " ").font(.caption).foregroundStyle(.secondary)
-                .contentTransition(.interpolate)
-        }
-        .padding(layout.value == .compact ? 12 : 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassSurface(in: DS.tile, tint: tint.map { $0.opacity(0.2) })
-        .animation(.dsSpring, value: tint)
-        // VoiceOver reads one tile as one line: "Nozzle, 214°C, Target 220°C".
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct FanTile: View {
-    let title: String
-    let icon: String
-    let percent: UInt8?
-
-    var body: some View {
-        StatTile(title: title, icon: icon, value: Format.percent(percent),
-                 numeric: percent.map(Double.init), spinning: (percent ?? 0) > 0)
-    }
-}
-
-private struct LightTile: View {
+/// Temperatures, fans, speed and the light: everything that describes the
+/// print environment, in one panel instead of a grid of identical tiles.
+private struct ConditionsPanel: View {
     @Environment(PrinterModel.self) private var model
-    let on: Bool?
+    let status: StatusSnapshot
+    let showFans: Bool
 
     var body: some View {
-        Button {
-            let next = !(on ?? false)
-            model.perform("Light") { try await $0.setLight(on: next) }
-        } label: {
-            StatTile(title: "Light", icon: on == true ? "lightbulb.fill" : "lightbulb",
-                     value: on.map { $0 ? "On" : "Off" } ?? "–", detail: "Tap to switch",
-                     tint: on == true ? .yellow : nil)
+        Panel("Conditions") {
+            temperature("Nozzle", icon: "flame", status.nozzleTemp, target: status.nozzleTarget)
+            RowDivider(inset: 48)
+            temperature("Bed", icon: "square.stack.3d.down.forward", status.bedTemp, target: status.bedTarget)
+            RowDivider(inset: 48)
+            temperature("Chamber", icon: "thermometer.medium", status.chamberTemp, target: nil)
+            if showFans {
+                RowDivider(inset: 48)
+                ReadingRow(title: "Part fan", icon: "fan", value: Format.percent(status.partFanPercent),
+                           numeric: status.partFanPercent.map(Double.init))
+                RowDivider(inset: 48)
+                ReadingRow(title: "Aux fan", icon: "fan", value: Format.percent(status.auxFanPercent),
+                           numeric: status.auxFanPercent.map(Double.init))
+                RowDivider(inset: 48)
+                ReadingRow(title: "Chamber fan", icon: "wind", value: Format.percent(status.chamberFanPercent),
+                           numeric: status.chamberFanPercent.map(Double.init))
+            }
+            RowDivider(inset: 48)
+            speed
+            RowDivider(inset: 48)
+            Toggle(isOn: Binding(
+                get: { status.chamberLight ?? false },
+                set: { on in model.perform("Light") { try await $0.setLight(on: on) } }
+            )) {
+                Label {
+                    Text("Light")
+                } icon: {
+                    Image(systemName: "lightbulb").foregroundStyle(.secondary).frame(width: 22)
+                }
+                .labelStyle(RowLabelStyle())
+            }
+            .disabled(status.chamberLight == nil)
+            .panelRow()
+            .dsHaptic(.selection, trigger: status.chamberLight)
         }
-        .buttonStyle(.pressable)
-        .dsHaptic(.selection, trigger: on)
+    }
+
+    /// Says in words whether the heater is getting there, instead of a
+    /// colour change.
+    private func temperature(_ title: String, icon: String, _ value: Float?, target: Float?) -> some View {
+        var detail: String?
+        if let target {
+            if target <= 0 {
+                detail = "Off"
+            } else if let value, value < target - 3 {
+                detail = "Heating to \(Format.temp(target))"
+            } else if let value, value > target + 3 {
+                detail = "Cooling to \(Format.temp(target))"
+            } else {
+                detail = "Target \(Format.temp(target))"
+            }
+        }
+        return ReadingRow(title: title, icon: icon, value: Format.temp(value), detail: detail,
+                          numeric: value.map { Double(Format.display($0)) })
+    }
+
+    /// The speed level, changeable here while printing, as Bambu Handy does.
+    @ViewBuilder
+    private var speed: some View {
+        if status.jobActive, let current = status.speed {
+            HStack(spacing: 10) {
+                Image(systemName: "speedometer").foregroundStyle(.secondary).frame(width: 22)
+                Text("Speed")
+                Spacer(minLength: 12)
+                if let pct = status.speedPercent {
+                    Text("\(pct)%").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Picker("Speed", selection: Binding(
+                    get: { current },
+                    set: { new in model.perform("Speed") { try await $0.setSpeed(speed: new) } }
+                )) {
+                    ForEach([PrintSpeed.silent, .standard, .sport, .ludicrous], id: \.self) { level in
+                        Text(Format.speed(level)).tag(level)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .disabled(model.pending != nil)
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .padding(.vertical, 4)
+        } else {
+            ReadingRow(title: "Speed", icon: "speedometer", value: status.speed.map(Format.speed) ?? "–",
+                       detail: status.speedPercent.map { "\($0)%" })
+        }
     }
 }
 
-private struct AlertsCard: View {
+/// A row label with a fixed-width icon column, so rows line up.
+private struct RowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+private struct AlertsPanel: View {
     let status: StatusSnapshot
 
     var body: some View {
-        Card(title: "Needs attention") {
+        Panel("Needs attention") {
             if let code = status.errorCode {
                 row(text: "Print error \(code)", color: .red, url: status.errorHelpUrl)
+                if !status.alerts.isEmpty { RowDivider() }
             }
             // The printer can report the same code twice (two AMS units).
-            ForEach(Array(status.alerts.enumerated()), id: \.offset) { _, alert in
+            ForEach(Array(status.alerts.enumerated()), id: \.offset) { i, alert in
+                if i > 0 { RowDivider() }
                 row(text: "\(label(alert.severity)) \(alert.code)", color: color(alert.severity), url: alert.helpUrl)
             }
         }
     }
 
     private func row(text: String, color: Color, url: String?) -> some View {
-        HStack {
-            Image(systemName: "circle.fill").font(.caption2).foregroundStyle(color)
-            Text(text).font(.body.monospaced())
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
+            Text(text).font(.body.monospacedDigit())
             Spacer()
             if let url, let link = URL(string: url) {
                 Link("What this means", destination: link).font(.subheadline)
             }
         }
+        .panelRow()
     }
 
     private func label(_ s: AlertSeverity) -> String {
@@ -390,95 +421,104 @@ private struct AlertsCard: View {
         switch s {
         case .fatal, .serious: .red
         case .common: .orange
-        case .info: .blue
+        case .info: .secondary
         }
     }
 }
 
-struct AmsCard: View {
+struct FilamentPanel: View {
     let status: StatusSnapshot
 
     var body: some View {
-        Card(title: "Filament") {
+        Panel("Filament") {
             if status.ams.isEmpty && status.externalSpool == nil {
-                Text("No AMS reported").foregroundStyle(.secondary)
+                Text("No AMS reported").foregroundStyle(.secondary).panelRow()
             }
-            ForEach(status.ams, id: \.index) { unit in
-                VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(status.ams.enumerated()), id: \.element.index) { i, unit in
+                if i > 0 { RowDivider() }
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("AMS \(unit.index + 1)").font(.subheadline.weight(.semibold))
                         Spacer()
                         if let h = unit.humidityLevel {
-                            Label("Humidity \(h)/5", systemImage: "humidity")
-                                .font(.caption)
+                            Label("Humidity \(h) of 5", systemImage: "humidity")
+                                .font(.subheadline)
                                 .foregroundStyle(h <= 2 ? Color.orange : Color.secondary)
                         }
                     }
-                    HStack(spacing: 10) {
+                    HStack(spacing: 0) {
                         ForEach(unit.trays, id: \.index) { tray in
                             TrayView(tray: tray, active: status.activeTray == tray.index)
                         }
                     }
                 }
+                .panelRow()
             }
             if let ext = status.externalSpool, ext.loaded {
+                if !status.ams.isEmpty { RowDivider() }
                 HStack(spacing: 10) {
                     Text("External spool").font(.subheadline.weight(.semibold))
                     Spacer()
-                    TrayView(tray: ext, active: status.activeTray == 254).frame(maxWidth: 160)
+                    TrayView(tray: ext, active: status.activeTray == 254).frame(maxWidth: 140)
                 }
+                .panelRow()
             }
         }
     }
 }
 
+/// One AMS slot: the filament colour, its material and what's left. The
+/// slot in use gets a ring in the accent colour; nothing else is boxed.
 struct TrayView: View {
     let tray: Tray
     let active: Bool
 
     var body: some View {
-        VStack(spacing: 6) {
-            FilamentSwatch(hex: tray.loaded ? tray.colorHex : nil, size: 34)
+        VStack(spacing: 5) {
+            FilamentSwatch(hex: tray.loaded ? tray.colorHex : nil, size: 30)
+                .padding(3)
                 .overlay {
                     if active {
-                        Circle().strokeBorder(Color.accentColor, lineWidth: 2.5).padding(-4)
+                        Circle().strokeBorder(Color.accentColor, lineWidth: 2)
                     }
                 }
             Text(tray.loaded ? (tray.material ?? "?") : "Empty")
-                .font(.caption.weight(.medium))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(tray.loaded ? Color.primary : Color.secondary)
             Text(tray.remainingPercent.map { "\($0)%" } ?? (tray.name ?? " "))
-                .font(.caption2)
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(Color.primary.opacity(active ? 0.08 : 0.04), in: DS.inner)
         .animation(.dsSpring, value: active)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Slot \(tray.index % 4 + 1), \(tray.loaded ? (tray.material ?? "filament") : "empty")\(active ? ", in use" : "")")
     }
 }
 
-private struct CameraCard: View {
+private struct CameraPanel: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
-        Card(title: "Camera") {
+        Panel(title: "Camera") {
+            Button(model.cameraRunning ? "Stop" : "Start") {
+                model.cameraRunning ? model.stopCamera() : model.startCamera()
+            }
+            .buttonStyle(.borderless)
+        } content: {
             ZStack(alignment: .topLeading) {
-                DS.inner.fill(.black)
+                Color.black
                 if let image = model.cameraImage, model.cameraRunning {
                     Image(uiImage: image).resizable().scaledToFit()
-                        .clipShape(DS.inner)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.opacity)
                     LiveBadge().padding(10)
                 } else {
                     VStack(spacing: 8) {
-                        Image(systemName: "video.slash").font(.title)
-                        if let message = model.cameraMessage {
-                            Text(message).font(.caption).multilineTextAlignment(.center).padding(.horizontal)
-                        }
+                        Image(systemName: "video.slash").font(.title2)
+                        Text(model.cameraMessage ?? "Camera off")
+                            .font(.subheadline).multilineTextAlignment(.center).padding(.horizontal)
                     }
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -486,52 +526,37 @@ private struct CameraCard: View {
             }
             .aspectRatio(16 / 9, contentMode: .fit)
             .animation(.dsSpring, value: model.cameraRunning)
-            Button {
-                model.cameraRunning ? model.stopCamera() : model.startCamera()
-            } label: {
-                Label(model.cameraRunning ? "Stop camera" : "Start camera",
-                      systemImage: model.cameraRunning ? "stop.circle" : "play.circle")
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .secondaryActionStyle()
         }
     }
 }
 
-private struct DetailsCard: View {
+private struct PrinterPanel: View {
     let status: StatusSnapshot
 
     var body: some View {
-        Card(title: "Printer") {
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
-                row("Nozzle", status.nozzleDiameter.map { "\($0) mm" })
-                row("SD card", status.sdCard.map { $0 ? "Inserted" : "Missing" })
-                row("Wi-Fi", status.wifiSignal)
-                row("Timelapse", status.timelapse.map { $0 ? "On" : "Off" })
-            }
-            .font(.subheadline)
-        }
-    }
-
-    private func row(_ label: String, _ value: String?) -> some View {
-        GridRow {
-            Text(label).foregroundStyle(.secondary)
-            Text(value ?? "–")
+        Panel("Printer") {
+            InfoRow(title: "Nozzle", value: status.nozzleDiameter.map { "\($0) mm" })
+            RowDivider()
+            InfoRow(title: "SD card", value: status.sdCard.map { $0 ? "Inserted" : "Missing" })
+            RowDivider()
+            InfoRow(title: "Wi-Fi", value: status.wifiSignal)
+            RowDivider()
+            InfoRow(title: "Timelapse", value: status.timelapse.map { $0 ? "On" : "Off" })
         }
     }
 }
 
-/// "LIVE" with a pulsing red dot, over the camera picture. The one dot in
-/// the app that pulses, because the feed is live.
+/// "LIVE" over the camera picture: a still red dot and the word, on glass,
+/// because it floats over content.
 struct LiveBadge: View {
     var body: some View {
-        HStack(spacing: 6) {
-            PulsingDot(color: .red, active: true, size: 7)
+        HStack(spacing: 5) {
+            Circle().fill(.red).frame(width: 6, height: 6)
             Text("LIVE").font(.caption2.weight(.semibold))
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
         .glassSurface(in: Capsule(), tint: .black.opacity(0.25))
         .accessibilityLabel("Live")
     }

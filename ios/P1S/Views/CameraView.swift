@@ -43,14 +43,16 @@ struct CameraView: View {
             .overlay(alignment: .bottom) {
                 // Job stats float on glass over the picture while printing.
                 if let s = model.status, s.jobActive {
-                    GlassGroup(spacing: 10) {
-                        HStack(spacing: 10) {
-                            hudItem(s.percent.map { "\($0)%" } ?? "–", icon: "percent")
-                            hudItem(Format.duration(minutes: s.remainingMinutes), icon: "hourglass")
-                            hudItem(Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget), icon: "flame")
-                            hudItem(Format.tempWithTarget(s.bedTemp, s.bedTarget), icon: "square.stack.3d.down.forward")
-                        }
+                    // One glass bar, not a glass capsule per figure.
+                    HStack(spacing: 18) {
+                        hudItem(s.percent.map { "\($0)%" } ?? "–", icon: "percent")
+                        hudItem(Format.duration(minutes: s.remainingMinutes), icon: "hourglass")
+                        hudItem(Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget), icon: "flame")
+                        hudItem(Format.tempWithTarget(s.bedTemp, s.bedTarget), icon: "square.stack.3d.down.forward")
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .glassSurface(in: Capsule(), tint: .black.opacity(0.2))
                     .padding(12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -98,9 +100,6 @@ struct CameraView: View {
             .foregroundStyle(.white)
             .contentTransition(.numericText())
             .animation(.dsSpring, value: text)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .glassSurface(in: Capsule(), tint: .black.opacity(0.2))
     }
 }
 

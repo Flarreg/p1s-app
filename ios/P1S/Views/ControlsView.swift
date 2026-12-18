@@ -229,7 +229,6 @@ private struct FanRow: View {
             HStack {
                 Text(title)
                 Spacer()
-                Image(systemName: "fan").foregroundStyle(.secondary).spinningSymbol((value ?? 0) > 0)
                 Text("\(Int(slider))%").monospacedDigit().foregroundStyle(.secondary)
                     .contentTransition(.numericText(value: slider))
                     .animation(.dsPop, value: slider)

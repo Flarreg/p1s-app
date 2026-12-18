@@ -194,7 +194,7 @@ struct ConnectionFooter: View {
             HStack(spacing: 10) {
                 // Pulses only while connecting: a steady dot means connected, and a
                 // ring looping all day would keep redrawing the sidebar.
-                PulsingDot(color: color, active: isLive && !model.isConnected, size: 9)
+                PulsingDot(color: color, active: isLive && !model.isConnected, size: 8)
                 Text(Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
                     .contentTransition(.interpolate)
@@ -227,9 +227,10 @@ struct ConnectionFooter: View {
                 EmptyView()
             }
         }
+        // Plain text at the foot of the sidebar, like the storage line in
+        // Files: no box, the dot is the only colour.
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .glassSurface(in: DS.tile, tint: isLive ? nil : color.opacity(0.25))
+        .padding(.horizontal, 4)
         .animation(.dsSpring, value: Format.connection(model.connection))
     }
 

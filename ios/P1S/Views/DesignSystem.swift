@@ -2,6 +2,12 @@ import SwiftUI
 
 // The app's shared look.
 //
+// Two layers, as Apple's "Adopting Liquid Glass" describes: content sits on
+// plain opaque surfaces (the same fill as an inset-grouped list), and glass
+// is kept for the few things that float above content: the banner, the
+// search panel, and controls laid over the camera picture or the 3D view.
+// Toolbars, sidebars and sheets get glass from the system on iOS 26.
+//
 // Liquid Glass (iOS 26) is used when the app is built with the iOS 26 SDK
 // (Xcode 26, Swift 6.2) and runs on iOS/iPadOS 26. Older SDKs compile the
 // fallback only, and older systems get a material with a light edge, so the
@@ -81,8 +87,15 @@ private struct SurfaceModifier<S: Shape>: ViewModifier {
 }
 
 extension View {
+    /// The surface for content: an opaque grouped-background fill, the same
+    /// as a row of an inset-grouped list. No blur, no tint, no border.
+    func contentSurface<S: Shape>(in shape: S) -> some View {
+        background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+    }
+
     /// A Liquid Glass surface in `shape` (a material with a light edge before
     /// iOS 26), or an opaque one when Settings asks for solid surfaces.
+    /// Only for controls that float over content, never for content itself.
     func glassSurface<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         modifier(SurfaceModifier(shape: shape, tint: tint, interactive: interactive))
     }
@@ -249,34 +262,14 @@ private struct HapticModifier<T: Equatable>: ViewModifier {
     }
 }
 
-/// Groups glass shapes so they blend and morph into each other (iOS 26).
-struct GlassGroup<Content: View>: View {
-    var spacing: CGFloat = 16
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-}
-
-/// Scales down a little while pressed, and highlights under the iPad
-/// pointer. For tiles and cards that act as buttons.
+/// Dims while pressed, as a plain system button does, and highlights under
+/// the iPad pointer. For tiles that act as buttons. No scaling or bounce.
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(.hoverEffect, DS.tile)
             .hoverEffect(.highlight)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .brightness(configuration.isPressed ? -0.02 : 0)
-            .animation(.dsPop, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -316,8 +309,8 @@ struct AmbientBackground: View {
 /// A small state dot. It sends out a ring only while `active`.
 struct PulsingDot: View {
     let color: Color
-    /// Send out a ring. Only for something live right now (the camera feed);
-    /// state dots elsewhere stay still and sit next to a text label.
+    /// Send out a ring. Only while a connection is being made, which lasts
+    /// seconds; state dots elsewhere stay still and sit next to a text label.
     var active = false
     var size: CGFloat = 8
     var motion = MotionPreference()
@@ -342,23 +335,18 @@ struct PulsingDot: View {
     }
 }
 
-/// A state label: coloured text on a faint capsule, with an optional live dot.
+/// A state label: the state's colour on its text only. No capsule and no
+/// dot, so colour appears in one place and means one thing.
 struct StatusBadge: View {
     let text: String
     var tint: Color
-    var live = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            if live { PulsingDot(color: tint, active: true, size: 6) }
-            Text(text).font(.caption.weight(.semibold))
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .foregroundStyle(tint)
-        .background(tint.opacity(0.16), in: Capsule())
-        .contentTransition(.interpolate)
-        .animation(.dsSpring, value: text)
+        Text(text)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(tint)
+            .contentTransition(.interpolate)
+            .animation(.dsSpring, value: text)
     }
 }
 
@@ -371,9 +359,9 @@ struct SectionHeading<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title2.weight(.bold))
+                Text(title).font(.title3.weight(.semibold))
                 if let subtitle {
-                    Text(subtitle).font(.callout).foregroundStyle(.secondary)
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             Spacer()
@@ -389,7 +377,8 @@ extension SectionHeading where Trailing == EmptyView {
     }
 }
 
-/// An error with an optional retry, in a tinted card.
+/// An error with an optional retry, on a plain surface; the orange icon is
+/// the only colour.
 struct InlineError: View {
     let message: String
     var retry: (() -> Void)?
@@ -405,25 +394,22 @@ struct InlineError: View {
             }
         }
         .padding(12)
-        .glassSurface(in: DS.tile, tint: .orange.opacity(0.3))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .contentSurface(in: DS.tile)
+        .transition(.opacity)
     }
 }
 
-/// A grey placeholder card for loading grids.
+/// A grey placeholder for loading grids, shaped like a grid item.
 struct SkeletonCard: View {
     var imageHeight: CGFloat = 160
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            DS.inner.fill(Color.primary.opacity(0.07))
+            DS.tile.fill(Color.primary.opacity(0.07))
                 .frame(height: imageHeight)
-            Capsule().fill(Color.primary.opacity(0.08)).frame(height: 12)
-            Capsule().fill(Color.primary.opacity(0.06)).frame(width: 110, height: 10)
-            Capsule().fill(Color.primary.opacity(0.07)).frame(height: 34)
+            Capsule().fill(Color.primary.opacity(0.08)).frame(height: 11)
+            Capsule().fill(Color.primary.opacity(0.06)).frame(width: 110, height: 9)
         }
-        .padding(12)
-        .glassSurface(in: DS.card)
         .accessibilityHidden(true)
     }
 }
@@ -473,5 +459,133 @@ struct StageTrack: View {
         case .checking: "checkmark.shield"
         case .saving: "tray.and.arrow.down"
         }
+    }
+}
+
+// MARK: - Panels
+
+/// A titled group of rows, drawn like a section of an inset-grouped list:
+/// a small header above, rows on one opaque surface. Rows pad themselves,
+/// so a picture can run edge to edge. This replaces floating cards: content
+/// is grouped by meaning, not boxed one item at a time.
+struct Panel<Content: View, Trailing: View>: View {
+    var title: String?
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).font(.headline)
+                    Spacer(minLength: 8)
+                    trailing.font(.subheadline)
+                }
+                .padding(.horizontal, 4)
+            }
+            VStack(alignment: .leading, spacing: 0) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentSurface(in: DS.card)
+                .clipShape(DS.card)
+        }
+    }
+}
+
+extension Panel where Trailing == EmptyView {
+    init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, trailing: { EmptyView() }, content: content)
+    }
+}
+
+/// The hairline between two rows of a panel, inset to the text like a list's.
+struct RowDivider: View {
+    var inset: CGFloat = 16
+    var body: some View { Divider().padding(.leading, inset) }
+}
+
+/// Padding for one row of a panel, following Settings › Appearance › Density.
+struct PanelRowPadding: ViewModifier {
+    var density = DensityPreference()
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .padding(.vertical, density.value.rowPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    func panelRow() -> some View { modifier(PanelRowPadding()) }
+}
+
+/// One reading: a label on the left, the value and a note on the right.
+/// Digits are tabular so a changing number doesn't shift the row.
+struct ReadingRow: View {
+    let title: String
+    var icon: String?
+    let value: String
+    var detail: String?
+    /// The number behind `value`, so digits roll when it changes.
+    var numeric: Double?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            if let icon {
+                Image(systemName: icon)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22)
+            }
+            Text(title)
+            Spacer(minLength: 12)
+            if let detail {
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    .contentTransition(.interpolate)
+            }
+            Text(value)
+                .font(.body.weight(.medium).monospacedDigit())
+                .contentTransition(numeric.map { ContentTransition.numericText(value: $0) } ?? .interpolate)
+                .animation(.dsSpring, value: value)
+        }
+        .panelRow()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A label and its value, as LabeledContent shows them in a list.
+struct InfoRow: View {
+    let title: String
+    let value: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+            Spacer(minLength: 12)
+            Text(value ?? "–").foregroundStyle(.secondary)
+        }
+        .panelRow()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One figure in a summary strip: a small label, the number, a note.
+struct Metric: View {
+    let title: String
+    let value: String
+    var detail: String?
+    var numeric: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(value)
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .contentTransition(numeric.map { ContentTransition.numericText(value: $0) } ?? .interpolate)
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .panelRow()
+        .accessibilityElement(children: .combine)
     }
 }

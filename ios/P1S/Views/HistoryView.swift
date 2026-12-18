@@ -137,16 +137,17 @@ private struct SummaryRow: View {
     let summary: PrintHistory.Summary
 
     var body: some View {
-        Grid(horizontalSpacing: 12) {
-            GridRow {
-                StatTile(title: "Prints", icon: "number", value: "\(summary.count)",
-                         detail: "\(summary.finished) finished", numeric: Double(summary.count))
-                StatTile(title: "Success rate", icon: "checkmark.seal", value: rate,
-                         detail: "Cancels not counted")
-                StatTile(title: "Print time", icon: "clock", value: hours,
-                         detail: "Where the start was seen")
-            }
+        // One strip with three figures, not three boxes.
+        HStack(spacing: 0) {
+            Metric(title: "Prints", value: "\(summary.count)",
+                   detail: "\(summary.finished) finished", numeric: Double(summary.count))
+            Divider().padding(.vertical, 10)
+            Metric(title: "Success rate", value: rate, detail: "Cancels not counted")
+            Divider().padding(.vertical, 10)
+            Metric(title: "Print time", value: hours, detail: "Where the start was seen")
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .contentSurface(in: DS.card)
     }
 
     private var rate: String {

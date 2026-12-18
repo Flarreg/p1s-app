@@ -154,7 +154,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .appearance: "theme dark light accent colour color background glass liquid solid density compact motion animation haptics vibration"
         case .performance: "battery low power mode speed fast smooth glass transparency frame rate memory"
         case .sidebar: "start screen order hide show sections customize"
-        case .dashboard: "tiles fans ams filament camera details keep screen awake on sleep"
+        case .dashboard: "conditions fans ams filament camera details keep screen awake on sleep"
         case .units: "celsius fahrenheit temperature degrees"
         case .shortcuts: "keys keyboard command hotkeys undo redo search palette"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
@@ -345,7 +345,7 @@ private struct AppearanceSettings: View {
         let glass = DS.hasLiquidGlass
             ? "Glass uses Liquid Glass."
             : "Glass uses a frosted material here; Liquid Glass needs iPadOS 26 and a build made with Xcode 26."
-        return "Tinted adds a faint wash of the accent colour at the top of each screen. \(glass) Solid is opaque and easier to read in bright light. Compact fits more tiles on the dashboard."
+        return "Tinted adds a faint wash of the accent colour at the top of each screen. Surfaces sets the look of controls that float over content: the banner, search and the controls over the camera and 3D view. Content panels are always opaque, as in Apple's own apps. \(glass) Solid is easier to read in bright light. Compact makes rows shorter, so more fits on screen."
     }
 }
 
@@ -353,15 +353,22 @@ private struct AppearanceSettings: View {
 private struct AppearancePreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                StatTile(title: "Nozzle", icon: "flame", value: Format.temp(220), detail: "Target \(Format.temp(220))")
-                StatTile(title: "Progress", icon: "percent", value: "64%", detail: "1 h 12 min left")
+            VStack(spacing: 0) {
+                ReadingRow(title: "Nozzle", icon: "flame", value: Format.temp(220),
+                           detail: "Target \(Format.temp(220))")
+                RowDivider(inset: 48)
+                ReadingRow(title: "Bed", icon: "square.stack.3d.down.forward", value: Format.temp(55),
+                           detail: "Target \(Format.temp(55))")
             }
+            .contentSurface(in: DS.card)
             HStack {
-                StatusBadge(text: "Printing", tint: .accentColor, live: true)
+                StatusBadge(text: "Printing", tint: .accentColor)
                 Spacer()
                 Button("Pause") {}.secondaryActionStyle()
-                Button("Print") {}.primaryActionStyle()
+                Label("Undo", systemImage: "arrow.uturn.backward")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .glassSurface(in: Capsule())
             }
             .allowsHitTesting(false)
         }
@@ -488,7 +495,7 @@ private struct DashboardSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: $fans) { Label("Fan tiles", systemImage: "fan") }
+                Toggle(isOn: $fans) { Label("Fan speeds", systemImage: "fan") }
                 Toggle(isOn: $ams) { Label("Filament (AMS)", systemImage: "circle.grid.2x2") }
                 Toggle(isOn: $camera) { Label("Camera", systemImage: "video") }
                 Toggle(isOn: $details) { Label("Printer details", systemImage: "info.circle") }
@@ -720,12 +727,12 @@ private struct PerformanceSettings: View {
                 Toggle("Lighter effects in Low Power Mode", isOn: $lowPowerEffects)
                 LabeledContent("Low Power Mode", value: power.lowPower ? "On" : "Off")
             } footer: {
-                Text("While the iPad is in Low Power Mode, cards use solid fills instead of glass, looping animations stop and the camera drops to 5 frames per second.")
+                Text("While the iPad is in Low Power Mode, floating controls use solid fills instead of glass, looping animations stop and the camera drops to 5 frames per second.")
             }
             Section {
                 LabeledContent("Reduce Transparency", value: reduceTransparency ? "On" : "Off")
             } footer: {
-                Text("When Reduce Transparency is on in iPadOS Settings › Accessibility › Display & Text Size, cards always use solid fills.")
+                Text("When Reduce Transparency is on in iPadOS Settings › Accessibility › Display & Text Size, floating controls always use solid fills.")
             }
             Section("What the app does to stay fast") {
                 Text("Camera frames are decoded off the main thread at 1280 px and dropped if the last one is still being drawn.")

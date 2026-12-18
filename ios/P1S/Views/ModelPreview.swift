@@ -206,32 +206,21 @@ struct ModelPreview: View {
         }
     }
 
+    /// Model or layers: the system segmented control, as Finder and Files use
+    /// for view modes, rather than a hand-made capsule switch.
     private var modePicker: some View {
-        HStack(spacing: 2) {
+        Picker("Show", selection: Binding(
+            get: { mode },
+            set: { new in withAnimation(.dsSpring) { mode = new } }
+        )) {
             ForEach(ViewerStartMode.allCases) { m in
-                Button {
-                    withAnimation(.dsSpring) { mode = m }
-                } label: {
-                    Label(m == .model ? "Model" : "Layers", systemImage: m == .model ? "cube" : "square.stack.3d.up")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
-                        .background {
-                            if mode == m {
-                                Capsule().fill(Color.accentColor.opacity(0.22))
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(mode == m ? Color.accentColor : Color.primary)
-                .accessibilityAddTraits(mode == m ? .isSelected : [])
+                Text(m == .model ? "Model" : "Layers").tag(m)
             }
         }
+        .pickerStyle(.segmented)
+        .frame(width: 200)
         .padding(4)
         .glassSurface(in: Capsule(), interactive: true)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Show")
     }
 
     private func overlay(_ shape: ModelShape) -> some View {

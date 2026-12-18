@@ -23,8 +23,7 @@ struct FilesView: View {
                     Image(systemName: file.isDir ? "folder.fill" : icon(for: file.name))
                         .font(.title3)
                         .foregroundStyle(file.isDir ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .frame(width: 36, height: 36)
-                        .background(Color.primary.opacity(0.05), in: DS.inner)
+                        .frame(width: 30)
                     VStack(alignment: .leading) {
                         Text(file.name).lineLimit(1)
                         Text(file.isDir ? file.modified : "\(Format.bytes(file.size)) · \(file.modified)")

@@ -118,30 +118,6 @@ extension JobState {
     }
 }
 
-/// A glass card used across the app.
-struct Card<Content: View>: View {
-    var title: String?
-    var content: Content
-    @AppStorage(PrefKey.density) private var density = Density.comfortable
-
-    init(title: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: density == .compact ? 8 : 12) {
-            if let title {
-                Text(title).font(.headline)
-            }
-            content
-        }
-        .padding(density.padding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassSurface(in: DS.card)
-    }
-}
-
 /// A coloured dot for a filament.
 struct FilamentSwatch: View {
     var hex: String?
