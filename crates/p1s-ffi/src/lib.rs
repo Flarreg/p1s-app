@@ -29,11 +29,13 @@ mod alerts;
 mod handy;
 mod music;
 mod remote;
+mod search;
 mod watch;
 pub use alerts::*;
 pub use handy::*;
 pub use music::*;
 pub use remote::*;
+pub use search::*;
 pub use watch::*;
 
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
