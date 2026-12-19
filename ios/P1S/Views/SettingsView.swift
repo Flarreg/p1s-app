@@ -67,7 +67,7 @@ struct SettingsView: View {
 
 /// The pages of Settings, with what search matches for each.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, detection, pcServer, alerts, history, explore, storage, about
+    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, detection, pcServer, alerts, history, explore, storage, diagnostics, about
 
     var id: String { rawValue }
 
@@ -86,7 +86,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .appearance, .performance, .sidebar, .dashboard, .units, .shortcuts: .general
         case .printer, .demo, .printing, .camera, .detection, .pcServer, .alerts, .explore: .printing
-        case .history, .storage, .about: .data
+        case .history, .storage, .diagnostics, .about: .data
         }
     }
 
@@ -108,6 +108,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .history: "Print history"
         case .explore: "Explore and slicer"
         case .storage: "Storage"
+        case .diagnostics: "Diagnostics"
         case .about: "About"
         }
     }
@@ -130,6 +131,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .history: "clock.arrow.circlepath"
         case .explore: "safari.fill"
         case .storage: "internaldrive.fill"
+        case .diagnostics: "stethoscope"
         case .about: "info.circle.fill"
         }
     }
@@ -152,6 +154,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .history: .purple
         case .explore: .cyan
         case .storage: Color(uiColor: .systemGray2)
+        case .diagnostics: Color(uiColor: .systemGray3)
         case .about: Color(uiColor: .systemGray)
         }
     }
@@ -175,6 +178,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .alerts: "banner notification notify reminder finish done duration confirmation messages"
         case .explore: "thingiverse token slicer orca bambu studio server"
         case .storage: "cache thumbnails temporary files clear reset"
+        case .diagnostics: "crash report log bug problem stopped quit share support"
         case .about: "version build liquid glass ipados"
         }
     }
@@ -204,6 +208,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .history: HistorySettings()
         case .explore: EmptyView()
         case .storage: StorageSettings()
+        case .diagnostics: DiagnosticsSettings()
         case .about: AboutSettings()
         }
     }
@@ -1103,5 +1108,93 @@ struct ShortcutsSettings: View {
         .formStyle(.grouped)
         .screenBackground()
         .navigationTitle("Keyboard shortcuts")
+    }
+}
+
+// MARK: - Diagnostics
+
+/// Crash reports and the app's own log, kept on this iPad, to share when
+/// something goes wrong.
+private struct DiagnosticsSettings: View {
+    @State private var reports: [Diagnostics.Report] = []
+    @State private var confirmDelete = false
+
+    var body: some View {
+        Form {
+            Section {
+                if reports.isEmpty {
+                    Text("No crashes recorded.").foregroundStyle(.secondary)
+                }
+                ForEach(reports) { report in
+                    NavigationLink {
+                        ReportText(title: report.title, url: report.url)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(report.title).lineLimit(2)
+                            Text(report.date.formatted(date: .abbreviated, time: .standard))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .onDelete { offsets in
+                    for i in offsets { Diagnostics.shared.delete(reports[i]) }
+                    reports = Diagnostics.shared.reports
+                }
+            } header: {
+                Text("Reports")
+            } footer: {
+                Text("iPadOS hands crash reports to the app the next time it opens. A report also appears when the app stopped while open without closing, which is how running out of memory looks. Nothing is sent anywhere unless you share it.")
+            }
+            Section {
+                NavigationLink("This session's log") {
+                    ReportText(title: "This session's log", text: Diagnostics.shared.currentLog)
+                }
+            } footer: {
+                Text("What the app has done since it opened: screens, files opened and previews loaded. File contents and passwords are never logged.")
+            }
+            if !reports.isEmpty {
+                Section {
+                    Button("Delete All Reports", role: .destructive) { confirmDelete = true }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Diagnostics")
+        .onAppear { reports = Diagnostics.shared.reports }
+        .confirmationDialog("Delete all crash reports?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete \(reports.count) Reports", role: .destructive) {
+                Diagnostics.shared.deleteAll()
+                reports = []
+            }
+        }
+    }
+}
+
+/// One report or log, selectable and shareable.
+private struct ReportText: View {
+    let title: String
+    var url: URL?
+    var text: String?
+
+    private var body_: String { text ?? url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
+
+    var body: some View {
+        ScrollView {
+            Text(body_)
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let url {
+                ShareLink(item: url)
+            } else {
+                ShareLink(item: body_)
+            }
+        }
     }
 }

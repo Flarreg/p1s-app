@@ -120,6 +120,29 @@ final class LibraryModel {
 
     /// Put the demo printer's two sample prints in the library, once. Their
     /// source reads "Demo printer" so they are easy to tell apart.
+    /// UI tests start from an empty library (launch argument -UITestReset).
+    static func resetForUITests() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// The UI tests' models (launch argument -UITestSeed): the demo prints, a
+    /// 600,000-triangle model, and a model whose file is cut short, as a
+    /// damaged download would be.
+    func seedForUITests() {
+        guard let library else { return }
+        addDemoSamples()
+        let have = Set(allModels.map(\.name))
+        for sample in uiTestSamples() where !have.contains(sample.title) {
+            _ = try? library.addModel(bytes: sample.data, name: sample.title, sourceSite: "UI test", sourceUrl: nil)
+        }
+        if !have.contains("Damaged test file"), let cube = demoSamplePrints().first,
+           let saved = try? library.addModel(bytes: cube.data, name: "Damaged test file", sourceSite: "UI test", sourceUrl: nil) {
+            let file = Self.directory.appendingPathComponent("models/\(saved.id).3mf")
+            try? cube.data.prefix(cube.data.count / 3).write(to: file)
+        }
+        reloadModels()
+    }
+
     func addDemoSamples() {
         guard let library else { return }
         let have = Set(allModels.map(\.name))

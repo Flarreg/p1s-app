@@ -33,8 +33,10 @@ struct LibraryView: View {
                     .onTapGesture {
                         if selecting { togglePick(model) } else { selected = model }
                     }
+                    .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAddTraits(selecting && picked.contains(model.id) ? .isSelected : [])
+                    .accessibilityIdentifier("model.\(model.name)")
                     .zoomSource(model.id, in: zoom)
                     .transition(.opacity)
                     .contextMenu {
@@ -160,6 +162,13 @@ struct LibraryView: View {
             }
         }
         .animation(.dsSpring, value: explore.importStage == nil)
+        .onChange(of: selected?.id) { _, id in
+            if let model = selected, id != nil {
+                Diagnostics.shared.note("Library: opened \(model.name), \(model.fileSize) bytes, \(model.plates.count) plates")
+            } else {
+                Diagnostics.shared.note("Library: closed the model")
+            }
+        }
         .sheet(item: $selected) { model in
             NavigationStack { ModelDetail(model: model) }
                 .zoomDestination(model.id, in: zoom)

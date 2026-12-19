@@ -1,0 +1,42 @@
+name: iPad UI tests
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui-tests:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - name: Use the newest Xcode 26 if the runner has one
+        run: |
+          xc=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$xc" ]; then sudo xcode-select -s "$xc/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun simctl list devicetypes | grep -i ipad || true
+      - run: brew install xcodegen
+      - name: OpenCascade for the simulator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ios/Frameworks
+          gh release download occt-iossim -p occt-iossim.tar.gz -D "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/occt-iossim.tar.gz" -C ios/Frameworks
+          rm -rf ios/Frameworks/occt && mv ios/Frameworks/occt-iossim ios/Frameworks/occt
+      - run: scripts/test-ios.sh
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-results
+          path: |
+            ios/build/test.log
+            ios/build/tests.xcresult
+          if-no-files-found: ignore

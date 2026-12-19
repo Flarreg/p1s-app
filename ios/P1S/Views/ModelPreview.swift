@@ -167,6 +167,7 @@ struct ModelPreview: View {
         switch state {
         case .loading:
             loading("Reading the model")
+                .accessibilityIdentifier("preview.loading")
         case .shape(let shape):
             ZStack {
                 ModelViewer(shape: shape, color: Self.color(shape, scheme: colorScheme), command: command,
@@ -177,6 +178,7 @@ struct ModelPreview: View {
                     .accessibilityHint("Drag to turn, pinch to zoom, double-tap to reset.")
                 overlay(shape)
             }
+            .accessibilityIdentifier("preview.ready")
         case .noShape:
             fallback(message: "This file holds only the print instructions, so there's no 3D shape to show.")
         case .failed(let message):
@@ -294,6 +296,8 @@ struct ModelPreview: View {
             Text(message).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("preview.message")
     }
 
     // MARK: Loading
@@ -321,6 +325,7 @@ struct ModelPreview: View {
             return
         }
         state = .loading
+        Diagnostics.shared.note("Preview: reading shape for \(Self.describeKey(key))")
         // Big files take a moment to read; keep it off the main thread.
         let result = await Task.detached(priority: .userInitiated) { () -> Result<ModelShape?, Error> in
             Result {
@@ -333,17 +338,23 @@ struct ModelPreview: View {
         guard !Task.isCancelled else { return }
         switch result {
         case .success(let shape?):
+            Diagnostics.shared.note("Preview: shape ready, \(shape.triangleCount) triangles, \(shape.vertexCount) corners")
             ShapeCache.shared.insert(shape, for: key)
             state = .shape(shape)
             startHint()
         case .success(nil):
+            Diagnostics.shared.note("Preview: no shape in the file")
             state = .noShape
             // Only print instructions: the print path is the only view.
             if hasPath { mode = .layers }
         case .failure(let error):
+            Diagnostics.shared.note("Preview: shape failed, \(describe(error))")
             state = .failed("Couldn't read the model's shape. \(describe(error))")
         }
     }
+
+    /// A key for the log without the file's contents.
+    static func describeKey(_ key: String) -> String { String(key.prefix(80)) }
 
     @MainActor private func loadPath() async {
         switch pathState {
@@ -356,6 +367,7 @@ struct ModelPreview: View {
             return
         }
         pathState = .loading
+        Diagnostics.shared.note("Preview: reading print path for \(Self.describeKey(key))")
         let source = source
         let lib = library.printLibrary
         let result = await Task.detached(priority: .userInitiated) { () -> Result<PrintPath?, Error> in

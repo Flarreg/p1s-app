@@ -10,6 +10,9 @@ struct P1SApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        Diagnostics.shared.start()
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-UITestReset") { LibraryModel.resetForUITests() }
         let printer = PrinterModel()
         _model = State(initialValue: printer)
         let history = UndoHistory()
@@ -17,6 +20,7 @@ struct P1SApp: App {
         let library = LibraryModel(printer: printer, history: history)
         _library = State(initialValue: library)
         _explore = State(initialValue: ExploreModel(printer: printer, library: library))
+        if args.contains("-UITestSeed") { library.seedForUITests() }
     }
 
     var body: some Scene {
@@ -103,11 +107,14 @@ struct P1SApp: App {
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            Diagnostics.shared.note("App \(phase)")
             switch phase {
             case .active:
+                Diagnostics.shared.setForeground(true)
                 PrintNotifier.cancel()
                 model.wake()
             case .background:
+                Diagnostics.shared.setForeground(false)
                 model.suspendCamera()
                 // A removal waiting to be undone is deleted now: the app
                 // may not come back.

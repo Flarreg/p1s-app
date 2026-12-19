@@ -64,6 +64,7 @@ struct ModelViewer: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SCNView {
+        Diagnostics.shared.note("3D view: created, \(shape.triangleCount) triangles")
         let view = SCNView(frame: .zero)
         context.coordinator.build(in: view, shape: shape, color: color, lowPower: lowPower)
         context.coordinator.lastCommand = command
@@ -89,6 +90,7 @@ struct ModelViewer: UIViewRepresentable {
 
     static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
         // Let go of the GPU buffers as soon as the preview closes.
+        Diagnostics.shared.note("3D view: closed")
         view.scene = nil
     }
 

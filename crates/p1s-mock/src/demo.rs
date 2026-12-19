@@ -118,6 +118,65 @@ pub fn samples() -> Vec<Sample> {
     ]
 }
 
+/// A sliced 3MF whose model is a sphere of about `triangles` triangles, for
+/// stress-testing the 3D preview (its G-code is a small cube).
+pub fn stress_sample(triangles: u32) -> Sample {
+    let triangles = triangles.clamp(200, 2_000_000) as usize;
+    // A UV sphere: rings × segments quads, two triangles each.
+    let segments = ((triangles / 2) as f64).sqrt().ceil() as usize;
+    let rings = (triangles / 2).div_ceil(segments).max(2);
+    let r = 40.0f32;
+    let mut v = Vec::with_capacity((rings + 1) * segments);
+    for i in 0..=rings {
+        let phi = std::f32::consts::PI * i as f32 / rings as f32;
+        for j in 0..segments {
+            let theta = std::f32::consts::TAU * j as f32 / segments as f32;
+            v.push([
+                r * phi.sin() * theta.cos(),
+                r * phi.sin() * theta.sin(),
+                r - r * phi.cos(),
+            ]);
+        }
+    }
+    let mut t = Vec::with_capacity(rings * segments * 2);
+    for i in 0..rings {
+        for j in 0..segments {
+            let a = (i * segments + j) as u32;
+            let b = (i * segments + (j + 1) % segments) as u32;
+            let c = a + segments as u32;
+            let d = b + segments as u32;
+            t.push([a, c, b]);
+            t.push([b, c, d]);
+        }
+    }
+    let cube = build(
+        "Large test model",
+        "large-test-model.gcode.3mf",
+        &Part::Cube { size: 10.0 },
+        &Material::PLA_WHITE,
+        &[(0.0, 0.0)],
+    );
+    // Swap the cube's model for the sphere; the rest of the file stays.
+    let mut zip = zip::ZipArchive::new(Cursor::new(cube.bytes)).expect("in-memory zip");
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for k in 0..zip.len() {
+        let f = zip.by_index_raw(k).expect("in-memory zip");
+        if f.name().is_ok_and(|n| n == "3D/3dmodel.model") {
+            drop(f);
+            out.start_file("3D/3dmodel.model", deflate).expect("in-memory zip");
+            out.write_all(model_xml(&v, &t).as_bytes()).expect("in-memory zip");
+        } else {
+            out.raw_copy_file(f).expect("in-memory zip");
+        }
+    }
+    Sample {
+        file_name: "large-test-model.gcode.3mf".into(),
+        title: "Large test model".into(),
+        bytes: out.finish().expect("in-memory zip").into_inner(),
+    }
+}
+
 /// A filament as the slicer describes it.
 struct Material {
     kind: &'static str,
@@ -668,6 +727,18 @@ mod tests {
         let plate = threemf::Project::from_bytes(&four.bytes).unwrap().plates.remove(0);
         assert_eq!(plate.parts.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
         assert_eq!(plate.parts[0].bbox, Some([90.0, 90.0, 110.0, 110.0]));
+    }
+
+    #[test]
+    fn stress_sample_has_the_triangles_asked_for() {
+        let s = stress_sample(600_000);
+        let shape = meshconv::shape(&s.file_name, &s.bytes, 1, &|_| None, 2_000_000).unwrap();
+        assert!(
+            (600_000..=602_000).contains(&shape.source_triangles),
+            "{}",
+            shape.source_triangles
+        );
+        assert!(threemf::Project::from_bytes(&s.bytes).unwrap().is_sliced());
     }
 
     #[test]

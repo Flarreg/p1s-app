@@ -156,6 +156,17 @@ pub fn demo_sample_prints() -> Vec<DemoSample> {
         .collect()
 }
 
+/// Files for the app's UI tests: a sliced 3MF with a 600,000-triangle model.
+#[uniffi::export]
+pub fn ui_test_samples() -> Vec<DemoSample> {
+    let s = p1s_mock::demo::stress_sample(600_000);
+    vec![DemoSample {
+        file_name: s.file_name,
+        title: s.title,
+        data: s.bytes,
+    }]
+}
+
 fn settings(m: &MockPrinter) -> PrinterSettings {
     PrinterSettings {
         name: "Demo P1S".into(),

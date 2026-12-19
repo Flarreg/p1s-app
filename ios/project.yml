@@ -14,7 +14,8 @@ targets:
   P1S:
     type: application
     platform: iOS
-    scheme: {}
+    scheme:
+      testTargets: [P1SUITests]
     sources:
       - path: P1S
       # The C++ layer over OpenCascade for the CAD tab.
@@ -43,3 +44,17 @@ targets:
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         DEAD_CODE_STRIPPING: "YES"
+
+  # UI tests run on the iPad simulator in CI (scripts/test-ios.sh).
+  P1SUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: P1SUITests
+    dependencies:
+      - target: P1S
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.p1s.control.uitests
+        TEST_TARGET_NAME: P1S
+        GENERATE_INFOPLIST_FILE: YES
