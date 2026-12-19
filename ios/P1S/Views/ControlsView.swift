@@ -450,6 +450,10 @@ private struct SpeedLightPanel: View {
                     set: { on in model.perform("Light", key: "light") { try await $0.setLight(on: on) } }
                 ))
                 .disabled(status?.chamberLight == nil)
+                Button("Flash the light", systemImage: "lightbulb.max") {
+                    model.perform("Flash the light", key: "light") { try await $0.blinkLight() }
+                }
+                .help("Flashes the chamber light five times, to spot which printer this is")
                 CommandStatus(key: "light", idle: status?.chamberLight == nil ? "The printer hasn't reported the light." : nil)
             }
             .panelRow()

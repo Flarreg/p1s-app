@@ -19,6 +19,8 @@ struct DeviceView: View {
             AttentionSection()
             AMSSection(status: s) { editing = EditTarget(tray: $0) }
             PrintOptionsSection()
+            PrinterChecksSection(status: s)
+            NozzleSection(status: s)
             CalibrationSection(status: s)
             Section("More") {
                 NavigationLink { TimelapseListView() } label: {
@@ -408,6 +410,147 @@ private struct PrintOptionsSection: View {
         } footer: {
             Text("The P1S doesn't report these back, so the switches show what this iPad last sent.")
         }
+    }
+}
+
+// MARK: - The printer's own checks and camera
+
+/// The printer's spaghetti check and its camera switches. Each shows what
+/// the printer last reported; a change shows as sent until the printer's
+/// next report agrees.
+private struct PrinterChecksSection: View {
+    let status: StatusSnapshot?
+    @Environment(PrinterModel.self) private var model
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { status?.spaghettiDetection ?? false }, set: { setSpaghetti(enabled: $0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Spaghetti check")
+                    Text(reported(status?.spaghettiDetection)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(status?.spaghettiDetection == nil)
+            if status?.spaghettiDetection == true {
+                Toggle("Pause the print when it triggers", isOn: Binding(
+                    get: { status?.spaghettiPausesPrint ?? true },
+                    set: { setSpaghetti(enabled: true, pause: $0) }))
+                Picker("Sensitivity", selection: Binding(
+                    get: { status?.spaghettiSensitivity ?? .medium },
+                    set: { setSpaghetti(enabled: true, sensitivity: $0) })) {
+                    Text("Low").tag(DetectionSensitivity.low)
+                    Text("Medium").tag(DetectionSensitivity.medium)
+                    Text("High").tag(DetectionSensitivity.high)
+                }
+            }
+            CommandStatus(key: "xcam")
+            Toggle(isOn: Binding(get: { status?.timelapse ?? false }, set: { on in
+                model.perform(on ? "Timelapse on" : "Timelapse off", key: "camera") { try await $0.setCameraTimelapse(on: on) }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Record timelapses")
+                    Text(reported(status?.timelapse)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(status?.timelapse == nil)
+            Toggle(isOn: Binding(get: { status?.cameraRecording ?? false }, set: { on in
+                model.perform(on ? "Camera recording on" : "Camera recording off", key: "camera") { try await $0.setCameraRecording(on: on) }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Camera recording")
+                    Text(reported(status?.cameraRecording)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(status?.cameraRecording == nil)
+            CommandStatus(key: "camera")
+        } header: {
+            Text("Printer checks and camera")
+        } footer: {
+            Text("The spaghetti check runs on the printer itself, separate from the app's failure detection. Higher sensitivity catches problems sooner but pauses more often by mistake. Switches stay greyed out until the printer reports them.")
+        }
+    }
+
+    private func reported(_ v: Bool?) -> String {
+        switch v {
+        case true?: "The printer reports it on"
+        case false?: "The printer reports it off"
+        case nil: "The printer hasn't reported this"
+        }
+    }
+
+    private func setSpaghetti(enabled: Bool, pause: Bool? = nil, sensitivity: DetectionSensitivity? = nil) {
+        model.perform(enabled ? "Spaghetti check on" : "Spaghetti check off", key: "xcam") {
+            try await $0.setSpaghettiDetection(enabled: enabled, pausePrint: pause, sensitivity: sensitivity)
+        }
+    }
+}
+
+/// The nozzle the printer thinks is fitted. Telling it the wrong one makes
+/// it refuse or spoil prints sliced for another, so a change asks first.
+private struct NozzleSection: View {
+    let status: StatusSnapshot?
+    @Environment(PrinterModel.self) private var model
+    @State private var diameter: Float = 0.4
+    @State private var material = NozzleMaterial.stainlessSteel
+    @State private var confirm = false
+
+    private var reportedDiameter: Float? { status?.nozzleDiameter.flatMap(Float.init) }
+    private var reportedMaterial: NozzleMaterial? {
+        switch status?.nozzleType {
+        case "hardened_steel": .hardenedSteel
+        case "stainless_steel": .stainlessSteel
+        default: nil
+        }
+    }
+    private var changed: Bool {
+        guard let d = reportedDiameter, let m = reportedMaterial else { return true }
+        return abs(d - diameter) > 0.01 || m != material
+    }
+
+    var body: some View {
+        let busy = status?.jobActive ?? false
+        Section {
+            LabeledContent("Fitted now", value: fittedText)
+            Picker("Size", selection: $diameter) {
+                ForEach([Float(0.2), 0.4, 0.6, 0.8], id: \.self) { Text("\(Format.number(Double($0), digits: 1)) mm").tag($0) }
+            }
+            Picker("Material", selection: $material) {
+                Text("Stainless steel").tag(NozzleMaterial.stainlessSteel)
+                Text("Hardened steel").tag(NozzleMaterial.hardenedSteel)
+            }
+            Button("Tell the printer") { confirm = true }
+                .disabled(busy || !changed || model.commandStates["nozzle.set"] == .sending)
+            CommandStatus(key: "nozzle.set", idle: busy ? "Can't change this while a print is loaded." : nil)
+        } header: {
+            Text("Nozzle")
+        } footer: {
+            Text("Set this after you swap the nozzle. Hardened steel is for abrasive filaments like carbon fibre and glow-in-the-dark.")
+        }
+        .onAppear(perform: syncFromPrinter)
+        .onChange(of: status?.nozzleDiameter) { _, _ in syncFromPrinter() }
+        .confirmationDialog("Tell the printer a \(Format.number(Double(diameter), digits: 1)) mm \(materialName(material)) nozzle is fitted?",
+                            isPresented: $confirm, titleVisibility: .visible) {
+            Button("Change it") {
+                model.perform("Nozzle setting", key: "nozzle.set") { try await $0.setNozzle(diameter: diameter, material: material) }
+            }
+        } message: {
+            Text("Only do this if that's the nozzle on the printer. Files sliced for another size won't print right, and the printer may refuse them.")
+        }
+    }
+
+    private var fittedText: String {
+        guard let d = reportedDiameter else { return "Not reported" }
+        let m = reportedMaterial.map(materialName) ?? "unknown material"
+        return "\(Format.number(Double(d), digits: 1)) mm, \(m)"
+    }
+
+    private func materialName(_ m: NozzleMaterial) -> String {
+        m == .hardenedSteel ? "hardened steel" : "stainless steel"
+    }
+
+    private func syncFromPrinter() {
+        if let d = reportedDiameter { diameter = [Float(0.2), 0.4, 0.6, 0.8].min { abs($0 - d) < abs($1 - d) } ?? 0.4 }
+        if let m = reportedMaterial { material = m }
     }
 }
 
