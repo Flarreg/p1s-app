@@ -236,3 +236,16 @@ async fn alerts_raise_and_clear_with_the_printer() {
     }
     assert!(ids(&session).is_empty());
 }
+
+#[test]
+fn ghost_replay_reads_a_layer() {
+    let sample = demo_sample_prints().into_iter().next().unwrap();
+    let path = ghost_layer_path(sample.file_name.clone(), sample.data.clone(), 1, 3, 200);
+    assert!(path.len() >= 4 && path.len() <= 200, "{}", path.len());
+    assert!(path
+        .iter()
+        .all(|p| (0.0..=256.0).contains(&p.x) && (0.0..=256.0).contains(&p.y)));
+    // Past the last layer: the last layer. Junk: nothing.
+    assert!(!ghost_layer_path(sample.file_name.clone(), sample.data.clone(), 1, 99_999, 200).is_empty());
+    assert!(ghost_layer_path("x.stl".into(), vec![1, 2, 3], 1, 0, 200).is_empty());
+}

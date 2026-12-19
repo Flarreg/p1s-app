@@ -2,47 +2,281 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Hands-on extras, kept out of the way of everyday printing: trace a
-/// model's outline before printing it, trace a drawing in the air, and play
-/// music on the motors. None of them extrudes filament.
+/// Hands-on extras, kept out of the way of everyday printing. "In the air"
+/// tools move the toolhead with no filament; "Make a print" tools turn a
+/// drawing or a picture into a real print through the usual print screen.
+///
+/// Locked while a print is running, so nothing here can bump into it.
+/// Nothing moves on a tap alone: each tool shows what it will do and asks
+/// first, and a Stop button stays at the bottom while anything runs.
 struct PlaygroundView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(PrinterModel.self) private var model
-    @State private var tab = Tab.outline
+    @Environment(Router.self) private var router
+    @State private var runner = PlaygroundRunner()
 
-    enum Tab: String, CaseIterable, Identifiable {
-        case outline, draw, music
+    enum Tool: String, CaseIterable, Identifiable, Hashable {
+        case outline, draw, text, etch, tilt, spiro, ghost, speed, shake, music
+        case drawPrint, lithophane, imagePrint
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .outline: "Trace outline"
+            case .outline: "Trace an outline"
             case .draw: "Draw in the air"
+            case .text: "Write text"
+            case .etch: "Etch A Sketch"
+            case .tilt: "Tilt to steer"
+            case .spiro: "Spirograph"
+            case .ghost: "Ghost replay"
+            case .speed: "Speed run"
+            case .shake: "Shake test"
             case .music: "Motor music"
+            case .drawPrint: "Draw and print"
+            case .lithophane: "Photo lithophane"
+            case .imagePrint: "Quick image print"
             }
         }
+        var detail: String {
+            switch self {
+            case .outline: "Check a model fits before printing it"
+            case .draw: "Sketch, and the toolhead traces it"
+            case .text: "Type a word and it writes it out"
+            case .etch: "Two dials steer the toolhead"
+            case .tilt: "Tilt the iPad to move the toolhead"
+            case .spiro: "Loops and spirals"
+            case .ghost: "Replays a layer of a past print"
+            case .speed: "Laps at top speed"
+            case .shake: "Find the speeds where the printer rattles"
+            case .music: "Play a song on the motors"
+            case .drawPrint: "Your drawing, printed as raised lines"
+            case .lithophane: "A photo that shows when held to the light"
+            case .imagePrint: "Any picture as a fast, light print"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .outline: "square.dashed"
+            case .draw: "scribble"
+            case .text: "textformat"
+            case .etch: "dial.low"
+            case .tilt: "ipad.landscape"
+            case .spiro: "circle.hexagongrid"
+            case .ghost: "square.3.layers.3d"
+            case .speed: "hare"
+            case .shake: "waveform.path"
+            case .music: "music.note"
+            case .drawPrint: "pencil.tip"
+            case .lithophane: "photo"
+            case .imagePrint: "photo.badge.plus"
+            }
+        }
+        static let air: [Tool] = [.outline, .draw, .text, .etch, .tilt, .spiro, .ghost, .speed, .shake, .music]
+        static let make: [Tool] = [.drawPrint, .lithophane, .imagePrint]
     }
+
+    private var printing: Bool { model.status?.jobActive == true }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("Tool", selection: $tab) {
-                    ForEach(Tab.allCases) { Text($0.title).tag($0) }
+            List {
+                if printing {
+                    Label("The Playground is off while a print is running, so nothing here can get in its way.", systemImage: "lock")
+                        .foregroundStyle(.secondary)
                 }
-                .pickerStyle(.segmented)
-                .padding()
-                PlaygroundReadiness()
-                    .padding(.horizontal)
-                switch tab {
-                case .outline: OutlineTool()
-                case .draw: DrawTool()
-                case .music: MusicTool()
+                Section("In the air, no filament") {
+                    ForEach(Tool.air) { row($0) }
+                }
+                Section("Make a print") {
+                    ForEach(Tool.make) { row($0) }
                 }
             }
-            .screenBackground()
+            .disabled(printing)
+            .navigationDestination(for: Tool.self) { tool in
+                ToolScreen(tool: tool)
+                    .environment(runner)
+                    .disabled(printing)
+            }
             .navigationTitle("Playground")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { runner.stop(); dismiss() } } }
+            .safeAreaInset(edge: .bottom) { RunnerBar().environment(runner) }
+            .onChange(of: printing) { _, now in if now { runner.stop() } }
+            // A made print went to the print screen: get out of its way.
+            .onChange(of: router.incomingData) { _, new in if new != nil { runner.stop(); dismiss() } }
         }
+    }
+
+    private func row(_ tool: Tool) -> some View {
+        NavigationLink(value: tool) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tool.title)
+                    Text(tool.detail).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: tool.icon)
+            }
+        }
+    }
+}
+
+/// One tool, with the readiness line above it.
+private struct ToolScreen: View {
+    let tool: PlaygroundView.Tool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if PlaygroundView.Tool.air.contains(tool) {
+                PlaygroundReadiness().padding()
+            }
+            switch tool {
+            case .outline: OutlineTool()
+            case .draw: DrawTool()
+            case .text: WriteTextTool()
+            case .etch: EtchTool()
+            case .tilt: TiltTool()
+            case .spiro: SpirographTool()
+            case .ghost: GhostTool()
+            case .speed: SpeedRunTool()
+            case .shake: ShakeTool()
+            case .music: MusicTool()
+            case .drawPrint: DrawPrintTool()
+            case .lithophane: LithophaneTool()
+            case .imagePrint: ImagePrintTool()
+            }
+        }
+        .screenBackground()
+        .navigationTitle(tool.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Runs a routine as small batches, each sent only when the printer has
+/// about finished the last, so Stop takes effect within a couple of
+/// seconds: the batch already sent finishes, nothing after it goes.
+@MainActor
+@Observable
+final class PlaygroundRunner {
+    typealias Step = (seconds: Double, run: (PrinterSession) async throws -> CommandResult)
+
+    private(set) var label: String?
+    private(set) var done = 0
+    private(set) var total = 0
+    private(set) var stoppedEarly = false
+    private var task: Task<Void, Never>?
+
+    var running: Bool { task != nil }
+
+    func run(_ label: String, model: PrinterModel, steps: [Step]) {
+        guard task == nil, !steps.isEmpty, let session = model.currentSession else { return }
+        self.label = label
+        done = 0
+        total = steps.count
+        stoppedEarly = false
+        model.forgetToolhead()
+        task = Task { @MainActor [weak self] in
+            defer { self?.task = nil }
+            for step in steps {
+                if Task.isCancelled { return }
+                do {
+                    _ = try await step.run(session)
+                } catch {
+                    model.show(error)
+                    return
+                }
+                self?.done += 1
+                // Wait out most of this batch before sending the next.
+                try? await Task.sleep(for: .seconds(max(0.2, step.seconds - 0.6)))
+            }
+            self?.label = nil
+        }
+    }
+
+    func stop() {
+        guard let task else { return }
+        task.cancel()
+        self.task = nil
+        stoppedEarly = true
+    }
+}
+
+private struct RunnerBar: View {
+    @Environment(PlaygroundRunner.self) private var runner
+
+    var body: some View {
+        if runner.running {
+            HStack(spacing: 12) {
+                ProgressView(value: Double(runner.done), total: Double(max(runner.total, 1)))
+                    .frame(maxWidth: 220)
+                Text(runner.label ?? "").font(.subheadline).lineLimit(1)
+                Spacer()
+                Button(role: .destructive) { runner.stop() } label: {
+                    Label("Stop", systemImage: "stop.fill").frame(minWidth: 90)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+            }
+            .padding()
+            .background(.bar)
+            .overlay(alignment: .bottomLeading) {
+                Text("Stop lets the last bit already sent finish, a second or two.")
+                    .font(.caption2).foregroundStyle(.secondary).padding(.leading).padding(.bottom, 2)
+            }
+        }
+    }
+}
+
+/// Splits a path into batches of a few seconds each, for the runner.
+private func pathSteps(_ points: [BedPoint], lift: Float, mmPerSecond: Double) -> [PlaygroundRunner.Step] {
+    guard points.count >= 2 else { return [] }
+    let feed = UInt32(max(60, min(12_000, mmPerSecond * 60)))
+    var steps: [PlaygroundRunner.Step] = []
+    var batch: [BedPoint] = [points[0]]
+    var length = 0.0
+    var first = true
+    func flush() {
+        guard batch.count >= 2 else { return }
+        let pts = batch
+        let l = first ? lift : 0
+        let secs = length / mmPerSecond + (first ? Double(lift) / 10 : 0)
+        let step: PlaygroundRunner.Step = (secs, { try await $0.tracePath(points: pts, liftMm: l, feedMmMin: feed) })
+        steps.append(step)
+        first = false
+    }
+    for p in points.dropFirst() {
+        let q = batch[batch.count - 1]
+        length += hypot(Double(p.x - q.x), Double(p.y - q.y))
+        batch.append(p)
+        if length / mmPerSecond >= 3 || batch.count >= 200 {
+            flush()
+            batch = [p]
+            length = 0
+        }
+    }
+    flush()
+    return steps
+}
+
+/// The start button every air tool uses: asks first, then hands the path
+/// to the runner.
+private struct StartRoutine: View {
+    let title: String
+    let detail: String
+    let enabled: Bool
+    let steps: () -> [PlaygroundRunner.Step]
+    @Environment(PrinterModel.self) private var model
+    @Environment(PlaygroundRunner.self) private var runner
+    @State private var confirm = false
+
+    var body: some View {
+        Button(title) { confirm = true }
+            .buttonStyle(.borderedProminent)
+            .disabled(!enabled || !model.playgroundReady || runner.running)
+            .confirmationDialog("\(title)?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Start") { runner.run(title, model: model, steps: steps()) }
+            } message: {
+                Text(detail + " Keep hands out of the printer. Stop is at the bottom of the screen.")
+            }
     }
 }
 
@@ -70,12 +304,12 @@ private struct PlaygroundReadiness: View {
     }
 }
 
-private extension PrinterModel {
+extension PrinterModel {
     var playgroundReady: Bool { isConnected && status?.jobActive != true && homed }
 }
 
 /// The 256 × 256 mm bed from above, with a path on it. Y points to the back.
-private struct BedCanvas: View {
+struct BedCanvas: View {
     var path: [BedPoint]
     var live: [CGPoint] = []
 
@@ -201,7 +435,6 @@ private struct DrawTool: View {
     @Environment(PrinterModel.self) private var model
     @State private var strokes: [[BedPoint]] = []
     @State private var live: [CGPoint] = []
-    @State private var confirm = false
 
     private var path: [BedPoint] {
         // Strokes are joined in the order drawn; the nozzle travels between
@@ -234,28 +467,18 @@ private struct DrawTool: View {
                     .disabled(strokes.isEmpty)
                 Spacer()
                 Text("\(path.count) points").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                Button("Trace the drawing") { confirm = true }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.playgroundReady || path.count < 2 || model.commandStates["trace"] == .sending)
+                StartRoutine(title: "Trace the drawing",
+                             detail: "The bed lowers \(Format.number(SettingsRegistry.double(SettingKey.traceLift), digits: 0)) mm, then the toolhead traces your drawing with no filament.",
+                             enabled: path.count >= 2) {
+                    pathSteps(path, lift: Float(SettingsRegistry.double(SettingKey.traceLift)),
+                              mmPerSecond: SettingsRegistry.double(SettingKey.traceSpeed))
+                }
             }
-            CommandStatus(key: "trace")
             Text("Draw on the bed with your finger. The toolhead follows it above the plate with no filament, simplified to at most \(printerTravel().maxPathPoints) points.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()
-        .confirmationDialog("Trace this drawing?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Trace it") {
-                let pts = path
-                let lift = Float(SettingsRegistry.double(SettingKey.traceLift))
-                model.perform("Trace drawing", key: "trace", then: {
-                    model.noteMove(relative: (0, 0, Double(lift)), to: (Double(pts.last?.x ?? 0), Double(pts.last?.y ?? 0), nil))
-                }) {
-                    try await $0.tracePath(points: pts, liftMm: lift, feedMmMin: traceSpeedFeed())
-                }
-            }
-        } message: {
-            Text("The bed lowers \(Format.number(SettingsRegistry.double(SettingKey.traceLift), digits: 0)) mm, then the toolhead traces your drawing. Keep hands out of the printer.")
-        }
+
     }
 }
 
@@ -268,7 +491,6 @@ private struct MusicTool: View {
     @State private var name: String?
     @State private var working = false
     @State private var error: String?
-    @State private var confirm = false
 
     private var maxMs: UInt64 { UInt64(SettingsRegistry.double(SettingKey.musicMaxMinutes) * 60_000) }
 
@@ -296,9 +518,9 @@ private struct MusicTool: View {
                     Text("Preview")
                 }
                 Section {
-                    Button("Play on the motors") { confirm = true }
-                        .disabled(!model.playgroundReady || model.commandStates["music"] == .sending)
-                    CommandStatus(key: "music")
+                    StartRoutine(title: "Play on the motors",
+                                 detail: "The toolhead moves to the centre and hums the tune by moving left and right, at most 60 mm either way, for up to \(Format.number(Double(maxMs) / 60_000, digits: 0)) min.",
+                                 enabled: true) { steps() }
                 } footer: {
                     Text("The toolhead hums the tune by moving left and right around the centre of the bed, at most 60 mm either way. Pitch is an estimate: the P1S doesn't publish its motor steps, so notes can sound a little off.")
                 }
@@ -308,11 +530,6 @@ private struct MusicTool: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.midi, .audio]) { result in
             guard case .success(let url) = result else { return }
             Task { await load(url) }
-        }
-        .confirmationDialog("Play this on the motors?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Play") { play() }
-        } message: {
-            Text("The toolhead moves to the centre and back and forth for up to \(Format.number(Double(maxMs) / 60_000, digits: 0)) min. Once it starts it can only be stopped from the printer's screen. Keep the plate clear and hands out.")
         }
     }
 
@@ -343,19 +560,31 @@ private struct MusicTool: View {
         }
     }
 
-    private func play() {
-        guard var t = tune else { return }
-        // Cut to the longest tune in Settings.
+    /// The tune cut to the longest length in Settings, in pieces of about
+    /// eight seconds so Stop works between them.
+    private func steps() -> [PlaygroundRunner.Step] {
+        guard let t = tune else { return [] }
+        var out: [PlaygroundRunner.Step] = []
+        var piece: [TuneNote] = []
+        var pieceMs: UInt64 = 0
         var total: UInt64 = 0
-        t.notes = Array(t.notes.prefix(while: { n in
-            total += UInt64(n.durationMs)
-            return total <= maxMs
-        }))
-        t.totalMs = min(total, maxMs)
-        let tuneToPlay = t
-        model.perform("Motor music", key: "music", then: { model.noteMove(to: (128, 128, nil)) }) {
-            try await $0.playTune(tune: tuneToPlay)
+        func flush() {
+            guard piece.contains(where: { $0.frequencyHz > 0 }) else { piece = []; pieceMs = 0; return }
+            let part = MotorTune(notes: piece, totalMs: pieceMs, approximate: t.approximate, trimmed: false)
+            let step: PlaygroundRunner.Step = (Double(pieceMs) / 1000 + 1, { try await $0.playTune(tune: part) })
+            out.append(step)
+            piece = []
+            pieceMs = 0
         }
+        for n in t.notes {
+            total += UInt64(n.durationMs)
+            if total > maxMs { break }
+            piece.append(n)
+            pieceMs += UInt64(n.durationMs)
+            if pieceMs >= 8_000 { flush() }
+        }
+        flush()
+        return out
     }
 }
 

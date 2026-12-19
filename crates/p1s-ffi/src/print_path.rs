@@ -149,3 +149,52 @@ pub fn model_print_path(file_name: String, bytes: Vec<u8>, plate: u32) -> Result
 pub fn model_has_print_path(file_name: String, bytes: Vec<u8>, plate: u32) -> bool {
     toolpath::has_print_path(&file_name, &bytes, plate)
 }
+
+/// One layer of a sliced file as a path for the toolhead to replay in the
+/// air ("ghost replay"): the layer's lines in print order, at most
+/// `max_points` points, inside the bed. `layer` counts from 0 and is
+/// clamped to the file's layers. Empty when the file has no print path.
+#[uniffi::export]
+pub fn ghost_layer_path(
+    file_name: String,
+    bytes: Vec<u8>,
+    plate: u32,
+    layer: u32,
+    max_points: u32,
+) -> Vec<crate::BedPoint> {
+    let Ok(Some(path)) = read(&file_name, &bytes, plate) else {
+        return Vec::new();
+    };
+    if path.layers.is_empty() {
+        return Vec::new();
+    }
+    let li = (layer as usize).min(path.layers.len() - 1);
+    let start = if li == 0 {
+        0
+    } else {
+        path.layers[li - 1].end_segment as usize
+    };
+    let end = (path.layers[li].end_segment as usize).min(path.segment_count as usize);
+    let corner = |k: usize| -> Option<(f32, f32)> {
+        let o = k * 12;
+        let x = f32::from_le_bytes(path.positions.get(o..o + 4)?.try_into().ok()?);
+        let y = f32::from_le_bytes(path.positions.get(o + 4..o + 8)?.try_into().ok()?);
+        Some((x, y))
+    };
+    let index = |s: usize, which: usize| -> Option<usize> {
+        let o = s * 8 + which * 4;
+        Some(u32::from_le_bytes(path.indices.get(o..o + 4)?.try_into().ok()?) as usize)
+    };
+    let mut pts: Vec<crate::BedPoint> = Vec::new();
+    for s in start..end {
+        let (Some(a), Some(b)) = (index(s, 0).and_then(corner), index(s, 1).and_then(corner)) else {
+            continue;
+        };
+        let last = pts.last().map(|p| (p.x, p.y));
+        if last != Some(a) {
+            pts.push(crate::BedPoint { x: a.0, y: a.1 });
+        }
+        pts.push(crate::BedPoint { x: b.0, y: b.1 });
+    }
+    crate::simplify_path(pts, max_points)
+}
