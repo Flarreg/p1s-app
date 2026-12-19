@@ -5,7 +5,10 @@ struct HistoryView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(Router.self) private var router
     @State private var filter = Filter.all
-    @State private var search = ""
+    @State private var query = SmartSearchState()
+    private static let keys = ["result", "date"]
+    private static let values = ["result": ["Finished", "Failed", "Cancelled"],
+                                 "date": ["today", "this week", "this month", "this year"]]
     @State private var confirmClear = false
     @State private var sort = [KeyPathComparator(\PrintHistory.Entry.ended, order: .reverse)]
     @State private var selection = Set<PrintHistory.Entry.ID>()
@@ -27,10 +30,16 @@ struct HistoryView: View {
     }
 
     private var shown: [PrintHistory.Entry] {
-        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        return history.entries.filter {
-            filter.includes($0.outcome) && (q.isEmpty || $0.name.lowercased().contains(q))
+        let base = history.entries.filter { filter.includes($0.outcome) }
+        guard !query.isEmpty else { return base }
+        let items = base.map { e in
+            SearchItem(id: e.id.uuidString, title: e.name, keywords: [e.errorCode ?? ""], section: "History",
+                       facets: [SearchFilter(key: "result", value: e.outcome.title.lowercased())],
+                       dateUnix: Int64(e.ended.timeIntervalSince1970))
         }
+        let hits = Set(searchItems(query: query.query(keys: Self.keys), items: items,
+                                   nowUnix: Int64(Date().timeIntervalSince1970)).map(\.id))
+        return base.filter { hits.contains($0.id.uuidString) }
     }
 
     /// Entries grouped by calendar day, newest day first. Entries are already
@@ -73,7 +82,7 @@ struct HistoryView: View {
         }
         .screenBackground()
         .animation(.dsSpring, value: list.map(\.id))
-        .searchable(text: $search, prompt: "Search prints")
+        .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints, or type result:, date:")
         .overlay {
             if history.entries.isEmpty {
                 ContentUnavailableView {
@@ -82,7 +91,7 @@ struct HistoryView: View {
                     Text("Prints show up here when they finish, fail or are cancelled while the app is connected.")
                 }
             } else if list.isEmpty {
-                ContentUnavailableView.search(text: search)
+                ContentUnavailableView.search(text: query.text)
             }
         }
         .navigationTitle("History")

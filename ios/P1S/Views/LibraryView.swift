@@ -68,7 +68,7 @@ struct LibraryView: View {
         .screenBackground()
         .overlay {
             if library.models.isEmpty {
-                if library.favoritesOnly || !library.search.isEmpty {
+                if library.favoritesOnly || !library.query.isEmpty {
                     ContentUnavailableView.search(text: library.search)
                 } else {
                     ContentUnavailableView {
@@ -82,7 +82,8 @@ struct LibraryView: View {
             }
         }
         .navigationTitle("Library")
-        .searchable(text: $library.search, prompt: "Search models")
+        .smartSearchable($library.query, keys: LibraryModel.searchKeys, values: library.searchValues,
+                         prompt: "Search models, or type type:, site:, date:")
         .toolbar {
             ToolbarItemGroup {
                 if selecting {
@@ -187,7 +188,7 @@ struct LibraryView: View {
             guard let id else { return }
             router.openModelID = nil
             if !library.models.contains(where: { $0.id == id }) {
-                library.search = ""
+                library.query = SmartSearchState()
                 library.favoritesOnly = false
             }
             selected = library.models.first { $0.id == id }

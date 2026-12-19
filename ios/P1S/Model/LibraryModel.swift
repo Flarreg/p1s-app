@@ -18,7 +18,21 @@ final class LibraryModel {
     /// Set when the library couldn't be opened; the screens show it.
     private(set) var loadError: String?
 
-    var search = "" { didSet { reloadModels() } }
+    /// Words and filter chips in the search field.
+    var query = SmartSearchState() { didSet { if query.text != oldValue.text || query.chips != oldValue.chips { reloadModels() } } }
+    var search: String { query.text }
+    static let searchKeys = ["type", "site", "date"]
+
+    /// Values each search filter can take, for the suggestions. Worked out
+    /// when the models load, not on every redraw.
+    private(set) var searchValues: [String: [String]] = [:]
+
+    static func fileType(_ name: String) -> String {
+        let lower = name.lowercased()
+        if lower.hasSuffix(".gcode.3mf") { return "3MF" }
+        let ext = (lower as NSString).pathExtension
+        return ext.isEmpty ? "3MF" : ext.uppercased()
+    }
     var favoritesOnly = false { didSet { reloadModels() } }
     var sort = LibrarySort(rawValue: UserDefaults.standard.string(forKey: PrefKey.librarySort) ?? "") ?? .added {
         didSet {
@@ -81,7 +95,26 @@ final class LibraryModel {
     }
 
     private func reloadModels() {
-        let all = library?.models(favoritesOnly: favoritesOnly, search: search) ?? []
+        var all = library?.models(favoritesOnly: favoritesOnly, search: "") ?? []
+        let values: [String: [String]] = [
+            "type": Set(all.map { Self.fileType($0.name) }).sorted(),
+            "site": Set(all.compactMap(\.sourceSite)).sorted(),
+            "date": ["today", "this week", "this month", "this year"],
+        ]
+        if values != searchValues { searchValues = values }
+        if !query.isEmpty {
+            // Typo-tolerant words and the type, site and date chips; the
+            // order comes from the sort the person picked, not the score.
+            let items = all.map { m in
+                SearchItem(id: m.id, title: m.name, keywords: [m.sourceSite ?? ""], section: "Library",
+                           facets: [SearchFilter(key: "type", value: Self.fileType(m.name).lowercased()),
+                                    SearchFilter(key: "site", value: (m.sourceSite ?? "").lowercased())],
+                           dateUnix: Int64(clamping: m.addedUnix))
+            }
+            let hits = Set(searchItems(query: query.query(keys: Self.searchKeys), items: items,
+                                       nowUnix: Int64(Date().timeIntervalSince1970)).map(\.id))
+            all = all.filter { hits.contains($0.id) }
+        }
         models = sort.sorted(hiddenIDs.isEmpty ? all : all.filter { !hiddenIDs.contains($0.id) })
     }
 
