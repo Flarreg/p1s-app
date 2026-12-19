@@ -688,6 +688,12 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
         case .arc, .arc3, .slot:
             if draft.count == 1 {
                 ctx.move(to: toScreen(draft[0])); ctx.addLine(to: toScreen(h)); ctx.strokePath()
+                let len = Format.number(simd_length(h - draft[0]), digits: 2)
+                switch model.tool {
+                case .arc: preview = "R\(len)"
+                case .slot: preview = "Length \(len)"
+                default: preview = "Chord \(len)"
+                }
             } else if draft.count == 2 {
                 let tmp = [draft[0], draft[1], h]
                 switch model.tool {
@@ -697,6 +703,9 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
                     let path = CGMutablePath()
                     path.addArc(center: toScreen(tmp[0]), radius: CGFloat(r) * scale, startAngle: CGFloat(-a0), endAngle: CGFloat(-a1), clockwise: true)
                     ctx.addPath(path); ctx.strokePath()
+                    var sweep = a1 - a0
+                    if sweep <= 0 { sweep += 2 * .pi }
+                    preview = "R\(Format.number(r, digits: 2))  \(Format.degrees(sweep))"
                 case .arc3:
                     if let c = circumcenter(tmp[0], tmp[1], h) {
                         let r = simd_length(tmp[0] - c)

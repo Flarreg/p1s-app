@@ -357,21 +357,20 @@ private struct ModelDetail: View {
 
     var body: some View {
         GeometryReader { geo in
-            if geo.size.width >= 760 {
-                HStack(spacing: 0) {
-                    preview(height: geo.size.height - 32)
-                        .padding(16)
-                        .frame(width: geo.size.width * 0.6)
-                    Divider()
-                    options
-                }
-            } else {
-                VStack(spacing: 0) {
-                    preview(height: min(geo.size.height * 0.45, 460))
-                        .padding([.horizontal, .top], 16)
-                        .padding(.bottom, 8)
-                    options
-                }
+            // One layout whose axis changes, not two branches: turning the
+            // iPad keeps the same preview view, so the 3D model is not
+            // loaded again on rotation.
+            let wide = geo.size.width >= 760
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0))
+                              : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                preview(height: wide ? geo.size.height - 32
+                                     : min(geo.size.height * 0.45, 460))
+                    .padding(wide ? EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
+                                  : EdgeInsets(top: 16, leading: 16, bottom: 8, trailing: 16))
+                    .frame(width: wide ? geo.size.width * 0.6 : nil)
+                Divider()
+                options
             }
         }
         .screenBackground()

@@ -415,6 +415,15 @@ final class SketchEditorModel {
             }
 
         case .spline:
+            // A drag that starts a spline puts a fit point where the finger
+            // went down too, matching the curve the canvas drew during the drag.
+            if let start = dragFrom, draft.isEmpty {
+                let (q, h) = snap(start, tol: tol)
+                if simd_length(p - q) > tol * 0.5 {
+                    draft.append(q)
+                    splineHits.append(h)
+                }
+            }
             // Tap fit points in order. Tapping the first point again closes the
             // spline; tapping the last one again (or Escape) ends it open.
             if draft.count >= 3, simd_length(p - draft[0]) <= tol {
@@ -467,8 +476,9 @@ final class SketchEditorModel {
                                .line(p2, p3, construction: c), .line(p3, p0, construction: c)]
                 d.constraints += [SketchConstraint(kind: .horizontal, line: base), SketchConstraint(kind: .vertical, line: base + 1),
                                   SketchConstraint(kind: .horizontal, line: base + 2), SketchConstraint(kind: .vertical, line: base + 3)]
-                // Width and height, shown and editable at once.
-                if !c {
+                // Width and height, shown and editable at once, unless
+                // automatic constraints are turned off.
+                if !c && autoConstrain {
                     d.constraints += [SketchConstraint(kind: .distance, p: p0, q: p1, value: hi.x - lo.x),
                                       SketchConstraint(kind: .distance, p: p1, q: p2, value: hi.y - lo.y)]
                 }
@@ -486,7 +496,7 @@ final class SketchEditorModel {
                 let r = simd_length(b - a)
                 d.entities.append(.circle(center, radius: r, construction: c))
                 // Its size, shown and editable at once: tap the dimension to type a diameter.
-                if !c { d.constraints.append(SketchConstraint(kind: .diameter, circle: d.entities.count - 1, value: r * 2)) }
+                if !c && autoConstrain { d.constraints.append(SketchConstraint(kind: .diameter, circle: d.entities.count - 1, value: r * 2)) }
             case .polygon:
                 let n = max(3, min(polygonSides, 64))
                 let center = pointIndex(&d, at: a, existing: hitFirst)
