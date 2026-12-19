@@ -54,7 +54,7 @@ ARGS=()
 [[ -n "${ONLY:-}" ]] && ARGS+=(-only-testing:"$ONLY")
 set +e
 xcodebuild test -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
-  -destination "id=$UDID" -resultBundlePath "$BUILD/tests.xcresult" "${ARGS[@]}" \
+  -destination "id=$UDID" -resultBundlePath "$BUILD/tests.xcresult" ${ARGS[@]+"${ARGS[@]}"} \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
   ENABLE_TESTABILITY=YES >"$LOG" 2>&1
 STATUS=$?

@@ -730,6 +730,8 @@ struct CadViewport: UIViewRepresentable {
         float2 dir = len > 1e-5 ? d / len : float2(1.0, 0.0);
         float2 n = float2(-dir.y, dir.x);
         a.xy += n * _geometry.texcoords[0].x * lineWidth / vp * a.w;
+        // A little toward the camera, so edges don't sink into their faces.
+        a.z -= 0.0004 * a.w;
         _geometry.position = scn_node.inverseModelViewProjectionTransform * a;
         """
 

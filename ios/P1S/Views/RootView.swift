@@ -115,18 +115,22 @@ struct RootView: View {
         // other model goes to Explore to be converted and sliced.
         .fileImporter(isPresented: $router.showOpenFile, allowedContentTypes: ModelFiles.importTypes) { result in
             guard case .success(let url) = result else { return }
-            do {
-                let data = try ModelFiles.read(url)
-                let name = url.lastPathComponent
-                Diagnostics.shared.note("Open File: \(name), \(data.count) bytes")
-                if ModelFiles.isSliced(data, name: name) {
-                    router.incomingData = .init(data: data, name: name)
-                    router.section = .print
-                } else {
-                    ModelFiles.open(data, name: name, router: router)
+            let name = url.lastPathComponent
+            Task {
+                // A big file from iCloud takes a while; read it off the main thread.
+                let read = await Task.detached(priority: .userInitiated) { Result { try ModelFiles.read(url) } }.value
+                switch read {
+                case .success(let data):
+                    Diagnostics.shared.note("Open File: \(name), \(data.count) bytes")
+                    if ModelFiles.isSliced(data, name: name) {
+                        router.incomingData = .init(data: data, name: name)
+                        router.section = .print
+                    } else {
+                        ModelFiles.open(data, name: name, router: router)
+                    }
+                case .failure(let error):
+                    model.show(text: "Couldn't read \(name): \(describe(error))", isError: true)
                 }
-            } catch {
-                model.show(text: "Couldn't read \(url.lastPathComponent): \(describe(error))", isError: true)
             }
         }
         .tint(accent.color)

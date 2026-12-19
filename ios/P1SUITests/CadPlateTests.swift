@@ -11,7 +11,7 @@ final class CadPlateTests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-UITestReset", "-UITestNewDesign",
-                               "-pref.demo.active", "YES",
+                               "-pref.demo.active", "<true/>",
                                "-pref.sidebar.start", "cad"]
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()

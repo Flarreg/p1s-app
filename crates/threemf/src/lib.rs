@@ -311,7 +311,7 @@ pub fn parse_slice_info(xml: &str) -> Result<Project, Error> {
                     ("object", Some(p)) => {
                         let name = attr(&e, "name");
                         if let Some(id) = attr(&e, "identify_id").and_then(|v| v.trim().parse::<u64>().ok()) {
-                            if p.parts.len() < MAX_PARTS {
+                            if p.parts.len() < MAX_PARTS && !p.parts.iter().any(|q| q.id == id) {
                                 p.parts.push(Part {
                                     id,
                                     name: name.clone().unwrap_or_default(),

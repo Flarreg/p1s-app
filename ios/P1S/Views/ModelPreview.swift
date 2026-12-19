@@ -15,7 +15,11 @@ final class ShapeCache: @unchecked Sendable {
 
     func shape(for key: String) -> ModelShape? { cache.object(forKey: key as NSString)?.shape }
 
+    /// UI tests turn the cache off (-UITestNoCache) so every open reads the file.
+    private let disabled = ProcessInfo.processInfo.arguments.contains("-UITestNoCache")
+
     func insert(_ shape: ModelShape, for key: String) {
+        guard !disabled else { return }
         cache.setObject(Box(shape), forKey: key as NSString, cost: shape.positions.count + shape.indices.count)
     }
 

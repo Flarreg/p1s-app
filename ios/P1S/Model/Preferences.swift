@@ -316,7 +316,9 @@ enum Prefs {
     private static var d: UserDefaults { .standard }
 
     private static func bool(_ key: String, _ fallback: Bool) -> Bool {
-        d.object(forKey: key) as? Bool ?? fallback
+        // A value from a launch argument (`-key YES`) arrives as a string,
+        // which `as? Bool` doesn't read; `bool(forKey:)` reads both.
+        d.object(forKey: key) == nil ? fallback : d.bool(forKey: key)
     }
 
     private static func choice<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
@@ -394,7 +396,10 @@ extension Router.Section {
         let d = UserDefaults.standard
         let order = order ?? d.string(forKey: PrefKey.sidebarOrder) ?? ""
         let hidden = Prefs.hiddenSections(hidden ?? d.string(forKey: PrefKey.sidebarHidden) ?? "")
-        return Prefs.sectionOrder(order).filter { !hidden.contains($0) }
+        let arranged = Prefs.sectionOrder(order).filter { !hidden.contains($0) }
+        // In the order the sidebar shows them: by group, the person's order
+        // within each group, Settings last. ⌘1 to ⌘9 follow this.
+        return Group.allCases.flatMap { g in arranged.filter { $0.group == g } } + arranged.filter { $0.group == nil }
     }
 }
 

@@ -1127,6 +1127,9 @@ struct NumberField: View {
         DragGesture(minimumDistance: 4)
             .onChanged { g in
                 if scrubStart == nil {
+                    // Typing in progress is committed first, so letting go of
+                    // the field later doesn't put the typed value back.
+                    if focused { focused = false; commit() }
                     scrubStart = value
                     if let fullKey, expression != nil { expressions.setExpression(fullKey, nil) }
                 }

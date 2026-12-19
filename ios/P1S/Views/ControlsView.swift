@@ -98,7 +98,8 @@ struct PreheatPreset: Identifiable, Equatable {
         guard let tray, tray.loaded, let material = tray.material?.uppercased() else { return nil }
         let base = all.first { material.hasPrefix($0.name) }
         if let lo = tray.nozzleTempMin, let hi = tray.nozzleTempMax, hi >= lo, lo > 0 {
-            return .init(name: "Loaded \(tray.material ?? material)", nozzle: (lo + hi) / 2, bed: base?.bed ?? 55)
+            let mid = UInt16(clamping: min((Int(lo) + Int(hi)) / 2, 300))
+            return .init(name: "Loaded \(tray.material ?? material)", nozzle: mid, bed: base?.bed ?? 55)
         }
         return base.map { .init(name: "Loaded \($0.name)", nozzle: $0.nozzle, bed: $0.bed) }
     }

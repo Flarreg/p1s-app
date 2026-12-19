@@ -332,10 +332,12 @@ final class PrinterModel {
             if commandStates[key] == .sending { return }
             commandStates[key] = .sending
         }
-        pending = label
+        // Keyed commands show their own state; only the others use the
+        // shared spinner, so two keyed commands can't clear each other's.
+        if key == nil { pending = label }
         Diagnostics.shared.note("Command: \(label)")
         Task {
-            defer { pending = nil }
+            defer { if key == nil { pending = nil } }
             do {
                 let result = try await op(session)
                 switch result {
@@ -345,6 +347,9 @@ final class PrinterModel {
                     if let success, key == nil { show(text: success, isError: false) }
                 case .sent:
                     if let key { commandStates[key] = .unverified(Date()) }
+                    // The printer often answers a home late; the status line
+                    // says it's unconfirmed, and moves are allowed.
+                    if key == "home" { homed = true }
                     if key == nil { show(text: "\(label): sent, waiting for the printer to report it", isError: false) }
                 }
             } catch {

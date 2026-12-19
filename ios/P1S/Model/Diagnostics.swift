@@ -50,7 +50,7 @@ final class Diagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Sendabl
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             // The last session ended in the foreground without a clean stop:
             // keep its log as a report.
-            if fm.fileExists(atPath: markerURL.path), let previous = try? String(contentsOf: logURL, encoding: .utf8) {
+            if !inUITest, fm.fileExists(atPath: markerURL.path), let previous = try? String(contentsOf: logURL, encoding: .utf8) {
                 let lastStep = previous.split(separator: "\n").last.map(String.init) ?? "nothing logged"
                 let text = """
                 The app stopped while it was open, without closing normally. This is a crash or the \
@@ -78,8 +78,12 @@ final class Diagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Sendabl
         }
     }
 
+    /// UI tests stop the app at any moment, which isn't a crash.
+    private let inUITest = ProcessInfo.processInfo.arguments.contains("-UITestReset")
+
     /// The app is in front (marker set) or in the background (cleared).
     func setForeground(_ on: Bool) {
+        if inUITest { return }
         lock.withLock {
             if on {
                 FileManager.default.createFile(atPath: markerURL.path, contents: nil)
@@ -128,7 +132,13 @@ final class Diagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Sendabl
                 Call stack (MetricKit JSON):
                 \(stack)
                 """
-                lock.withLock { write(text, named: "crash-\(Self.stamp())-\(UUID().uuidString.prefix(6)).txt") }
+                // The same report can come again on a later launch; its time
+                // and stack name it, so a second copy is skipped.
+                let id = String(format: "%08x", Self.fnv(stack + head))
+                let name = "crash-\(Int(payload.timeStampBegin.timeIntervalSince1970))-\(id).txt"
+                lock.withLock {
+                    if !FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) { write(text, named: name) }
+                }
             }
         }
     }
@@ -173,6 +183,13 @@ final class Diagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Sendabl
             let b = (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
             return a > b
         }
+    }
+
+    /// A hash that stays the same between launches (Swift's own doesn't).
+    private static func fnv(_ text: String) -> UInt32 {
+        var h: UInt32 = 2_166_136_261
+        for b in text.utf8 { h = (h ^ UInt32(b)) &* 16_777_619 }
+        return h
     }
 
     private static func stamp() -> String {
