@@ -369,10 +369,11 @@ enum Prefs {
     /// (for example one added in an update) at its default place.
     static func sectionOrder(_ raw: String) -> [Router.Section] {
         var seen = Set<Router.Section>()
+        let cases = Router.Section.sidebarCases
         var out = raw.split(separator: ",").compactMap { Router.Section(rawValue: String($0)) }
-            .filter { seen.insert($0).inserted }
-        for s in Router.Section.allCases where !seen.contains(s) {
-            let at = Router.Section.allCases.firstIndex(of: s) ?? out.count
+            .filter { cases.contains($0) && seen.insert($0).inserted }
+        for s in cases where !seen.contains(s) {
+            let at = cases.firstIndex(of: s) ?? out.count
             out.insert(s, at: min(at, out.count))
         }
         return out

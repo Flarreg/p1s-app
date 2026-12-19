@@ -298,6 +298,10 @@ pub struct StatusSnapshot {
     pub error_code: Option<String>,
     pub error_help_url: Option<String>,
     pub alerts: Vec<Alert>,
+    /// The running job's file on the SD card, as the printer names it.
+    pub gcode_file: Option<String>,
+    /// Parts of the running job that were skipped, by their slicer ids.
+    pub skipped_parts: Vec<u64>,
     pub ams: Vec<AmsInfo>,
     pub external_spool: Option<Tray>,
     pub active_tray: Option<u32>,
@@ -377,6 +381,8 @@ impl StatusSnapshot {
             nozzle_diameter: s.nozzle_diameter.clone(),
             error_code: error.map(|e| e.id()),
             error_help_url: error.map(|e| e.wiki_url()),
+            gcode_file: s.gcode_file.clone(),
+            skipped_parts: s.skipped_objects.clone(),
             alerts: s
                 .hms
                 .iter()
@@ -483,7 +489,56 @@ pub struct PlateInfo {
     pub print_minutes: Option<u32>,
     pub weight_grams: Option<f32>,
     pub objects: Vec<String>,
+    /// The parts with the ids Skip Parts needs. Empty for files whose
+    /// slicer wrote no ids.
+    pub parts: Vec<PlatePart>,
     pub thumbnail_png: Option<Vec<u8>>,
+}
+
+/// One part on a plate, for Skip Parts.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PlatePart {
+    pub id: u64,
+    pub name: String,
+    /// Skipped already in the slicer.
+    pub skipped: bool,
+    /// Footprint on the 256 × 256 mm bed: x0, y0, x1, y1 in millimetres,
+    /// with y pointing to the back. Empty when the file has none.
+    pub bbox: Vec<f32>,
+}
+
+impl From<&threemf::Part> for PlatePart {
+    fn from(p: &threemf::Part) -> Self {
+        Self {
+            id: p.id,
+            name: p.name.clone(),
+            skipped: p.skipped,
+            bbox: p.bbox.map(|b| b.to_vec()).unwrap_or_default(),
+        }
+    }
+}
+
+/// The parts of each sliced plate of a print file, for Skip Parts on a
+/// job that is already running.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PlateParts {
+    pub plate: u32,
+    pub parts: Vec<PlatePart>,
+}
+
+/// Read the parts of every sliced plate in a 3MF.
+#[uniffi::export]
+pub fn job_parts(bytes: Vec<u8>) -> Result<Vec<PlateParts>, P1sError> {
+    let project = threemf::Project::from_bytes(&bytes).map_err(|e| P1sError::Invalid {
+        message: format!("couldn't read the print file: {e}"),
+    })?;
+    Ok(project
+        .sliced_plates()
+        .map(|p| PlateParts {
+            plate: p.index,
+            parts: p.parts.iter().map(PlatePart::from).collect(),
+        })
+        .collect())
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -590,6 +645,7 @@ fn preview_from_plan(plan: p1s_core::PrintPlan) -> PrintPreview {
             print_minutes: p.print_seconds.map(|s| s.div_ceil(60)),
             weight_grams: p.weight_grams,
             objects: p.objects.clone(),
+            parts: p.parts.iter().map(PlatePart::from).collect(),
             thumbnail_png: p.thumbnail_png.clone(),
         })
         .collect();

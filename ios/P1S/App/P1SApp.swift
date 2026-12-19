@@ -82,6 +82,8 @@ struct P1SApp: App {
                     .keyboardShortcut("p", modifiers: [.command, .shift])
                     .disabled(!(model.status?.jobActive ?? false) || model.pending != nil)
                 }
+                Button("Skip Parts…") { router.showSkipParts = true }
+                    .disabled(!(model.status?.jobActive ?? false))
             }
             // ⌘1 to ⌘9 jump to the sidebar items in the order shown there.
             CommandMenu("Go") {
@@ -138,6 +140,16 @@ final class Router {
     var settingsPage: SettingsPage?
     /// Open the file picker on Library.
     var importModel = false
+    /// The Skip Parts sheet for the running job.
+    var showSkipParts = false
+    /// Which tab Print queue shows: the queue or the history.
+    var printsTab = PrintsTab.queue
+
+    enum PrintsTab: String, CaseIterable, Identifiable {
+        case queue, history
+        var id: String { rawValue }
+        var title: String { self == .queue ? "Queue" : "History" }
+    }
 
     func openSettings(_ page: SettingsPage) {
         section = .settings
@@ -150,8 +162,37 @@ final class Router {
     }
 
     enum Section: String, CaseIterable, Identifiable {
-        case dashboard, camera, print, explore, cad, library, queue, history, files, controls, device, settings
+        // Sidebar order: the printer, then models, then printing.
+        case dashboard, camera, controls, device, explore, library, cad, print, queue, files, settings
+        /// Shown as a tab of Print queue, not in the sidebar.
+        case history
         var id: String { rawValue }
+
+        /// The sidebar's groups, as in Files or Mail.
+        enum Group: CaseIterable {
+            case printer, models, printing
+
+            var title: String {
+                switch self {
+                case .printer: "Printer"
+                case .models: "Models"
+                case .printing: "Printing"
+                }
+            }
+        }
+
+        /// The group a section sits in; Settings sits on its own at the end.
+        var group: Group? {
+            switch self {
+            case .dashboard, .camera, .controls, .device: .printer
+            case .explore, .library, .cad: .models
+            case .print, .queue, .history, .files: .printing
+            case .settings: nil
+            }
+        }
+
+        /// Sections with a sidebar row of their own.
+        static let sidebarCases: [Section] = allCases.filter { $0 != .history }
 
         var title: String {
             switch self {
@@ -165,7 +206,7 @@ final class Router {
             case .history: "History"
             case .files: "SD card"
             case .controls: "Controls"
-            case .device: "Printer"
+            case .device: "Maintenance"
             case .settings: "Settings"
             }
         }

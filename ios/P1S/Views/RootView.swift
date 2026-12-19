@@ -24,9 +24,20 @@ struct RootView: View {
         Group {
             if model.isConfigured {
                 NavigationSplitView {
-                    List(sections, selection: $router.section) { section in
-                        SidebarRow(section: section)
+                    List(selection: $router.section) {
+                        ForEach(Router.Section.Group.allCases, id: \.self) { group in
+                            let rows = sections.filter { $0.group == group }
+                            if !rows.isEmpty {
+                                Section(group.title) {
+                                    ForEach(rows) { SidebarRow(section: $0) }
+                                }
+                            }
+                        }
+                        Section {
+                            ForEach(sections.filter { $0.group == nil }) { SidebarRow(section: $0) }
+                        }
                     }
+                    .listStyle(.sidebar)
                     .dsHaptic(.selection, trigger: router.section)
                     .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
                     .toolbar {
@@ -69,6 +80,9 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) { BannerView() }
+        .sheet(isPresented: $router.showSkipParts) {
+            SkipPartsView()
+        }
         .tint(accent.color)
         .preferredColorScheme(theme.colorScheme)
         .background { KeepAwakeController() }
@@ -107,7 +121,14 @@ struct RootView: View {
         .animation(.dsPop, value: dropTargeted)
         .onChange(of: sections) { _, now in
             // A section hidden in Settings can't stay on screen.
-            if let current = router.section, !now.contains(current) { router.section = .settings }
+            if let current = router.section, current != .history, !now.contains(current) { router.section = .settings }
+        }
+        .onChange(of: router.section, initial: true) { _, section in
+            // History is a tab of Print queue, so its sidebar row stays selected.
+            if section == .history {
+                router.printsTab = .history
+                router.section = .queue
+            }
         }
     }
 
@@ -120,12 +141,39 @@ struct RootView: View {
         case .explore: ExploreView()
         case .cad: CadView()
         case .library: LibraryView()
-        case .queue: QueueView()
-        case .history: HistoryView()
+        case .queue, .history: PrintsView()
         case .files: FilesView()
         case .controls: ControlsView()
         case .device: DeviceView()
         case .settings: SettingsView()
+        }
+    }
+}
+
+/// Print queue and History, one sidebar row with a tab for each, the way
+/// the App Store keeps purchases and updates together.
+private struct PrintsView: View {
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        @Bindable var router = router
+        Group {
+            switch router.printsTab {
+            case .queue: QueueView()
+            case .history: HistoryView()
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("Show", selection: $router.printsTab) {
+                ForEach(Router.PrintsTab.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 320)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
     }
 }

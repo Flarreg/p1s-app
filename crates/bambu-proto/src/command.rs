@@ -12,6 +12,8 @@ pub mod limits {
     pub const MAX_FEED_MM_MIN: u32 = 12_000;
     /// One press of the extruder buttons feeds or retracts at most this much.
     pub const MAX_EXTRUDE_MM: f32 = 50.0;
+    /// Most parts sent in one skip command.
+    pub const MAX_SKIP_OBJECTS: usize = 256;
     /// The hotend has to be at least this hot before the extruder moves.
     pub const MIN_EXTRUDE_C: f32 = 170.0;
 }
@@ -49,6 +51,8 @@ pub enum ValidationError {
     BadExtrude(f32),
     #[error("choose at least one calibration")]
     NoCalibration,
+    #[error("choose between 1 and {max} parts to skip", max = limits::MAX_SKIP_OBJECTS)]
+    BadSkip,
 }
 
 /// Print speed profiles, as shown on the printer screen.
@@ -209,6 +213,10 @@ pub enum Command {
     },
     /// Feed (positive) or retract (negative) filament, in millimetres.
     Extrude(f32),
+    /// Stop printing these parts of the running job, by the ids the slicer
+    /// gave them (`identify_id` in the 3MF). The printer can't bring a part
+    /// back once it's skipped.
+    SkipObjects(Vec<u64>),
 }
 
 /// A filament description for [`Command::SetTrayFilament`].
@@ -301,6 +309,9 @@ impl Command {
             Self::Extrude(mm) if !mm.is_finite() || mm.abs() < 0.1 || mm.abs() > limits::MAX_EXTRUDE_MM => {
                 Err(ValidationError::BadExtrude(*mm))
             }
+            Self::SkipObjects(ids) if ids.is_empty() || ids.len() > limits::MAX_SKIP_OBJECTS => {
+                Err(ValidationError::BadSkip)
+            }
             Self::StartPrint(o) => {
                 if o.plate == 0 {
                     return Err(ValidationError::BadPlate);
@@ -337,6 +348,7 @@ impl Command {
             Self::Calibrate { .. } => "calibration",
             Self::SetLight(..) => "ledctrl",
             Self::StartPrint(_) => "project_file",
+            Self::SkipObjects(_) => "skip_objects",
         }
     }
 
@@ -438,6 +450,9 @@ impl Command {
                 let option =
                     (u32::from(*bed_leveling) << 1) | (u32::from(*vibration) << 2) | (u32::from(*motor_noise) << 3);
                 json!({"print": {"sequence_id": seq, "command": "calibration", "option": option}})
+            }
+            Self::SkipObjects(ids) => {
+                json!({"print": {"sequence_id": seq, "command": "skip_objects", "obj_list": ids}})
             }
             Self::StartPrint(o) => {
                 let job = o.job_name.clone().unwrap_or_else(|| file_stem(&o.file));
@@ -668,6 +683,17 @@ mod tests {
         );
         assert!(Command::Extrude(51.0).validate().is_err());
         assert!(Command::Extrude(0.0).validate().is_err());
+    }
+
+    #[test]
+    fn skip_objects() {
+        let c = Command::SkipObjects(vec![101, 205]);
+        let v = c.to_json(4);
+        assert_eq!(v["print"]["command"], "skip_objects");
+        assert_eq!(v["print"]["obj_list"], json!([101, 205]));
+        assert_eq!(c.name(), "skip_objects");
+        assert!(c.validate().is_ok());
+        assert!(Command::SkipObjects(vec![]).validate().is_err());
     }
 
     #[test]

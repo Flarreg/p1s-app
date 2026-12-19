@@ -228,6 +228,12 @@ struct CommandPalette: View {
                 model.perform("Light") { try await $0.setLight(on: !light) }
             })
         }
+        if model.status?.jobActive == true {
+            out.append(PaletteItem(id: "skip", title: "Skip parts", subtitle: "Stop printing some parts of this job",
+                                   icon: "square.dashed", keywords: "cancel object exclude", kind: .action) {
+                router.showSkipParts = true
+            })
+        }
         out.append(PaletteItem(id: "refresh", title: "Refresh status", subtitle: "Ask the printer for a full report",
                                icon: "arrow.clockwise", shortcut: "⌘R", kind: .action, enabled: connected) {
             Task { await model.refresh() }

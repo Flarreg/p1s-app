@@ -40,7 +40,7 @@ struct DeviceView: View {
         }
         .formStyle(.grouped)
         .screenBackground()
-        .navigationTitle("Printer")
+        .navigationTitle("Maintenance")
         .disabled(!model.isConnected)
         .sheet(item: $editing) { target in
             FilamentEditor(tray: target.tray, active: s?.activeTray == target.tray.index)

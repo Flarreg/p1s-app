@@ -190,3 +190,34 @@ async fn failure_watch_sees_demo_spaghetti() {
     session.stop_camera();
     session.close().await;
 }
+
+/// Skip Parts: the part list from the file, the skip command, and the
+/// printer's list of skipped parts coming back in the status.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn skip_parts_on_the_demo() {
+    let mut cfg = MockConfig::demo(1.0);
+    cfg.tick = Duration::from_millis(40);
+    let m = MockPrinter::start(cfg).await.unwrap();
+    let four = demo_sample_prints()
+        .into_iter()
+        .find(|s| s.title == "Four test cubes")
+        .unwrap();
+    let plates = job_parts(four.data.clone()).unwrap();
+    assert_eq!(plates.len(), 1);
+    assert_eq!(plates[0].parts.len(), 4);
+    assert_eq!(plates[0].parts[3].bbox.len(), 4);
+    assert!(job_parts(b"not a zip".to_vec()).is_err());
+
+    let session = PrinterSession::new(settings(&m)).unwrap();
+    session.wait_connected(10).await.unwrap();
+    eventually("first status", || session.status().has_data).await;
+    assert!(session.skip_parts(vec![1]).await.is_err(), "nothing is printing");
+    session
+        .print_file(four.data, four.file_name.clone(), default_print_request(1), None)
+        .await
+        .unwrap();
+    eventually("job started", || session.status().job_active).await;
+    assert_eq!(session.status().gcode_file.as_deref(), Some(four.file_name.as_str()));
+    session.skip_parts(vec![3, 2, 3]).await.unwrap();
+    eventually("parts skipped", || session.status().skipped_parts == vec![2, 3]).await;
+}

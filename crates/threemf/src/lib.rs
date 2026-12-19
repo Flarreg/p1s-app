@@ -40,6 +40,20 @@ impl Filament {
     }
 }
 
+/// One part on a plate, as Bambu Studio and OrcaSlicer label it in
+/// `slice_info.config` (`identify_id`) and `Metadata/plate_N.json`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Part {
+    /// The id the printer's `skip_objects` command takes.
+    pub id: u64,
+    pub name: String,
+    /// Already skipped when the file was sliced.
+    pub skipped: bool,
+    /// Footprint on the bed in millimetres, `[x0, y0, x1, y1]`, from
+    /// `plate_N.json`, when the slicer wrote one.
+    pub bbox: Option<[f32; 4]>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Plate {
     /// 1-based plate number, as used in `Metadata/plate_N.gcode`.
@@ -50,6 +64,9 @@ pub struct Plate {
     pub weight_grams: Option<f32>,
     pub filaments: Vec<Filament>,
     pub objects: Vec<String>,
+    /// The plate's parts with the ids the printer knows them by, for
+    /// skipping parts during a print. Empty when the slicer wrote no ids.
+    pub parts: Vec<Part>,
     pub printer_model_id: Option<String>,
     pub nozzle_diameter: Option<String>,
     /// PNG preview (`Metadata/plate_N.png`), when present.
@@ -113,6 +130,11 @@ impl Project {
         for plate in &mut project.plates {
             plate.sliced = names.iter().any(|n| *n == plate.gcode_path());
             plate.thumbnail_png = read_entry(&mut zip, &format!("Metadata/plate_{}.png", plate.index))?;
+            if !plate.parts.is_empty() {
+                if let Some(json) = read_entry(&mut zip, &format!("Metadata/plate_{}.json", plate.index))? {
+                    apply_part_boxes(&mut plate.parts, &json);
+                }
+            }
         }
         if project.plates.is_empty() {
             // An unsliced project: list its plates from the preview images.
@@ -173,6 +195,46 @@ pub fn with_plate_pictures(bytes: &[u8], png: &[u8]) -> Result<Vec<u8>, Error> {
         }
     }
     Ok(out.finish()?.into_inner())
+}
+
+/// Most parts read from one plate. Real plates hold a few hundred at most.
+pub const MAX_PARTS: usize = 4096;
+
+/// Footprints from `plate_N.json`: `{"bbox_objects": [{"id": 101,
+/// "name": "Cube", "bbox": [x0, y0, x1, y1]}, ...]}`. A damaged or
+/// missing file leaves the parts without boxes.
+fn apply_part_boxes(parts: &mut [Part], json: &[u8]) {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(json) else {
+        return;
+    };
+    let Some(list) = v.get("bbox_objects").and_then(|b| b.as_array()) else {
+        return;
+    };
+    for o in list {
+        let Some(id) = o
+            .get("id")
+            .and_then(|i| i.as_u64().or_else(|| i.as_str().and_then(|s| s.parse().ok())))
+        else {
+            continue;
+        };
+        let Some(b) = o.get("bbox").and_then(|b| b.as_array()).filter(|b| b.len() == 4) else {
+            continue;
+        };
+        let mut bbox = [0f32; 4];
+        let mut ok = true;
+        for (k, x) in b.iter().enumerate() {
+            match x.as_f64() {
+                Some(f) if f.is_finite() && f.abs() < 10_000.0 => bbox[k] = f as f32,
+                _ => ok = false,
+            }
+        }
+        if !ok || bbox[2] < bbox[0] || bbox[3] < bbox[1] {
+            continue;
+        }
+        if let Some(p) = parts.iter_mut().find(|p| p.id == id) {
+            p.bbox = Some(bbox);
+        }
+    }
 }
 
 /// `Metadata/plate_12.gcode` → 12 (for the given suffix).
@@ -247,7 +309,18 @@ pub fn parse_slice_info(xml: &str) -> Result<Project, Error> {
                         }
                     }
                     ("object", Some(p)) => {
-                        if let Some(n) = attr(&e, "name") {
+                        let name = attr(&e, "name");
+                        if let Some(id) = attr(&e, "identify_id").and_then(|v| v.trim().parse::<u64>().ok()) {
+                            if p.parts.len() < MAX_PARTS {
+                                p.parts.push(Part {
+                                    id,
+                                    name: name.clone().unwrap_or_default(),
+                                    skipped: attr(&e, "skipped").as_deref() == Some("true"),
+                                    bbox: None,
+                                });
+                            }
+                        }
+                        if let Some(n) = name {
                             p.objects.push(n);
                         }
                     }
@@ -402,6 +475,10 @@ mod tests {
             ("Metadata/slice_info.config", SLICE_INFO.as_bytes()),
             ("Metadata/plate_1.gcode", b"G28\n"),
             ("Metadata/plate_1.png", b"\x89PNG fake"),
+            (
+                "Metadata/plate_1.json",
+                br#"{"bbox_objects":[{"id":101,"name":"Cube","bbox":[10,20,30.5,40]},{"id":102,"bbox":[5,5,1,1]},{"id":999,"bbox":[0,0,1,1]}]}"#,
+            ),
         ]);
         let p = Project::from_bytes(&bytes).unwrap();
         assert_eq!(p.slicer.as_deref(), Some("slicer"));
@@ -411,6 +488,11 @@ mod tests {
         assert_eq!(p1.print_seconds, Some(2380));
         assert_eq!(p1.weight_grams, Some(12.34));
         assert_eq!(p1.objects, vec!["Cube".to_string(), "Benchy & friend".to_string()]);
+        assert_eq!(p1.parts.len(), 2);
+        assert_eq!(p1.parts[0].id, 101);
+        assert_eq!(p1.parts[1].name, "Benchy & friend");
+        assert_eq!(p1.parts[0].bbox, Some([10.0, 20.0, 30.5, 40.0]));
+        assert_eq!(p1.parts[1].bbox, None);
         assert_eq!(p1.filaments.len(), 2);
         assert_eq!(p1.filaments[1].material, "PETG");
         assert_eq!(p1.thumbnail_png.as_deref(), Some(&b"\x89PNG fake"[..]));

@@ -47,7 +47,7 @@ async fn sample_print_goes_through_every_stage() {
     cfg.tick = Duration::from_millis(40);
     let m = MockPrinter::start(cfg).await.unwrap();
     let samples = demo_sample_prints();
-    assert_eq!(samples.len(), 2);
+    assert_eq!(samples.len(), 3);
     let cube = samples
         .iter()
         .find(|s| s.file_name.starts_with("calibration-cube"))

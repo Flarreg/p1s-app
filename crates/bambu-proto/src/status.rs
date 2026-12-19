@@ -177,6 +177,8 @@ pub struct PrinterStatus {
 
     pub print_error: Option<PrintError>,
     pub hms: Vec<HmsCode>,
+    /// Parts of the running job that were skipped (`s_obj`).
+    pub skipped_objects: Vec<u64>,
 
     pub ams: Vec<AmsUnit>,
     /// Tray currently feeding the toolhead: AMS index × 4 + slot, 254 for the
@@ -232,6 +234,11 @@ impl PrinterStatus {
                 .get("hms")
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(HmsCode::from_value).collect())
+                .unwrap_or_default(),
+            skipped_objects: v
+                .get("s_obj")
+                .and_then(|a| a.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_u64()).take(4096).collect())
                 .unwrap_or_default(),
 
             ams: v

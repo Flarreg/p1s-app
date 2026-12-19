@@ -1541,6 +1541,7 @@ name = "threemf"
 version = "0.1.0"
 dependencies = [
  "quick-xml",
+ "serde_json",
  "thiserror",
  "zip",
 ]

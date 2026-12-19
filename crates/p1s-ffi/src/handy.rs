@@ -146,6 +146,20 @@ impl PrinterSession {
         .await
     }
 
+    /// Stop printing some parts of the running job, by the ids from
+    /// [`crate::job_parts`]. Skipped parts can't be brought back.
+    pub async fn skip_parts(&self, ids: Vec<u64>) -> Result<CommandResult, P1sError> {
+        if !self.job_loaded() {
+            return Err(P1sError::Invalid {
+                message: "no print is running".into(),
+            });
+        }
+        let mut ids = ids;
+        ids.sort_unstable();
+        ids.dedup();
+        self.run(Command::SkipObjects(ids)).await
+    }
+
     /// Push (positive) or pull back (negative) filament, in millimetres.
     /// Refused while a job is loaded or the nozzle is below 170 °C, where
     /// the filament would grind instead of flowing.

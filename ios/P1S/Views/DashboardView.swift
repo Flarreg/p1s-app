@@ -13,6 +13,7 @@ struct DashboardView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var confirmStop = false
     @State private var following: PrinterModel.SentJob?
+    @Environment(Router.self) private var router
     @AppStorage(PrefKey.density) private var density = Density.comfortable
     @AppStorage(PrefKey.dashCamera) private var showCamera = true
     @AppStorage(PrefKey.dashAMS) private var showAMS = true
@@ -67,6 +68,10 @@ struct DashboardView: View {
                         }
                         .disabled(model.pending != nil)
                     }
+                    Button("Skip Parts", systemImage: "square.dashed") {
+                        router.showSkipParts = true
+                    }
+                    .help("Stop printing some parts of this job")
                     Button("Stop", systemImage: "stop.fill", role: .destructive) {
                         confirmStop = true
                     }
@@ -386,27 +391,47 @@ private struct AlertsPanel: View {
     var body: some View {
         Panel("Needs attention") {
             if let code = status.errorCode {
-                row(text: "Print error \(code)", color: .red, url: status.errorHelpUrl)
+                row(text: "Print error \(code)", detail: module(code), color: .red, url: status.errorHelpUrl)
                 if !status.alerts.isEmpty { RowDivider() }
             }
             // The printer can report the same code twice (two AMS units).
             ForEach(Array(status.alerts.enumerated()), id: \.offset) { i, alert in
                 if i > 0 { RowDivider() }
-                row(text: "\(label(alert.severity)) \(alert.code)", color: color(alert.severity), url: alert.helpUrl)
+                row(text: "\(label(alert.severity)) \(alert.code)", detail: module(alert.code), color: color(alert.severity), url: alert.helpUrl)
             }
         }
     }
 
-    private func row(text: String, color: Color, url: String?) -> some View {
+    private func row(text: String, detail: String?, color: Color, url: String?) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
-            Text(text).font(.body.monospacedDigit())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).font(.body.monospacedDigit())
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+            }
             Spacer()
             if let url, let link = URL(string: url) {
                 Link("What this means", destination: link).font(.subheadline)
             }
         }
         .panelRow()
+    }
+
+    /// The part of the printer a code is about, from its first byte, as in
+    /// Bambu's code list: 03 motion and heating, 05 mainboard, 07 AMS (the
+    /// next byte is the unit), 08 toolhead, 0C camera.
+    private func module(_ code: String) -> String? {
+        let hex = code.replacingOccurrences(of: "_", with: "")
+        guard hex.count >= 4, let first = UInt8(hex.prefix(2), radix: 16),
+              let second = UInt8(hex.dropFirst(2).prefix(2), radix: 16) else { return nil }
+        switch first {
+        case 0x03: return "Motion and heating"
+        case 0x05: return "Mainboard"
+        case 0x07: return "AMS \(Int(second) + 1)"
+        case 0x08: return "Toolhead"
+        case 0x0C: return "Camera"
+        default: return nil
+        }
     }
 
     private func label(_ s: AlertSeverity) -> String {

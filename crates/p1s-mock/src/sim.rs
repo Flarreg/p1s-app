@@ -157,6 +157,8 @@ pub struct SimState {
     pub chamber_light: bool,
     pub print_error: u32,
     pub hms: Vec<(u32, u32)>,
+    /// Parts of the running job skipped with `skip_objects`.
+    pub skipped: Vec<u64>,
     /// Files on the simulated SD card.
     pub files: BTreeMap<String, Vec<u8>>,
     /// Every command received, for tests.
@@ -213,6 +215,7 @@ impl SimState {
             chamber_light: true,
             print_error: 0,
             hms: Vec::new(),
+            skipped: Vec::new(),
             files: BTreeMap::new(),
             received: Vec::new(),
             trays: vec![
@@ -349,6 +352,7 @@ impl SimState {
             "print_error": self.print_error,
             "lights_report": [{"node": "chamber_light", "mode": if self.chamber_light { "on" } else { "off" }}],
             "hms": self.hms.iter().map(|(a, c)| json!({"attr": a, "code": c})).collect::<Vec<_>>(),
+            "s_obj": self.skipped,
         });
         // The demo's AMS changes while printing (active slot, filament left),
         // so its state goes out with every update.
@@ -729,6 +733,25 @@ impl SimState {
                 }
                 Ok(())
             }
+            "skip_objects" => {
+                if !self.is_active() {
+                    return Err("no print is running".into());
+                }
+                let ids: Vec<u64> = p
+                    .get("obj_list")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_u64).collect())
+                    .unwrap_or_default();
+                if ids.is_empty() {
+                    return Err("no parts given".into());
+                }
+                for id in ids {
+                    if !self.skipped.contains(&id) {
+                        self.skipped.push(id);
+                    }
+                }
+                Ok(())
+            }
             "print_speed" => {
                 let lvl: u32 = param.parse().map_err(|_| "bad speed level".to_string())?;
                 if !(1..=4).contains(&lvl) {
@@ -772,6 +795,7 @@ impl SimState {
                 self.total_layers = 120;
                 self.print_error = 0;
                 self.hms.clear();
+                self.skipped.clear();
                 self.nozzle_target = 220.0;
                 self.bed_target = 55.0;
                 self.fans = [15, 0, 7];
@@ -986,6 +1010,10 @@ mod handy_tests {
         s.handle(&json!({"print": {"command": "project_file", "sequence_id": "8", "url": "file:///sdcard/cube.3mf"}}));
         let out = s.handle(&json!({"print": {"command": "calibration", "sequence_id": "9", "option": 2}}));
         assert_eq!(out[0]["print"]["result"], "fail", "busy while printing");
+        let out = s.handle(&json!({"print": {"command": "skip_objects", "sequence_id": "10", "obj_list": [7, 9, 7]}}));
+        assert_eq!(out[0]["print"]["result"], "success");
+        assert_eq!(s.skipped, vec![7, 9]);
+        assert_eq!(s.delta()["s_obj"], json!([7, 9]));
     }
 
     #[test]

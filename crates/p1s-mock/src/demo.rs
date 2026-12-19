@@ -95,6 +95,7 @@ pub fn samples() -> Vec<Sample> {
             "calibration-cube.gcode.3mf",
             &Part::Cube { size: 20.0 },
             &Material::PLA_WHITE,
+            &[(0.0, 0.0)],
         ),
         build(
             "Pen holder",
@@ -104,6 +105,15 @@ pub fn samples() -> Vec<Sample> {
                 height: 60.0,
             },
             &Material::PETG_PINK,
+            &[(0.0, 0.0)],
+        ),
+        // Four parts, so Skip Parts has something to skip.
+        build(
+            "Four test cubes",
+            "four-test-cubes.gcode.3mf",
+            &Part::Cube { size: 20.0 },
+            &Material::PLA_WHITE,
+            &[(-28.0, -28.0), (28.0, -28.0), (-28.0, 28.0), (28.0, 28.0)],
         ),
     ]
 }
@@ -153,6 +163,14 @@ const E_PER_MM: f64 = WIDTH * LAYER / (std::f64::consts::PI * 0.875 * 0.875);
 const CUP_SEGMENTS: usize = 96;
 
 impl Part {
+    /// Half the footprint's width, for the part's box on the plate.
+    fn half_width(&self) -> f64 {
+        match *self {
+            Part::Cube { size } => size / 2.0,
+            Part::Cup { radius, .. } => radius,
+        }
+    }
+
     fn height(&self) -> f64 {
         match *self {
             Part::Cube { size } => size,
@@ -194,18 +212,30 @@ impl Part {
 
 struct Writer {
     out: String,
+    /// Where the nozzle is, relative to the current copy's centre.
     pos: (f64, f64),
+    /// The current copy's offset from the plate's centre.
+    off: (f64, f64),
     z: f64,
     extruded_mm: f64,
     seconds: f64,
 }
 
 impl Writer {
+    /// Move on to another copy, keeping the nozzle where it is.
+    fn set_offset(&mut self, off: (f64, f64)) {
+        self.pos = (self.pos.0 + self.off.0 - off.0, self.pos.1 + self.off.1 - off.1);
+        self.off = off;
+    }
+
     fn travel(&mut self, x: f64, y: f64) {
         let d = dist(self.pos, (x, y));
         self.seconds += move_time(d, 300.0) + 0.15;
-        self.out
-            .push_str(&format!("G1 X{:.3} Y{:.3} F18000\n", x + CENTER.0, y + CENTER.1));
+        self.out.push_str(&format!(
+            "G1 X{:.3} Y{:.3} F18000\n",
+            x + self.off.0 + CENTER.0,
+            y + self.off.1 + CENTER.1
+        ));
         self.pos = (x, y);
     }
 
@@ -216,8 +246,8 @@ impl Writer {
         self.seconds += move_time(d, speed_mm_s);
         self.out.push_str(&format!(
             "G1 X{:.3} Y{:.3} E{:.5} F{:.0}\n",
-            x + CENTER.0,
-            y + CENTER.1,
+            x + self.off.0 + CENTER.0,
+            y + self.off.1 + CENTER.1,
             e,
             speed_mm_s * 60.0
         ));
@@ -319,11 +349,12 @@ fn dist(a: (f64, f64), b: (f64, f64)) -> f64 {
     ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
 }
 
-fn gcode(part: &Part, m: &Material) -> (String, u32, f64, f64) {
+fn gcode(part: &Part, m: &Material, copies: &[(f64, f64)]) -> (String, u32, f64, f64) {
     let layers = (part.height() / LAYER).round() as u32;
     let mut w = Writer {
         out: String::with_capacity(4 << 20),
         pos: (0.0, 0.0),
+        off: (0.0, 0.0),
         z: 0.0,
         extruded_mm: 0.0,
         seconds: 0.0,
@@ -350,35 +381,46 @@ fn gcode(part: &Part, m: &Material) -> (String, u32, f64, f64) {
             w.out.push_str("M106 S255\n");
         }
         let first = layer == 0;
-        let wall_speed = if first { 50.0 } else { 200.0 };
-        w.feature("Outer wall");
-        w.loop_at(&part.outline(WIDTH / 2.0), if first { 50.0 } else { 150.0 });
-        w.feature("Inner wall");
-        w.loop_at(&part.outline(WIDTH * 1.5), wall_speed);
-        let angle = if layer % 2 == 0 { 45.0 } else { -45.0 };
-        let inset = WIDTH * 2.0;
-        match part {
-            Part::Cube { .. } => {
-                if layer < bottom {
-                    w.feature("Bottom surface");
-                    w.fill(part, inset, WIDTH, angle, if first { 50.0 } else { 200.0 });
-                } else if layer >= layers - top {
-                    w.feature(if layer == layers - 1 {
-                        "Top surface"
+        for (k, &off) in copies.iter().enumerate() {
+            w.set_offset(off);
+            if copies.len() > 1 {
+                w.out
+                    .push_str(&format!("; start printing object, unique label id: {}\n", k + 1));
+            }
+            let wall_speed = if first { 50.0 } else { 200.0 };
+            w.feature("Outer wall");
+            w.loop_at(&part.outline(WIDTH / 2.0), if first { 50.0 } else { 150.0 });
+            w.feature("Inner wall");
+            w.loop_at(&part.outline(WIDTH * 1.5), wall_speed);
+            let angle = if layer % 2 == 0 { 45.0 } else { -45.0 };
+            let inset = WIDTH * 2.0;
+            match part {
+                Part::Cube { .. } => {
+                    if layer < bottom {
+                        w.feature("Bottom surface");
+                        w.fill(part, inset, WIDTH, angle, if first { 50.0 } else { 200.0 });
+                    } else if layer >= layers - top {
+                        w.feature(if layer == layers - 1 {
+                            "Top surface"
+                        } else {
+                            "Internal solid infill"
+                        });
+                        w.fill(part, inset, WIDTH, angle, 200.0);
                     } else {
-                        "Internal solid infill"
-                    });
-                    w.fill(part, inset, WIDTH, angle, 200.0);
-                } else {
-                    w.feature("Sparse infill");
-                    w.fill(part, inset, 4.0, angle, 270.0);
+                        w.feature("Sparse infill");
+                        w.fill(part, inset, 4.0, angle, 270.0);
+                    }
+                }
+                Part::Cup { .. } => {
+                    if layer < bottom {
+                        w.feature("Bottom surface");
+                        w.fill(part, inset, WIDTH, angle, if first { 50.0 } else { 200.0 });
+                    }
                 }
             }
-            Part::Cup { .. } => {
-                if layer < bottom {
-                    w.feature("Bottom surface");
-                    w.fill(part, inset, WIDTH, angle, if first { 50.0 } else { 200.0 });
-                }
+            if copies.len() > 1 {
+                w.out
+                    .push_str(&format!("; stop printing object, unique label id: {}\n", k + 1));
             }
         }
     }
@@ -495,9 +537,44 @@ fn stl(v: &[[f32; 3]], t: &[[u32; 3]]) -> Vec<u8> {
     out
 }
 
-fn build(title: &str, file_name: &str, part: &Part, m: &Material) -> Sample {
-    let (code, _layers, extruded_mm, seconds) = gcode(part, m);
-    let (v, t) = mesh(part);
+fn build(title: &str, file_name: &str, part: &Part, m: &Material, copies: &[(f64, f64)]) -> Sample {
+    let (code, _layers, extruded_mm, seconds) = gcode(part, m, copies);
+    let (one_v, one_t) = mesh(part);
+    let mut v = Vec::with_capacity(one_v.len() * copies.len());
+    let mut t = Vec::with_capacity(one_t.len() * copies.len());
+    for &(ox, oy) in copies {
+        let base = v.len() as u32;
+        v.extend(one_v.iter().map(|p| [p[0] + ox as f32, p[1] + oy as f32, p[2]]));
+        t.extend(one_t.iter().map(|tri| [tri[0] + base, tri[1] + base, tri[2] + base]));
+    }
+    // Ids as Bambu Studio writes them: `identify_id` in slice_info and `id`
+    // with the footprint in plate_1.json, for Skip Parts.
+    let name = |k: usize| {
+        if copies.len() == 1 {
+            title.to_string()
+        } else {
+            format!("Cube {}", k + 1)
+        }
+    };
+    let objects: String = (0..copies.len())
+        .map(|k| {
+            format!(
+                "    <object identify_id=\"{}\" name=\"{}\" skipped=\"false\"/>\n",
+                k + 1,
+                name(k)
+            )
+        })
+        .collect();
+    let half = part.half_width();
+    let boxes: Vec<serde_json::Value> = copies
+        .iter()
+        .enumerate()
+        .map(|(k, &(ox, oy))| {
+            let (cx, cy) = (CENTER.0 + ox, CENTER.1 + oy);
+            serde_json::json!({"id": k + 1, "name": name(k), "bbox": [cx - half, cy - half, cx + half, cy + half]})
+        })
+        .collect();
+    let plate_json = serde_json::json!({"bbox_objects": boxes}).to_string();
     let used_m = extruded_mm / 1000.0;
     let used_g = used_m * m.grams_per_m;
     let slice_info = format!(
@@ -513,8 +590,7 @@ fn build(title: &str, file_name: &str, part: &Part, m: &Material) -> Sample {
     <metadata key="nozzle_diameters" value="0.4"/>
     <metadata key="prediction" value="{seconds:.0}"/>
     <metadata key="weight" value="{used_g:.2}"/>
-    <object identify_id="1" name="{title}" skipped="false"/>
-    <filament id="1" tray_info_idx="{idx}" type="{kind}" color="{color}" used_m="{used_m:.2}" used_g="{used_g:.2}"/>
+{objects}    <filament id="1" tray_info_idx="{idx}" type="{kind}" color="{color}" used_m="{used_m:.2}" used_g="{used_g:.2}"/>
   </plate>
 </config>
 "#,
@@ -549,6 +625,7 @@ fn build(title: &str, file_name: &str, part: &Part, m: &Material) -> Sample {
     put("3D/3dmodel.model", model_xml(&v, &t).as_bytes(), deflate);
     put("Metadata/slice_info.config", slice_info.as_bytes(), deflate);
     put("Metadata/plate_1.gcode", code.as_bytes(), deflate);
+    put("Metadata/plate_1.json", plate_json.as_bytes(), deflate);
     if let Some(png) = &png {
         put("Metadata/plate_1.png", png, stored);
     }
@@ -583,7 +660,14 @@ mod tests {
             assert!(!shape.triangles.is_empty());
             let path = toolpath::from_3mf(Cursor::new(&s.bytes), 1, 200_000).unwrap().unwrap();
             assert_eq!(path.layers.len() as u32, info.layers, "{}", s.title);
+            // Every part has an id and a footprint for Skip Parts.
+            assert!(!plate.parts.is_empty());
+            assert!(plate.parts.iter().all(|p| p.bbox.is_some()), "{}", s.title);
         }
+        let four = samples().into_iter().find(|s| s.title == "Four test cubes").unwrap();
+        let plate = threemf::Project::from_bytes(&four.bytes).unwrap().plates.remove(0);
+        assert_eq!(plate.parts.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+        assert_eq!(plate.parts[0].bbox, Some([90.0, 90.0, 110.0, 110.0]));
     }
 
     #[test]
