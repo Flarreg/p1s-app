@@ -189,6 +189,17 @@ extension View {
         }
     }
 
+    /// A sheet the size of a page on iPad (iPadOS 18), not the narrow form
+    /// sheet, for content that needs room such as a 3D preview.
+    @ViewBuilder
+    func pageSheet() -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.page)
+        } else {
+            presentationDetents([.large])
+        }
+    }
+
     @ViewBuilder
     func zoomDestination<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
         if #available(iOS 18.0, *) {

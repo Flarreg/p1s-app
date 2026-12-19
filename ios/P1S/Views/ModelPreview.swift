@@ -20,6 +20,13 @@ final class ShapeCache: @unchecked Sendable {
     }
 
     func removeAll() { cache.removeAllObjects() }
+
+    private init() {
+        // NSCache also lets go under pressure, but only bit by bit; on a
+        // memory warning the whole cache goes at once.
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                               object: nil, queue: nil) { [cache] _ in cache.removeAllObjects() }
+    }
 }
 
 /// The 3D preview with its controls: angle menu, reset, size and a

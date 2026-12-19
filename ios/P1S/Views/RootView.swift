@@ -8,6 +8,9 @@ struct RootView: View {
     @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
     @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
     @State private var dropTargeted = false
+    /// The sidebar hides itself in workspaces that need the whole screen
+    /// (CAD); the sidebar button brings it back.
+    @State private var columns = NavigationSplitViewVisibility.automatic
 
     // This view reads no printer status on purpose: the printer sends a new
     // report about once a second while printing, and anything that reads
@@ -23,7 +26,7 @@ struct RootView: View {
         @Bindable var router = router
         Group {
             if model.isConfigured {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $columns) {
                     List(selection: $router.section) {
                         ForEach(Router.Section.Group.allCases, id: \.self) { group in
                             let rows = sections.filter { $0.group == group }
@@ -123,7 +126,11 @@ struct RootView: View {
             // A section hidden in Settings can't stay on screen.
             if let current = router.section, current != .history, !now.contains(current) { router.section = .settings }
         }
+        .onChange(of: router.section == .cad, initial: true) { _, workspace in
+            withAnimation(.dsSpring) { columns = workspace ? .detailOnly : .automatic }
+        }
         .onChange(of: router.section, initial: true) { _, section in
+            Diagnostics.shared.note("Screen: \(section?.rawValue ?? "none")")
             // History is a tab of Print queue, so its sidebar row stays selected.
             if section == .history {
                 router.printsTab = .history

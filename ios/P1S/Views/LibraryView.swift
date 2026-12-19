@@ -171,6 +171,7 @@ struct LibraryView: View {
         }
         .sheet(item: $selected) { model in
             NavigationStack { ModelDetail(model: model) }
+                .pageSheet()
                 .zoomDestination(model.id, in: zoom)
         }
         .alert("Rename model", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -332,43 +333,78 @@ private struct ModelTile: View {
     }
 }
 
+/// A saved model: the 3D preview large, with the print choices beside it in
+/// landscape or under it in portrait, in a page-sized sheet rather than a
+/// phone-sized one. The preview is not inside a list row, so scrolling the
+/// choices never tears down the 3D view.
 private struct ModelDetail: View {
     let model: SavedModel
     @Environment(LibraryModel.self) private var library
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
 
-    @State private var plate: UInt32 = 1
+    @State private var plate: UInt32
     @State private var copies = 1
-    @State private var request = preferredPrintRequest(plate: 1)
-    @State private var loaded = false
+    @State private var request: PrintRequest
+
+    init(model: SavedModel) {
+        self.model = model
+        // Set before the first load starts, so the preview loads one plate once.
+        let first = model.plates.first?.index ?? 1
+        _plate = State(initialValue: first)
+        _request = State(initialValue: preferredPrintRequest(plate: first))
+    }
 
     var body: some View {
+        GeometryReader { geo in
+            if geo.size.width >= 760 {
+                HStack(spacing: 0) {
+                    preview(height: geo.size.height - 32)
+                        .padding(16)
+                        .frame(width: geo.size.width * 0.6)
+                    Divider()
+                    options
+                }
+            } else {
+                VStack(spacing: 0) {
+                    preview(height: min(geo.size.height * 0.45, 460))
+                        .padding([.horizontal, .top], 16)
+                        .padding(.bottom, 8)
+                    options
+                }
+            }
+        }
+        .screenBackground()
+        .navigationTitle(model.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        }
+    }
+
+    private func preview(height: CGFloat) -> some View {
+        ModelPreview(source: .library(id: model.id, plate: plate), name: model.name,
+                     picture: library.thumbnail(for: model), height: max(height, 240))
+    }
+
+    private var options: some View {
         Form {
             Section {
-                ModelPreview(source: .library(id: model.id, plate: plate), name: model.name,
-                             picture: library.thumbnail(for: model), height: 340)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            }
-            Section {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.name).font(.headline)
-                        if let site = model.sourceSite { Text("From \(site)").font(.caption).foregroundStyle(.secondary) }
-                        Text(Format.bytes(model.fileSize)).font(.caption).foregroundStyle(.secondary)
-                        if let last = model.lastPrintedUnix {
-                            Text("Last printed \(Date(timeIntervalSince1970: TimeInterval(last)).formatted(.relative(presentation: .named)))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
+                LabeledContent("Size", value: Format.bytes(model.fileSize))
+                if let minutes = model.plates.first(where: { $0.index == plate })?.printMinutes {
+                    LabeledContent("Print time", value: Format.duration(minutes: minutes))
+                }
+                if let site = model.sourceSite { LabeledContent("From", value: site) }
+                if let last = model.lastPrintedUnix {
+                    LabeledContent("Last printed",
+                                   value: Date(timeIntervalSince1970: TimeInterval(last)).formatted(.relative(presentation: .named)))
                 }
             }
             if model.plates.count > 1 {
-                Section("Plate") {
+                Section {
                     Picker("Plate", selection: $plate) {
                         ForEach(model.plates, id: \.index) { p in
-                            Text("Plate \(p.index) · \(Format.duration(minutes: p.printMinutes))").tag(p.index)
+                            Text("Plate \(p.index)").tag(p.index)
                         }
                     }
                 }
@@ -379,9 +415,9 @@ private struct ModelDetail: View {
                 Toggle("Auto bed leveling", isOn: $request.bedLeveling)
                 Toggle("Timelapse", isOn: $request.timelapse)
             } header: {
-                Text("Queue")
+                Text("Print options")
             } footer: {
-                Text("AMS trays are matched to the filaments when each print starts. After every print the queue waits for you to confirm the plate is clear.")
+                Text("AMS slots are matched to the filaments when each print starts. Between prints the queue waits for you to confirm the plate is clear.")
             }
             Section {
                 Button {
@@ -391,7 +427,8 @@ private struct ModelDetail: View {
                     library.enqueue(model, request: r, copies: UInt32(copies))
                     dismiss()
                 } label: {
-                    Label("Add to queue", systemImage: "text.badge.plus").frame(maxWidth: .infinity)
+                    Label(copies > 1 ? "Add \(copies) to Queue" : "Add to Queue", systemImage: "text.badge.plus")
+                        .frame(maxWidth: .infinity)
                 }
                 .primaryActionStyle()
                 .controlSize(.large)
@@ -402,23 +439,14 @@ private struct ModelDetail: View {
                     }
                     dismiss()
                 } label: {
-                    Label("Print now with full settings", systemImage: "printer").frame(maxWidth: .infinity)
+                    Label("Print with All Settings…", systemImage: "printer").frame(maxWidth: .infinity)
                 }
                 .secondaryActionStyle()
                 .controlSize(.large)
             }
             .listRowBackground(Color.clear)
         }
-        .screenBackground()
-        .navigationTitle("Model")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Done") { dismiss() } }
-        .onAppear {
-            // Once: coming back from a pushed screen mustn't reset choices.
-            guard !loaded else { return }
-            loaded = true
-            plate = model.plates.first?.index ?? 1
-            request = preferredPrintRequest(plate: plate)
-        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 }

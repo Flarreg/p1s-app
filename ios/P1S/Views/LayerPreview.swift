@@ -22,6 +22,13 @@ final class PathCache: @unchecked Sendable {
     }
 
     func removeAll() { cache.removeAllObjects() }
+
+    private init() {
+        // NSCache also lets go under pressure, but only bit by bit; on a
+        // memory warning the whole cache goes at once.
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                               object: nil, queue: nil) { [cache] _ in cache.removeAllObjects() }
+    }
 }
 
 /// The layer view with its controls: play, a layer slider, a slider

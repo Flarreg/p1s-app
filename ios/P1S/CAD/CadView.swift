@@ -13,7 +13,7 @@ struct CadView: View {
     @State private var command = ViewerCommand()
     @State private var showEdges = true
     @State private var showGrid = true
-    @State private var showBrowser = true
+    @AppStorage("pref.cad.showHistory") private var showBrowser = true
     @State private var sectionOn = false
     @State private var sectionAxis = 0
     @State private var sectionOffset = 0.0
@@ -32,17 +32,28 @@ struct CadView: View {
     @State private var showInterference = false
     @State private var openDrawing: DrawingTarget?
 
+    /// The history panel hides while a feature is being edited, so the
+    /// viewport keeps the room, unless the feature needs picks from it.
+    private var browserShown: Bool {
+        guard showBrowser else { return false }
+        guard let e = store.edit else { return true }
+        return e.field == .features
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            if showBrowser {
+            if browserShown {
                 CadBrowser(store: store, renameFeature: { f in featureName = f.name; renamingFeature = f })
-                    .frame(width: 280)
+                    .frame(width: 250)
                     .transition(.move(edge: .leading))
                 Divider()
             }
-            ZStack {
-                viewport
-                overlays
+            VStack(spacing: 0) {
+                CadToolStrip(store: store, measuring: $measuring, sectionOn: $sectionOn, sketchPlane: selectedSketchPlane)
+                ZStack {
+                    viewport
+                    overlays
+                }
             }
             if store.edit != nil {
                 Divider()
@@ -51,7 +62,7 @@ struct CadView: View {
             }
         }
         .animation(.dsSpring, value: store.edit != nil)
-        .animation(.dsSpring, value: showBrowser)
+        .animation(.dsSpring, value: browserShown)
         .navigationTitle(store.doc.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu { documentMenu }
@@ -317,51 +328,30 @@ struct CadView: View {
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
-                Button("Top plane (XY)") { store.newSketch(on: PlaneRef(base: .xy)) }
-                Button("Front plane (XZ)") { store.newSketch(on: PlaneRef(base: .xz)) }
-                Button("Right plane (YZ)") { store.newSketch(on: PlaneRef(base: .yz)) }
-                Divider()
-                ForEach(store.doc.features.prefix(store.doc.activeCount).filter { $0.kind.isPlane }) { f in
-                    Button(f.name) { store.newSketch(on: PlaneRef(base: .datum(f.id))) }
+                Button("Top Plane (XY)") { store.newSketch(on: PlaneRef(base: .xy)) }
+                Button("Front Plane (XZ)") { store.newSketch(on: PlaneRef(base: .xz)) }
+                Button("Right Plane (YZ)") { store.newSketch(on: PlaneRef(base: .yz)) }
+                let planes = store.doc.features.prefix(store.doc.activeCount).filter { $0.kind.isPlane }
+                if !planes.isEmpty {
+                    Section("Construction planes") {
+                        ForEach(planes) { f in
+                            Button(f.name) { store.newSketch(on: PlaneRef(base: .datum(f.id))) }
+                        }
+                    }
                 }
-                Divider()
-                Button("On selected face or plane") {
-                    if let p = selectedSketchPlane { store.newSketch(on: p) }
-                }
-                .disabled(selectedSketchPlane == nil)
-                Divider()
-                Button { store.start(.plane) } label: { Label("Construction Plane", systemImage: "square.dashed") }
-                    .disabled(store.edit != nil)
             } label: {
-                Label("Sketch", systemImage: "pencil.and.outline")
-            } primaryAction: {
-                store.newSketch(on: selectedSketchPlane ?? PlaneRef(base: .xy))
+                Text("Sketch On")
             }
-            .help("New sketch (on the selected face or plane, or the top plane)")
+            .disabled(store.edit != nil)
+            .help("Start a sketch on one of the base planes")
 
-            featureMenu("Create", "square.3.layers.3d.top.filled", [.extrude, .revolve, .sweep, .loft, .hole, .thread, .rib],
-                        extra: [.box, .cylinder, .sphere, .cone, .torus, .coil])
-            featureMenu("Modify", "square.dashed.inset.filled", [.fillet, .chamfer, .shell, .draft, .pushPull, .split, .combine, .move])
-            featureMenu("Pattern", "square.grid.3x3", [.pattern, .mirror])
-            featureMenu("Surface", "water.waves", [.surfaceExtrude, .surfaceRevolve, .surfaceLoft, .patch, .sew, .thicken])
-            featureMenu("Sheet Metal", "rectangle.portrait.and.arrow.forward", [.sheetMetal])
-            Button { store.start(.joint) } label: { Label("Joint", systemImage: "link") }
-                .help("Place one body against another with a joint")
-                .disabled(store.edit != nil || store.scene.bodies.count < 2)
-
-            Button { showParameters = true } label: { Label("Parameters", systemImage: "function") }
+            Button("Parameters") { showParameters = true }
                 .help("Named values that drive dimensions and features")
                 .disabled(store.edit != nil)
 
-            Menu {
-                Toggle(isOn: $measuring) { Label("Measure", systemImage: "ruler") }
-                Toggle(isOn: $sectionOn) { Label("Section view", systemImage: "square.split.diagonal") }
-                Divider()
-                Button { showInterference = true } label: { Label("Check Interference", systemImage: "exclamationmark.triangle") }
-                    .disabled(store.scene.bodies.filter { !$0.hidden }.count < 2)
-            } label: {
-                Label("Inspect", systemImage: "ruler")
-            }
+            Button("Interference") { showInterference = true }
+                .help("Check whether bodies overlap")
+                .disabled(store.edit != nil || store.scene.bodies.filter { !$0.hidden }.count < 2)
 
             Menu {
                 ForEach(store.doc.drawingList) { sheet in
@@ -370,7 +360,7 @@ struct CadView: View {
                 if !store.doc.drawingList.isEmpty { Divider() }
                 Button { newDrawing() } label: { Label("New Drawing", systemImage: "plus") }
             } label: {
-                Label("Drawing", systemImage: "doc.richtext")
+                Text("Drawing")
             } primaryAction: {
                 if let first = store.doc.drawingList.first { openDrawing = DrawingTarget(id: first.id) } else { newDrawing() }
             }
@@ -384,11 +374,11 @@ struct CadView: View {
                 Divider()
                 Button { importing = true } label: { Label("Import STEP…", systemImage: "square.and.arrow.down") }
             } label: {
-                Label("Export", systemImage: "square.and.arrow.up")
+                Text("Export")
             }
             .disabled(working != nil)
 
-            Button { sliceAndPrint() } label: { Label("Slice and Print", systemImage: "printer") }
+            Button { sliceAndPrint() } label: { Text("Print").fontWeight(.semibold) }
                 .disabled(working != nil || store.scene.bodies.allSatisfy(\.hidden))
                 .help("Slice the visible bodies and print them")
         }
@@ -415,25 +405,6 @@ struct CadView: View {
         default:
             return nil
         }
-    }
-
-    private func featureMenu(_ title: String, _ symbol: String, _ items: [NewFeature], extra: [NewFeature] = []) -> some View {
-        Menu {
-            ForEach(items) { f in
-                Button { store.start(f) } label: { Label(f.title, systemImage: f.symbol) }
-            }
-            if !extra.isEmpty {
-                Divider()
-                Menu("Primitives") {
-                    ForEach(extra) { f in
-                        Button { store.start(f) } label: { Label(f.title, systemImage: f.symbol) }
-                    }
-                }
-            }
-        } label: {
-            Label(title, systemImage: symbol)
-        }
-        .disabled(store.edit != nil)
     }
 
     @ViewBuilder
