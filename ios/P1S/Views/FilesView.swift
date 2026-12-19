@@ -107,6 +107,7 @@ struct FilesView: View {
         // One SD card transfer at a time: the spinner and the printer's
         // single FTPS session are both shared.
         guard working == nil else { return }
+        guard await AlertCenter.shared.clearToPrint() else { return }
         working = file.name
         defer { working = nil }
         do {

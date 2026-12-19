@@ -430,6 +430,7 @@ final class LibraryModel {
     func printNow(_ model: SavedModel, request: PrintRequest) async -> PrintNowResult? {
         commitPendingRemovals()
         guard let library else { return nil }
+        guard await AlertCenter.shared.clearToPrint() else { return nil }
         guard let session = printer.currentSession else {
             printer.show(text: "Not connected to the printer. \(model.name) is saved in your library.", isError: true)
             return nil
@@ -465,6 +466,7 @@ final class LibraryModel {
 
     func startNext() async {
         commitPendingRemovals()
+        guard await AlertCenter.shared.clearToPrint() else { return }
         guard let library, let session = printer.currentSession else {
             printer.show(text: "Not connected to the printer", isError: true)
             return

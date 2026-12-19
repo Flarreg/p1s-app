@@ -406,6 +406,7 @@ struct PrintView: View {
 
     private func startPrint() async {
         guard let file else { return }
+        guard await AlertCenter.shared.clearToPrint() else { return }
         let request = currentRequest()
         let id = UUID()
         uploadID = id

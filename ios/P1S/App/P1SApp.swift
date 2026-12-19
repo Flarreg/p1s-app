@@ -14,6 +14,7 @@ struct P1SApp: App {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-UITestReset") { LibraryModel.resetForUITests() }
         let printer = PrinterModel()
+        AlertCenter.shared.printer = printer
         _model = State(initialValue: printer)
         let history = UndoHistory()
         _history = State(initialValue: history)

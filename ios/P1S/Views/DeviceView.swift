@@ -16,6 +16,7 @@ struct DeviceView: View {
     var body: some View {
         let s = model.status
         Form {
+            AttentionSection()
             AMSSection(status: s) { editing = EditTarget(tray: $0) }
             PrintOptionsSection()
             CalibrationSection(status: s)
@@ -46,6 +47,86 @@ struct DeviceView: View {
             FilamentEditor(tray: target.tray, active: s?.activeTray == target.tray.index)
         }
         .refreshable { await model.refresh() }
+    }
+}
+
+// MARK: - Needs attention
+
+/// What the alerts are about, with the fix. Only shows when something needs
+/// attention. Printer-reported items clear on their own when the printer
+/// stops reporting them; maintenance clears when you mark it done.
+private struct AttentionSection: View {
+    @Environment(PrinterModel.self) private var model
+
+    var body: some View {
+        let _ = model.status
+        let alerts = AlertCenter.shared.alerts
+        if !alerts.isEmpty {
+            Section {
+                ForEach(alerts, id: \.id) { a in
+                    AttentionRow(alert: a)
+                }
+            } header: {
+                Text("Needs attention")
+            } footer: {
+                Text(footer(alerts))
+            }
+        }
+    }
+
+    private func footer(_ alerts: [IssueAlert]) -> String {
+        if alerts.contains(where: { $0.level == .critical }) {
+            return "Printing is held until you go through three warnings. Fix what's red and it lifts by itself."
+        }
+        if alerts.contains(where: { $0.level == .serious }) {
+            return "Starting a print asks you once first."
+        }
+        return "Nothing stops a print. These are coming up."
+    }
+}
+
+private struct AttentionRow: View {
+    let alert: IssueAlert
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            Text(alert.why).font(.callout).foregroundStyle(.secondary)
+            Text("If you print anyway: \(alert.risk)").font(.callout)
+            Text("Fix: \(alert.fix)").font(.callout)
+            if alert.origin == .maintenanceLog, alert.id.hasPrefix("maint:") {
+                Button("I've done it") {
+                    MaintenanceStore.shared.markDone(String(alert.id.dropFirst("maint:".count)))
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Circle().fill(AlertBadge.color(alert.level)).frame(width: 10, height: 10)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(alert.title)
+                    Text(origin).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(alert.title), \(levelName)")
+        }
+    }
+
+    private var levelName: String {
+        switch alert.level {
+        case .minor: "due soon"
+        case .serious: "sort out before printing"
+        case .critical: "printing is held"
+        }
+    }
+
+    private var origin: String {
+        switch alert.origin {
+        case .printer: "Reported by the printer"
+        case .maintenanceLog: "From your maintenance log. Clears when you mark it done."
+        case .demo: "Test alert from the demo printer"
+        }
     }
 }
 

@@ -324,6 +324,11 @@ private struct DemoPrinterSettings: View {
                     event("Go offline for 15 seconds", "The printer stops answering, then comes back, as after a Wi-Fi drop.", .goOffline)
                 }
                 Section {
+                    NavigationLink("Try the alerts") { DemoAlertsView() }
+                } footer: {
+                    Text("Put the demo printer in a bad state, or raise any alert to any level, to see the badge and the warnings before printing.")
+                }
+                Section {
                     Button("Stop using the demo printer", role: .destructive) { model.leaveDemoPrinter() }
                 } footer: {
                     Text("Your real printer's settings, if any, are used again.")
@@ -362,6 +367,87 @@ private struct DemoPrinterSettings: View {
                 Text(title)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+// MARK: - Demo alerts
+
+private struct DemoAlertsView: View {
+    @Environment(PrinterModel.self) private var model
+    @State private var center = AlertCenter.shared
+    @State private var on: Set<String> = []
+
+    private let conditions: [(id: String, title: String, detail: String, condition: DemoCondition)] = [
+        ("sd", "SD card out", "The printer reports no card. Serious.", .noSdCard),
+        ("wet", "AMS wet", "Humidity at its wettest level. Serious.", .amsWet),
+        ("damp", "AMS damp", "One level from wettest. Minor.", .amsDamp),
+        ("fan", "Hotend fan stopped", "Reports 0% while the nozzle is hot. Heat the nozzle to 80 °C or more to see it. Critical.", .hotendFanStopped),
+        ("fatal", "Fatal printer error", "The printer reports a fatal error code. Critical.", .fatalError),
+    ]
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(conditions, id: \.id) { c in
+                    Toggle(isOn: Binding(get: { on.contains(c.id) }, set: { set(c, $0) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.title)
+                            Text(c.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("Printer conditions")
+            } footer: {
+                Text("These come from the printer's status, like on a real P1S, so the alert clears the moment you switch them off.")
+            }
+            Section {
+                ForEach(MaintenanceStore.shared.items) { item in
+                    Picker(item.title, selection: level("maint:\(item.id)")) {
+                        Text("Off").tag(Optional<AlertLevel>.none)
+                        Text("Minor").tag(Optional(AlertLevel.minor))
+                        Text("Serious").tag(Optional(AlertLevel.serious))
+                        Text("Critical").tag(Optional(AlertLevel.critical))
+                    }
+                }
+            } header: {
+                Text("Maintenance alerts")
+            } footer: {
+                Text("Forces an alert to a level without touching your maintenance log.")
+            }
+            Section {
+                Button("Clear everything", role: .destructive) {
+                    clearDemoConditions()
+                    on.removeAll()
+                    center.demoAlerts = []
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Try the alerts")
+    }
+
+    private func set(_ c: (id: String, title: String, detail: String, condition: DemoCondition), _ value: Bool) {
+        do {
+            // Wet and damp are two levels of the same reading.
+            if value, c.id == "wet" { on.remove("damp") }
+            if value, c.id == "damp" { on.remove("wet") }
+            try setDemoCondition(condition: c.condition, on: value)
+            if value { on.insert(c.id) } else { on.remove(c.id) }
+        } catch {
+            model.show(error)
+        }
+    }
+
+    private func level(_ id: String) -> Binding<AlertLevel?> {
+        Binding {
+            center.demoAlerts.first { $0.id == id }?.level
+        } set: { new in
+            var list = center.demoAlerts.filter { $0.id != id }
+            if let new { list.append(DemoAlert(id: id, level: new)) }
+            center.demoAlerts = list
         }
     }
 }

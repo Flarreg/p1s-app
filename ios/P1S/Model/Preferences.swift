@@ -69,6 +69,12 @@ enum PrefKey {
     static let watchAutoPause = "pref.watch.autoPause"
     static let watchNotify = "pref.watch.notify"
     static let watchUsePC = "pref.watch.usePC"
+    // Alerts before printing
+    static let alertMinorHours = "pref.alerts.minorHours"
+    static let alertCriticalShare = "pref.alerts.criticalShare"
+    static let alertCriticalGate = "pref.alerts.criticalGate"
+    /// Demo-only test alerts, "id=level,id=level".
+    static let alertDemo = "pref.alerts.demo"
     // Printer options kept on this iPad (the P1S doesn't report them)
     static let autoRecovery = "pref.printer.autoRecovery"
     static let autoRefill = "pref.printer.autoRefill"
@@ -83,6 +89,7 @@ enum PrefKey {
         bannerDuration, successBanners, notifyWhenDue,
         startScreen, sidebarOrder, sidebarHidden, librarySort,
         watchEnabled, watchSensitivity, watchAutoPause, watchNotify, watchUsePC,
+        alertMinorHours, alertCriticalShare, alertCriticalGate, alertDemo,
     ]
 }
 

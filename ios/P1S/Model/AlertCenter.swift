@@ -1,0 +1,124 @@
+import Foundation
+import Observation
+
+/// What needs attention before the next print, worked out by the Rust core
+/// from the printer's live status and the maintenance log (see
+/// `evaluate_alerts`), and the gate every print start goes through.
+///
+/// - Minor: a badge on Dashboard and Maintenance.
+/// - Serious: one "Print anyway?" listing what could go wrong.
+/// - Critical: three confirmations; the second and third wait 5 seconds
+///   before their button works, as the person asked.
+@MainActor
+@Observable
+final class AlertCenter {
+    static let shared = AlertCenter()
+
+    /// Set at launch; status is read from here.
+    weak var printer: PrinterModel?
+
+    /// The print start waiting on the gate, shown by `PrintGatePresenter`.
+    var gate: GateRequest?
+
+    struct GateRequest: Identifiable {
+        let id = UUID()
+        let critical: Bool
+        let alerts: [IssueAlert]
+        fileprivate let answer: CheckedContinuation<Bool, Never>
+    }
+
+    private init() {}
+
+    var thresholds: AlertThresholds {
+        let d = UserDefaults.standard
+        var t = defaultAlertThresholds()
+        if d.object(forKey: PrefKey.alertMinorHours) != nil { t.minorHoursBefore = max(0, d.double(forKey: PrefKey.alertMinorHours)) }
+        if d.object(forKey: PrefKey.alertCriticalShare) != nil { t.criticalOverdueShare = max(0.1, d.double(forKey: PrefKey.alertCriticalShare)) }
+        if d.object(forKey: PrefKey.alertCriticalGate) != nil { t.criticalGate = d.bool(forKey: PrefKey.alertCriticalGate) }
+        return t
+    }
+
+    /// Test alerts set in the demo printer's options. Ignored for a real printer.
+    var demoAlerts: [DemoAlert] {
+        get {
+            guard printer?.isDemo == true else { return [] }
+            return Self.parseDemo(UserDefaults.standard.string(forKey: PrefKey.alertDemo) ?? "")
+        }
+        set {
+            let raw = newValue.map { "\($0.id)=\(Self.name($0.level))" }.joined(separator: ",")
+            UserDefaults.standard.set(raw, forKey: PrefKey.alertDemo)
+            revision += 1
+        }
+    }
+
+    /// Bumped when settings that feed the alerts change, so views redraw.
+    var revision = 0
+
+    /// Everything that needs attention now, most urgent first.
+    var alerts: [IssueAlert] {
+        _ = revision
+        let store = MaintenanceStore.shared
+        let due = store.items.map { item in
+            MaintenanceDue(id: item.id, title: item.title, why: item.detail,
+                           intervalHours: item.intervalHours, hoursLeft: store.hoursLeft(item))
+        }
+        return evaluateAlerts(status: printer?.status, maintenance: due, thresholds: thresholds, demo: demoAlerts)
+    }
+
+    var worst: AlertLevel? { alerts.first?.level }
+
+    /// Call before any print starts. Returns false when the person backs out.
+    func clearToPrint() async -> Bool {
+        let list = alerts
+        let decision = printGate(alerts: list)
+        let critical: Bool
+        let shown: [IssueAlert]
+        switch decision {
+        case .clear:
+            return true
+        case .confirm(let a):
+            critical = false
+            shown = a
+        case .critical(let a):
+            critical = true
+            shown = a
+        }
+        // One gate at a time: a second start while one is open is refused.
+        guard gate == nil else { return false }
+        let ok = await withCheckedContinuation { cont in
+            gate = GateRequest(critical: critical, alerts: shown, answer: cont)
+        }
+        Diagnostics.shared.note("Print gate (\(critical ? "critical" : "serious"), \(shown.count) alerts): \(ok ? "printed anyway" : "backed out")")
+        return ok
+    }
+
+    /// The presenter's answer. Safe to call more than once.
+    func answer(_ ok: Bool) {
+        guard let g = gate else { return }
+        gate = nil
+        g.answer.resume(returning: ok)
+    }
+
+    static func name(_ level: AlertLevel) -> String {
+        switch level {
+        case .minor: "minor"
+        case .serious: "serious"
+        case .critical: "critical"
+        }
+    }
+
+    static func parseDemo(_ raw: String) -> [DemoAlert] {
+        raw.split(separator: ",").compactMap { pair in
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2, !parts[0].isEmpty else { return nil }
+            let level: AlertLevel
+            switch parts[1] {
+            case "minor": level = .minor
+            case "serious": level = .serious
+            case "critical": level = .critical
+            default: return nil
+            }
+            return DemoAlert(id: parts[0], level: level)
+        }
+    }
+}

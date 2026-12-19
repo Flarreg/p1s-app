@@ -134,6 +134,7 @@ struct RootView: View {
         .preferredColorScheme(theme.colorScheme)
         .background { KeepAwakeController() }
         .background { WatchAlertPresenter() }
+        .background { PrintGatePresenter() }
         // Drop a model file from Files or another app in Split View onto any
         // screen. A sliced 3MF opens on Print a file; anything else is
         // converted and sliced on Explore.
@@ -243,7 +244,10 @@ private struct SidebarRow: View {
     var body: some View {
         NavigationLink(value: section) {
             Label {
-                Text(section.title)
+                HStack {
+                    Text(section.title)
+                    if section == .device { AlertBadge() }
+                }
             } icon: {
                 Image(systemName: section.icon)
             }
@@ -259,11 +263,53 @@ private struct SidebarRow: View {
         case .queue:
             let waiting = library.queue.filter { $0.state == .waiting }.count
             return waiting > 0 ? Text("\(waiting)") : nil
-        case .device:
-            let due = MaintenanceStore.shared.dueCount
-            return due > 0 ? Text("\(due)") : nil
         default:
             return nil
+        }
+    }
+}
+
+/// How many things need attention, coloured by the worst: yellow when
+/// something is due soon, orange when it should be sorted before printing,
+/// red when printing is held. Meant to be noticed, so it's a filled pill
+/// rather than the sidebar's grey count.
+struct AlertBadge: View {
+    @Environment(PrinterModel.self) private var model
+
+    var body: some View {
+        // Reads status so it redraws with each report.
+        let _ = model.status
+        let alerts = AlertCenter.shared.alerts
+        if let worst = alerts.first?.level {
+            Spacer(minLength: 4)
+            HStack(spacing: 3) {
+                Image(systemName: worst == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .font(.caption2.weight(.bold))
+                Text("\(alerts.count)").font(.caption.weight(.bold)).monospacedDigit()
+            }
+            .foregroundStyle(worst == .minor ? Color.black : Color.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Self.color(worst), in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Self.label(worst, count: alerts.count))
+        }
+    }
+
+    static func color(_ level: AlertLevel) -> Color {
+        switch level {
+        case .minor: .yellow
+        case .serious: .orange
+        case .critical: .red
+        }
+    }
+
+    static func label(_ level: AlertLevel, count: Int) -> String {
+        let things = count == 1 ? "1 thing needs" : "\(count) things need"
+        switch level {
+        case .minor: return "\(things) attention soon"
+        case .serious: return "\(things) attention before you print"
+        case .critical: return "\(things) fixing. Printing is held."
         }
     }
 }
