@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The printer itself: filament and AMS, print options, the extruder,
-/// calibration, firmware, maintenance and timelapses. What Bambu Handy keeps
+/// The printer itself: filament and AMS, print behaviour, calibration,
+/// firmware, maintenance and timelapses. (Moving filament by hand is on
+/// Controls, with the other machine controls.) What Bambu Handy keeps
 /// under its device page.
 struct DeviceView: View {
     @Environment(PrinterModel.self) private var model
@@ -17,7 +18,6 @@ struct DeviceView: View {
         Form {
             AMSSection(status: s) { editing = EditTarget(tray: $0) }
             PrintOptionsSection()
-            ExtruderSection(status: s)
             CalibrationSection(status: s)
             Section("More") {
                 NavigationLink { TimelapseListView() } label: {
@@ -40,7 +40,7 @@ struct DeviceView: View {
         }
         .formStyle(.grouped)
         .screenBackground()
-        .navigationTitle("Maintenance")
+        .navigationTitle("Device")
         .disabled(!model.isConnected)
         .sheet(item: $editing) { target in
             FilamentEditor(tray: target.tray, active: s?.activeTray == target.tray.index)
@@ -60,9 +60,14 @@ private struct AMSSection: View {
         let busy = status?.jobActive ?? false
         ForEach(status?.ams ?? [], id: \.index) { unit in
             Section {
-                ForEach(unit.trays, id: \.index) { tray in
-                    trayRow(tray, busy: busy)
+                // The four slots side by side, as they sit in the AMS.
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(unit.trays, id: \.index) { tray in
+                        slot(tray, busy: busy)
+                    }
                 }
+                .padding(.vertical, 6)
+                CommandStatus(key: "ams.load")
                 AMSOptionsRow(unit: unit.index, status: status)
             } header: {
                 HStack {
@@ -125,6 +130,48 @@ private struct AMSSection: View {
             .accessibilityLabel("Edit filament")
         }
         .contentShape(Rectangle())
+    }
+
+    /// One AMS slot: the spool's colour, what the printer says is in it,
+    /// and whether it's feeding now. Tap for Load and Edit.
+    private func slot(_ tray: Tray, busy: Bool) -> some View {
+        let inUse = status?.activeTray == tray.index
+        return Menu {
+            if tray.loaded && !inUse {
+                Button {
+                    let temp = tray.nozzleTempMax ?? 220
+                    model.perform("Load slot \(tray.index % 4 + 1)", key: "ams.load") {
+                        try await $0.changeFilament(target: tray.index, temp: temp)
+                    }
+                } label: { Label("Load into the Nozzle", systemImage: "arrow.down.to.line") }
+                .disabled(busy)
+            }
+            Button { edit(tray) } label: { Label("Set Filament…", systemImage: "slider.horizontal.3") }
+        } label: {
+            VStack(spacing: 6) {
+                Text("Slot \(tray.index % 4 + 1)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                FilamentSwatch(hex: tray.loaded ? tray.colorHex : nil, size: 44)
+                Text(tray.loaded ? (tray.material ?? "Filament") : "Empty")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tray.loaded ? .primary : .secondary)
+                Text(tray.loaded ? (tray.name ?? " ") : " ")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                // Only what the printer reports: Bambu spools with remain
+                // estimate on. Nothing is guessed for other spools.
+                Text(tray.remainingPercent.map { "\($0)% left" } ?? " ")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(inUse ? "In use" : " ")
+                    .font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                if inUse { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Slot \(tray.index % 4 + 1), \(tray.loaded ? detail(tray) : "empty")\(inUse ? ", in use" : "")")
     }
 
     private func detail(_ tray: Tray) -> String {
@@ -283,41 +330,6 @@ private struct PrintOptionsSection: View {
     }
 }
 
-// MARK: - Extruder
-
-private struct ExtruderSection: View {
-    let status: StatusSnapshot?
-    @Environment(PrinterModel.self) private var model
-
-    var body: some View {
-        let hot = (status?.nozzleTemp ?? 0) >= 170
-        let busy = status?.jobActive ?? false
-        Section {
-            HStack {
-                Button { extrude(-10) } label: { Label("Retract 10 mm", systemImage: "arrow.up") }
-                Spacer()
-                Button { extrude(10) } label: { Label("Feed 10 mm", systemImage: "arrow.down") }
-            }
-            .buttonStyle(.bordered)
-            .disabled(!hot || busy)
-            if !hot && !busy {
-                Button("Heat the nozzle to 220 °C") {
-                    model.perform("Nozzle temperature", success: "Heating") { try await $0.setNozzleTemp(celsius: 220) }
-                }
-            }
-        } header: {
-            Text("Extruder")
-        } footer: {
-            Text(busy ? "Off while a print runs." : hot ? "Moves filament through the hotend, to purge a colour or check flow."
-                 : "The nozzle has to be at 170 °C or more to move filament.")
-        }
-    }
-
-    private func extrude(_ mm: Float) {
-        model.perform(mm > 0 ? "Feed" : "Retract") { try await $0.extrude(millimetres: mm) }
-    }
-}
-
 // MARK: - Calibration
 
 private struct CalibrationSection: View {
@@ -331,19 +343,26 @@ private struct CalibrationSection: View {
     var body: some View {
         let busy = status?.jobActive ?? false
         Section {
-            Toggle("Bed leveling", isOn: $bed)
-            Toggle("Vibration compensation", isOn: $vibration)
-            Toggle("Motor noise cancellation", isOn: $motor)
+            Toggle(isOn: $bed) {
+                explained("Bed leveling", "Probes the plate at many points so the first layer is the same thickness everywhere. Run it after moving the printer or changing the plate.")
+            }
+            Toggle(isOn: $vibration) {
+                explained("Vibration compensation", "Shakes each axis to measure its resonance, so fast moves don't leave ripples on walls. Run it after moving the printer to a new surface.")
+            }
+            Toggle(isOn: $motor) {
+                explained("Motor noise cancellation", "Tunes the motor drivers to run more quietly. Only needed once, or if the printer gets louder.")
+            }
             Button("Calibrate") { confirm = true }
                 .disabled(busy || !(bed || vibration || motor))
+            CommandStatus(key: "calibrate", idle: busy ? "Off while a print is loaded." : nil)
         } header: {
             Text("Calibration")
         } footer: {
-            Text("Takes about \(minutes) minutes. Clear the plate first.")
+            Text("Roughly \(minutes) minutes. Clear the plate first; the printer moves on its own.")
         }
         .confirmationDialog("Start calibration?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Calibrate") {
-                model.perform("Calibration", success: "Calibrating") {
+                model.perform("Calibration", key: "calibrate") {
                     try await $0.calibrate(bedLeveling: bed, vibration: vibration, motorNoise: motor)
                 }
             }
@@ -353,6 +372,13 @@ private struct CalibrationSection: View {
     }
 
     private var minutes: Int { (bed ? 6 : 0) + (vibration ? 5 : 0) + (motor ? 4 : 0) }
+
+    private func explained(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
 }
 
 // MARK: - Firmware

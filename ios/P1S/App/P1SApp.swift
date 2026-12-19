@@ -221,7 +221,7 @@ final class Router {
             case .history: "History"
             case .files: "SD card"
             case .controls: "Controls"
-            case .device: "Maintenance"
+            case .device: "Device"
             case .settings: "Settings"
             }
         }

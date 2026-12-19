@@ -1,113 +1,89 @@
 import SwiftUI
 
-/// Temperatures, fans, speed, light, axis moves and raw G-code.
+/// The machine controls: heaters, motion, extruder, fans, speed and light,
+/// laid out side by side on an iPad like a machine's control panel rather
+/// than a settings list.
+///
+/// Every command shows where it stands next to its control: sending, the
+/// printer confirmed it, sent but not confirmed, or refused with the reason.
+/// A confirmed command is not shown as a reached state: a heater shows its
+/// reading from the printer next to the target, and the target only counts
+/// once the printer reports it.
 struct ControlsView: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
         let s = model.status
-        Form {
-            Section {
-                PreheatRow(nozzleTarget: s?.nozzleTarget, bedTarget: s?.bedTarget) { preset in
-                    model.perform(preset.nozzle == 0 ? "Cooling down" : "Preheating for \(preset.name)",
-                                  success: preset.nozzle == 0 ? "Heaters off" : "Heating for \(preset.name)") {
-                        // Bed first: it takes minutes, the nozzle seconds.
-                        _ = try await $0.setBedTemp(celsius: preset.bed)
-                        return try await $0.setNozzleTemp(celsius: preset.nozzle)
-                    }
-                }
-                .disabled(s?.jobActive ?? false)
-            } header: {
-                Text("Preheat")
-            } footer: {
-                Text((s?.jobActive ?? false)
-                     ? "Preheat is off while a print is running; the print controls its own temperatures."
-                     : "Sets the nozzle and bed together. Bed first, since it takes longest to heat.")
+        let busy = s?.jobActive ?? false
+        ScrollView {
+            if !model.isConnected {
+                Label("Not connected to the printer. Controls show again once it reports.", systemImage: "wifi.slash")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.top, 12)
             }
-
-            Section("Temperature") {
-                TemperatureRow(title: "Nozzle", current: s?.nozzleTemp, target: s?.nozzleTarget, range: 0...300,
-                               presets: [("Off", 0), ("PLA", 220), ("PETG", 250), ("ABS", 260)]) { value in
-                    model.perform("Nozzle temperature") { try await $0.setNozzleTemp(celsius: value) }
-                }
-                TemperatureRow(title: "Bed", current: s?.bedTemp, target: s?.bedTarget, range: 0...100,
-                               presets: [("Off", 0), ("PLA", 55), ("PETG", 70), ("ABS", 90)]) { value in
-                    model.perform("Bed temperature") { try await $0.setBedTemp(celsius: value) }
-                }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 380, maximum: 640), spacing: 20, alignment: .top)],
+                      alignment: .leading, spacing: 20) {
+                HeatersPanel(status: s, busy: busy)
+                MotionPanel(busy: busy)
+                ExtruderPanel(status: s, busy: busy)
+                FansPanel(status: s)
+                SpeedLightPanel(status: s)
+                GcodePanel(busy: busy)
             }
-
-            Section("Fans") {
-                FanRow(title: "Part cooling", value: s?.partFanPercent) { pct in
-                    model.perform("Part fan") { try await $0.setFan(fan: .part, percent: pct) }
-                }
-                FanRow(title: "Auxiliary", value: s?.auxFanPercent) { pct in
-                    model.perform("Aux fan") { try await $0.setFan(fan: .aux, percent: pct) }
-                }
-                FanRow(title: "Chamber", value: s?.chamberFanPercent) { pct in
-                    model.perform("Chamber fan") { try await $0.setFan(fan: .chamber, percent: pct) }
-                }
-            }
-
-            Section("Print speed") {
-                Picker("Speed", selection: Binding(
-                    get: { s?.speed ?? .standard },
-                    set: { new in model.perform("Speed") { try await $0.setSpeed(speed: new) } }
-                )) {
-                    ForEach([PrintSpeed.silent, .standard, .sport, .ludicrous], id: \.self) { speed in
-                        Text(Format.speed(speed)).tag(speed)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .disabled(!(s?.jobActive ?? false))
-                if !(s?.jobActive ?? false) {
-                    Text("Speed can be changed while printing.").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-
-            Section {
-                Toggle("Chamber light", isOn: Binding(
-                    get: { s?.chamberLight ?? false },
-                    set: { on in model.perform("Light") { try await $0.setLight(on: on) } }
-                ))
-            }
-
-            Section {
-                JogPad(disabled: s?.jobActive ?? true)
-            } header: {
-                Text("Move axes")
-            } footer: {
-                Text("Home all axes before moving. Moves are disabled while a job is loaded.")
-            }
-
-            GcodeConsole()
+            .padding(20)
+            .disabled(!model.isConnected)
         }
-        .disabled(!model.isConnected)
         .screenBackground()
         .navigationTitle("Controls")
-        .overlay(alignment: .bottom) {
-            if let pending = model.pending {
-                Label("\(pending)…", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.subheadline.weight(.medium))
-                    .spinningSymbol(true)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .glassSurface(in: Capsule())
-                    .padding()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.dsPop, value: model.pending)
     }
 }
 
-/// One tap to heat for a material, or to turn both heaters off.
+// MARK: - Status line
+
+/// Where a control's last command stands, in a few words under it.
+struct CommandStatus: View {
+    @Environment(PrinterModel.self) private var model
+    let key: String
+    /// Shown when no command has been sent from here.
+    var idle: String?
+
+    var body: some View {
+        Group {
+            switch model.commandStates[key] {
+            case .sending?:
+                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Sending…") }
+                    .foregroundStyle(.secondary)
+            case .confirmed(let date)?:
+                Label("Printer confirmed at \(date.formatted(date: .omitted, time: .standard))", systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+            case .unverified?:
+                Label("Sent, not confirmed by the printer yet", systemImage: "questionmark.circle")
+                    .foregroundStyle(.orange)
+            case .refused(let reason)?:
+                Label("Refused: \(reason)", systemImage: "xmark.octagon")
+                    .foregroundStyle(.red)
+            case nil:
+                if let idle { Text(idle).foregroundStyle(.secondary) }
+            }
+        }
+        .font(.footnote)
+        .labelStyle(.titleAndIcon)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Heaters
+
+/// A starting point for each material on the textured PEI plate. Bambu's own
+/// profiles land within a few degrees of these.
 struct PreheatPreset: Identifiable, Equatable {
     let name: String
     let nozzle: UInt16
     let bed: UInt16
     var id: String { name }
 
-    /// Common starting points for the textured PEI plate. Bambu's own
-    /// profiles land within a few degrees of these.
     static let all: [PreheatPreset] = [
         .init(name: "PLA", nozzle: 220, bed: 55),
         .init(name: "PETG", nozzle: 250, bed: 70),
@@ -115,109 +91,271 @@ struct PreheatPreset: Identifiable, Equatable {
         .init(name: "ASA", nozzle: 260, bed: 95),
         .init(name: "TPU", nozzle: 230, bed: 35),
     ]
-    static let coolDown = PreheatPreset(name: "Cool down", nozzle: 0, bed: 0)
+
+    /// The loaded filament's own range from the printer when it reports
+    /// one (the middle of it), else the preset for its material.
+    static func forLoaded(_ tray: Tray?) -> PreheatPreset? {
+        guard let tray, tray.loaded, let material = tray.material?.uppercased() else { return nil }
+        let base = all.first { material.hasPrefix($0.name) }
+        if let lo = tray.nozzleTempMin, let hi = tray.nozzleTempMax, hi >= lo, lo > 0 {
+            return .init(name: "Loaded \(tray.material ?? material)", nozzle: (lo + hi) / 2, bed: base?.bed ?? 55)
+        }
+        return base.map { .init(name: "Loaded \($0.name)", nozzle: $0.nozzle, bed: $0.bed) }
+    }
 }
 
-private struct PreheatRow: View {
-    let nozzleTarget: Float?
-    let bedTarget: Float?
-    let apply: (PreheatPreset) -> Void
+private struct HeatersPanel: View {
+    @Environment(PrinterModel.self) private var model
+    let status: StatusSnapshot?
+    let busy: Bool
+
+    private var loadedTray: Tray? {
+        guard let s = status, let i = s.activeTray else { return nil }
+        if i == 254 { return s.externalSpool }
+        return s.ams.flatMap(\.trays).first { $0.index == i }
+    }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(PreheatPreset.all) { preset in
-                    Button { apply(preset) } label: {
-                        VStack(spacing: 2) {
-                            Text(preset.name).font(.subheadline.weight(.semibold))
-                            Text("\(Format.temp(Float(preset.nozzle))) · \(Format.temp(Float(preset.bed)))")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(minWidth: 88, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(isActive(preset) ? .accentColor : nil)
-                    .accessibilityLabel("Preheat for \(preset.name)")
-                    .accessibilityValue(isActive(preset) ? "Active" : "")
-                }
-                Button { apply(.coolDown) } label: {
-                    Label("Cool down", systemImage: "snowflake").frame(minHeight: 44)
-                }
-                .buttonStyle(.bordered)
+        Panel("Heaters") {
+            HeaterRow(key: "nozzle", title: "Nozzle", current: status?.nozzleTemp, target: status?.nozzleTarget, limit: 300) { v in
+                model.perform("Nozzle temperature", key: "nozzle") { try await $0.setNozzleTemp(celsius: v) }
             }
-            .padding(.vertical, 2)
+            RowDivider()
+            HeaterRow(key: "bed", title: "Bed", current: status?.bedTemp, target: status?.bedTarget, limit: 100) { v in
+                model.perform("Bed temperature", key: "bed") { try await $0.setBedTemp(celsius: v) }
+            }
+            if let chamber = status?.chamberTemp {
+                RowDivider()
+                LabeledContent("Chamber", value: Format.temp(chamber))
+                    .monospacedDigit()
+                    .panelRow()
+            }
+            RowDivider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Preheat both").font(.subheadline.weight(.semibold))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        let loaded = PreheatPreset.forLoaded(loadedTray)
+                        ForEach(([loaded].compactMap { $0 }) + PreheatPreset.all) { preset in
+                            Button { preheat(preset) } label: {
+                                VStack(spacing: 1) {
+                                    Text(preset.name).font(.subheadline.weight(.medium))
+                                    Text("\(Format.temp(Float(preset.nozzle))) · \(Format.temp(Float(preset.bed)))")
+                                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                                .frame(minWidth: 76, minHeight: 40)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Preheat for \(preset.name)")
+                        }
+                        Button { preheat(.init(name: "Off", nozzle: 0, bed: 0)) } label: {
+                            Label("Heaters Off", systemImage: "snowflake").frame(minHeight: 40)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                Text(busy ? "The print sets its own temperatures while it runs." : "Bed first, since it takes longest to heat.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .panelRow()
+            .disabled(busy)
         }
     }
 
-    /// The printer's targets match this preset (within a degree).
-    private func isActive(_ p: PreheatPreset) -> Bool {
-        guard let n = nozzleTarget, let b = bedTarget, n > 0 else { return false }
-        return abs(n - Float(p.nozzle)) < 1 && abs(b - Float(p.bed)) < 1
+    private func preheat(_ p: PreheatPreset) {
+        model.perform(p.nozzle == 0 ? "Heaters off" : "Preheat for \(p.name)", key: "bed") {
+            _ = try await $0.setBedTemp(celsius: p.bed)
+            return try await $0.setNozzleTemp(celsius: p.nozzle)
+        }
     }
 }
 
-private struct TemperatureRow: View {
+/// One heater: the printer's reading, its reported target, a setpoint to
+/// send, and where the last change stands.
+private struct HeaterRow: View {
+    @Environment(PrinterModel.self) private var model
+    let key: String
     let title: String
     let current: Float?
     let target: Float?
-    let range: ClosedRange<Int>
-    let presets: [(String, UInt16)]
-    let apply: (UInt16) -> Void
+    let limit: Int
+    let send: (UInt16) -> Void
 
-    @State private var value: Int = 0
-    /// The value last sent or read. Set is enabled when the stepper differs:
-    /// a flag set in onChange also fired for the value that onAppear and the
-    /// preset buttons put in, so Set looked enabled with nothing changed.
-    @State private var applied: Int?
+    @State private var setpoint = 0
+    @State private var requested: Int?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.headline)
                 Spacer()
-                Text(Format.tempWithTarget(current, target)).font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                Text(Format.temp(current))
+                    .font(.title2.weight(.semibold).monospacedDigit())
                     .contentTransition(.numericText(value: Double(current ?? 0)))
-                    .animation(.dsSpring, value: current)
+                Text(targetText).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
-            HStack {
-                Stepper(value: $value, in: range, step: 5) {
-                    // Setpoints go to the printer in Celsius; shown in the chosen unit.
-                    Text(Format.temp(Float(value))).font(.title3.weight(.semibold).monospacedDigit())
-                        .contentTransition(.numericText(value: Double(value)))
-                        .animation(.dsPop, value: value)
+            HStack(spacing: 10) {
+                Button { setpoint = max(0, setpoint - 5) } label: { Image(systemName: "minus").frame(width: 32, height: 28) }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Lower \(title) setpoint")
+                Text(setpoint == 0 ? "Off" : Format.temp(Float(setpoint)))
+                    .font(.body.monospacedDigit())
+                    .frame(minWidth: 56)
+                Button { setpoint = min(limit, setpoint + 5) } label: { Image(systemName: "plus").frame(width: 32, height: 28) }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Raise \(title) setpoint")
+                Spacer()
+                Button(setpoint == 0 ? "Turn Off" : "Set") {
+                    requested = setpoint
+                    send(UInt16(clamping: setpoint))
                 }
-                .dsHaptic(.selection, trigger: value)
-                Button("Set") {
-                    apply(UInt16(clamping: value))
-                    applied = value
-                }
-                .primaryActionStyle()
-                .disabled(value == applied)
+                .buttonStyle(.borderedProminent)
+                .disabled(model.commandStates[key] == .sending || setpoint == reportedTarget)
             }
-            HStack {
-                ForEach(presets.indices, id: \.self) { i in
-                    let preset = presets[i]
-                    Button(preset.0) {
-                        value = Int(preset.1)
-                        applied = value
-                        apply(preset.1)
-                    }
-                    .secondaryActionStyle()
-                    .controlSize(.small)
-                }
+            CommandStatus(key: key)
+            if let requested, model.commandStates[key] != .sending, reportedTarget != requested {
+                Text("Waiting for the printer to report the new target of \(requested == 0 ? "off" : Format.temp(Float(requested))).")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 4)
-        .onAppear {
-            let t = target.flatMap { $0.isFinite ? Int($0.rounded()) : nil } ?? 0
-            value = min(range.upperBound, max(range.lowerBound, t))
-            applied = value
+        .panelRow()
+        .onAppear { setpoint = reportedTarget ?? 0 }
+    }
+
+    private var reportedTarget: Int? { target.flatMap { $0.isFinite ? Int($0.rounded()) : nil } }
+
+    private var targetText: String {
+        guard let t = reportedTarget else { return "" }
+        return t == 0 ? "off" : "→ \(Format.temp(Float(t)))"
+    }
+}
+
+// MARK: - Motion
+
+private struct MotionPanel: View {
+    @Environment(PrinterModel.self) private var model
+    let busy: Bool
+    @State private var step: Float = 10
+
+    private var canMove: Bool { !busy && model.homed }
+
+    var body: some View {
+        Panel("Motion") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Button {
+                        model.perform("Home all axes", key: "home") { try await $0.home() }
+                    } label: {
+                        Label("Home All Axes", systemImage: "house")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || model.commandStates["home"] == .sending)
+                    Spacer()
+                    Picker("Step", selection: $step) {
+                        Text("1 mm").tag(Float(1))
+                        Text("10 mm").tag(Float(10))
+                        Text("50 mm").tag(Float(50))
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 220)
+                }
+                CommandStatus(key: "home", idle: busy ? "Moves are off while a print is loaded." : (model.homed ? nil : "Home first, so the printer knows where the toolhead is."))
+                HStack(alignment: .center, spacing: 28) {
+                    Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                        GridRow { Color.clear.frame(width: 52, height: 44); jog("Y+", "Back", (0, step, 0)); Color.clear.frame(width: 52, height: 44) }
+                        GridRow { jog("X−", "Left", (-step, 0, 0)); Text("XY").font(.caption.weight(.semibold)).foregroundStyle(.secondary); jog("X+", "Right", (step, 0, 0)) }
+                        GridRow { Color.clear.frame(width: 52, height: 44); jog("Y−", "Front", (0, -step, 0)); Color.clear.frame(width: 52, height: 44) }
+                    }
+                    VStack(spacing: 6) {
+                        jog("Z−", "Bed up", (0, 0, -min(step, 10)))
+                        Text("Z").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        jog("Z+", "Bed down", (0, 0, min(step, 10)))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .disabled(!canMove)
+                CommandStatus(key: "move")
+                Text("Z moves at most 10 mm at a time. Y+ moves the toolhead to the back, Z+ lowers the bed.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .panelRow()
+        }
+    }
+
+    private func jog(_ axis: String, _ name: String, _ d: (Float, Float, Float)) -> some View {
+        Button {
+            model.perform("Move \(axis) \(Format.number(Double(abs(d.0 + d.1 + d.2)), digits: 0)) mm", key: "move") {
+                try await $0.jog(x: d.0, y: d.1, z: d.2)
+            }
+        } label: {
+            Text(axis).font(.body.weight(.semibold).monospaced()).frame(width: 52, height: 44)
+        }
+        .buttonStyle(.bordered)
+        .disabled(model.commandStates["move"] == .sending)
+        .accessibilityLabel("\(name), \(axis), \(Format.number(Double(step), digits: 0)) millimetres")
+    }
+}
+
+// MARK: - Extruder
+
+private struct ExtruderPanel: View {
+    @Environment(PrinterModel.self) private var model
+    let status: StatusSnapshot?
+    let busy: Bool
+
+    /// The printer refuses to push cold filament; so does the app.
+    private static let minimum: Float = 170
+    private var hotEnough: Bool { (status?.nozzleTemp ?? 0) >= Self.minimum }
+
+    var body: some View {
+        Panel("Extruder") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Button { extrude(-10) } label: { Label("Retract 10 mm", systemImage: "arrow.up") }
+                    Button { extrude(10) } label: { Label("Feed 10 mm", systemImage: "arrow.down") }
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy || !hotEnough || model.commandStates["extrude"] == .sending)
+                CommandStatus(key: "extrude", idle: busy
+                              ? "Off while a print is loaded."
+                              : hotEnough ? nil : "Heat the nozzle to at least \(Format.temp(Self.minimum)) first. It reads \(Format.temp(status?.nozzleTemp)).")
+            }
+            .panelRow()
+        }
+    }
+
+    private func extrude(_ mm: Float) {
+        model.perform(mm > 0 ? "Feed 10 mm" : "Retract 10 mm", key: "extrude") { try await $0.extrude(millimetres: mm) }
+    }
+}
+
+// MARK: - Fans
+
+private struct FansPanel: View {
+    @Environment(PrinterModel.self) private var model
+    let status: StatusSnapshot?
+
+    var body: some View {
+        Panel("Fans") {
+            FanRow(key: "fan.part", title: "Part cooling", value: status?.partFanPercent) { pct in
+                model.perform("Part fan", key: "fan.part") { try await $0.setFan(fan: .part, percent: pct) }
+            }
+            RowDivider()
+            FanRow(key: "fan.aux", title: "Auxiliary", value: status?.auxFanPercent) { pct in
+                model.perform("Aux fan", key: "fan.aux") { try await $0.setFan(fan: .aux, percent: pct) }
+            }
+            RowDivider()
+            FanRow(key: "fan.chamber", title: "Chamber", value: status?.chamberFanPercent) { pct in
+                model.perform("Chamber fan", key: "fan.chamber") { try await $0.setFan(fan: .chamber, percent: pct) }
+            }
         }
     }
 }
 
+/// A fan: the slider sends when let go; the printer's reported speed is
+/// shown beside it, so a sent value never passes for the real one.
 private struct FanRow: View {
+    let key: String
     let title: String
     let value: UInt8?
     let apply: (UInt8) -> Void
@@ -225,115 +363,96 @@ private struct FanRow: View {
     @State private var dragging = false
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title)
                 Spacer()
-                Text("\(Int(slider))%").monospacedDigit().foregroundStyle(.secondary)
-                    .contentTransition(.numericText(value: slider))
-                    .animation(.dsPop, value: slider)
+                Text(value.map { "Printer reports \($0)%" } ?? "Not reported").monospacedDigit().foregroundStyle(.secondary)
             }
-            Slider(value: $slider, in: 0...100, step: 10) { editing in
-                dragging = editing
-                if !editing { apply(UInt8(slider)) }
+            HStack {
+                Slider(value: $slider, in: 0...100, step: 10) { editing in
+                    dragging = editing
+                    if !editing { apply(UInt8(slider)) }
+                }
+                Text("\(Int(slider))%").monospacedDigit().frame(width: 48, alignment: .trailing)
             }
+            CommandStatus(key: key)
         }
+        .panelRow()
         .onAppear { slider = Double(value ?? 0) }
-        .onChange(of: value) { _, new in
-            if !dragging { slider = Double(new ?? 0) }
-        }
+        .onChange(of: value) { _, new in if !dragging { slider = Double(new ?? 0) } }
     }
 }
 
-private struct JogPad: View {
+// MARK: - Speed and light
+
+private struct SpeedLightPanel: View {
     @Environment(PrinterModel.self) private var model
-    let disabled: Bool
-    @State private var step: Float = 10
+    let status: StatusSnapshot?
 
     var body: some View {
-        VStack(spacing: 12) {
-            Picker("Step", selection: $step) {
-                Text("1 mm").tag(Float(1))
-                Text("10 mm").tag(Float(10))
-                Text("50 mm").tag(Float(50))
-            }
-            .pickerStyle(.segmented)
-
-            HStack(alignment: .center, spacing: 32) {
-                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                    GridRow {
-                        Color.clear.frame(width: 56, height: 56)
-                        jog("arrow.up", "Y+") { (0, step, 0) }
-                        Color.clear.frame(width: 56, height: 56)
-                    }
-                    GridRow {
-                        jog("arrow.left", "X−") { (-step, 0, 0) }
-                        Button {
-                            model.perform("Home", success: "Homing") { try await $0.home() }
-                        } label: {
-                            Image(systemName: "house.fill").frame(width: 56, height: 56)
-                        }
-                        .primaryActionStyle()
-                        .buttonBorderShape(.circle)
-                        .accessibilityLabel("Home all axes")
-                        jog("arrow.right", "X+") { (step, 0, 0) }
-                    }
-                    GridRow {
-                        Color.clear.frame(width: 56, height: 56)
-                        jog("arrow.down", "Y−") { (0, -step, 0) }
-                        Color.clear.frame(width: 56, height: 56)
-                    }
+        Panel("Speed and Light") {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Print speed", selection: Binding(
+                    get: { status?.speed ?? .standard },
+                    set: { new in model.perform("Print speed", key: "speed") { try await $0.setSpeed(speed: new) } }
+                )) {
+                    ForEach([PrintSpeed.silent, .standard, .sport, .ludicrous], id: \.self) { Text(Format.speed($0)).tag($0) }
                 }
-                VStack(spacing: 8) {
-                    jog("arrow.up.to.line", "Bed up (Z−)") { (0, 0, -min(step, 10)) }
-                    Text("Z").font(.caption.bold()).foregroundStyle(.secondary)
-                    jog("arrow.down.to.line", "Bed down (Z+)") { (0, 0, min(step, 10)) }
-                }
+                .pickerStyle(.segmented)
+                .disabled(!(status?.jobActive ?? false))
+                CommandStatus(key: "speed", idle: (status?.jobActive ?? false) ? nil : "Speed can be changed while printing.")
             }
-            .frame(maxWidth: .infinity)
+            .panelRow()
+            RowDivider()
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Chamber light", isOn: Binding(
+                    get: { status?.chamberLight ?? false },
+                    set: { on in model.perform("Light", key: "light") { try await $0.setLight(on: on) } }
+                ))
+                .disabled(status?.chamberLight == nil)
+                CommandStatus(key: "light", idle: status?.chamberLight == nil ? "The printer hasn't reported the light." : nil)
+            }
+            .panelRow()
         }
-        .disabled(disabled)
-        .padding(.vertical, 6)
-        // One light tap each time a move or home starts.
-        .dsHaptic(.impact(weight: .light), trigger: model.pending) { _, new in new != nil }
-    }
-
-    private func jog(_ icon: String, _ label: String, _ delta: @escaping () -> (Float, Float, Float)) -> some View {
-        Button {
-            let (x, y, z) = delta()
-            model.perform("Move") { try await $0.jog(x: x, y: y, z: z) }
-        } label: {
-            Image(systemName: icon).font(.title3).frame(width: 56, height: 56)
-        }
-        .secondaryActionStyle()
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(label)
     }
 }
 
-private struct GcodeConsole: View {
+// MARK: - G-code
+
+private struct GcodePanel: View {
     @Environment(PrinterModel.self) private var model
+    let busy: Bool
     @State private var gcode = ""
     @State private var expanded = false
 
     var body: some View {
-        Section {
-            DisclosureGroup("G-code console", isExpanded: $expanded) {
-                Text("Sends commands straight to the printer. A wrong command can crash the toolhead or overheat parts.")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                TextField("e.g. M500", text: $gcode, axis: .vertical)
-                    .font(.body.monospaced())
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .lineLimit(1...6)
-                Button("Send") {
-                    let text = gcode
-                    model.perform("G-code", success: "Sent") { try await $0.sendGcode(gcode: text) }
-                    gcode = ""
+        Panel("G-code") {
+            DisclosureGroup("Send G-code", isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Goes straight to the printer. A wrong command can crash the toolhead or overheat parts.")
+                        .font(.footnote).foregroundStyle(.orange)
+                    TextField("e.g. M500", text: $gcode, axis: .vertical)
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .lineLimit(1...6)
+                        .textFieldStyle(.roundedBorder)
+                    HStack {
+                        Button("Send") {
+                            let text = gcode
+                            model.perform("G-code", key: "gcode") { try await $0.sendGcode(gcode: text) }
+                            gcode = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(gcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.commandStates["gcode"] == .sending)
+                        Spacer()
+                    }
+                    CommandStatus(key: "gcode")
                 }
-                .disabled(gcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .padding(.top, 8)
             }
+            .panelRow()
         }
     }
 }

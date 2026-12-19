@@ -237,6 +237,8 @@ final class PrinterModel {
         watchAlert = nil
         watchJob = nil
         lastSent = nil
+        homed = false
+        commandStates = [:]
     }
 
     func reconnect() {
@@ -289,31 +291,64 @@ final class PrinterModel {
         let previous = status
         status = snapshot
         if previous?.jobActive == true, !snapshot.jobActive { lastSent = nil }
+        // A print homes and moves the axes itself; the app's record of where
+        // they are no longer holds either way.
+        if previous?.jobActive != snapshot.jobActive { homed = false }
         PrintHistory.shared.observe(previous: previous, current: snapshot)
         onStatusChange?()
     }
 
     // MARK: Commands
 
-    /// Run a printer command with a spinner and a banner on failure.
-    func perform(_ label: String, success: String? = nil,
+    /// Where one control's last command stands. "Confirmed" means the
+    /// printer acknowledged the command, not that the machine has reached
+    /// the state (a heater can be confirmed and still warming up).
+    enum CommandState: Equatable {
+        case sending
+        case confirmed(Date)
+        /// Sent, but the printer hasn't acknowledged it yet.
+        case unverified(Date)
+        case refused(String)
+    }
+
+    /// The last command of each control, by a key such as "nozzle".
+    private(set) var commandStates: [String: CommandState] = [:]
+
+    /// Whether the axes were homed in this connection, so moves know where
+    /// they are. Cleared on disconnect and when a print starts or ends.
+    private(set) var homed = false
+
+    /// Run a printer command with a spinner and a banner on failure. With a
+    /// `key`, the control's state is kept for its own status line, and a
+    /// second press while the first is still sending is ignored.
+    func perform(_ label: String, key: String? = nil, success: String? = nil,
                  _ op: @escaping (PrinterSession) async throws -> CommandResult) {
         guard let session else {
             show(text: "Not connected to the printer", isError: true)
+            if let key { commandStates[key] = .refused("Not connected") }
             return
         }
+        if let key {
+            if commandStates[key] == .sending { return }
+            commandStates[key] = .sending
+        }
         pending = label
+        Diagnostics.shared.note("Command: \(label)")
         Task {
             defer { pending = nil }
             do {
                 let result = try await op(session)
                 switch result {
                 case .confirmed:
-                    if let success { show(text: success, isError: false) }
+                    if let key { commandStates[key] = .confirmed(Date()) }
+                    if key == "home" { homed = true }
+                    if let success, key == nil { show(text: success, isError: false) }
                 case .sent:
-                    show(text: "\(label): sent, waiting for the printer to report it", isError: false)
+                    if let key { commandStates[key] = .unverified(Date()) }
+                    if key == nil { show(text: "\(label): sent, waiting for the printer to report it", isError: false) }
                 }
             } catch {
+                if let key { commandStates[key] = .refused(describe(error)) }
                 show(error)
             }
         }
