@@ -11,6 +11,7 @@ import SwiftUI
 /// once the printer reports it.
 struct ControlsView: View {
     @Environment(PrinterModel.self) private var model
+    @State private var showPlayground = false
 
     var body: some View {
         let s = model.status
@@ -36,6 +37,16 @@ struct ControlsView: View {
         }
         .screenBackground()
         .navigationTitle("Controls")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Playground…", systemImage: "sparkles") { showPlayground = true }
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showPlayground) { PlaygroundView() }
     }
 }
 

@@ -144,6 +144,39 @@ fn rdp(pts: &[BedPoint], tol: f32) -> Vec<BedPoint> {
     pts.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
 }
 
+/// The outline to trace before a print: a rectangle around every part that
+/// isn't skipped, `margin` millimetres out, as a closed path inside the bed.
+/// Empty when no part has a footprint.
+#[uniffi::export]
+pub fn footprint_path(parts: Vec<crate::PlatePart>, margin: f32) -> Vec<BedPoint> {
+    let mut lo = (f32::MAX, f32::MAX);
+    let mut hi = (f32::MIN, f32::MIN);
+    for p in parts.iter().filter(|p| !p.skipped && p.bbox.len() == 4) {
+        if p.bbox.iter().any(|v| !v.is_finite()) {
+            continue;
+        }
+        lo = (lo.0.min(p.bbox[0].min(p.bbox[2])), lo.1.min(p.bbox[1].min(p.bbox[3])));
+        hi = (hi.0.max(p.bbox[0].max(p.bbox[2])), hi.1.max(p.bbox[1].max(p.bbox[3])));
+    }
+    if lo.0 > hi.0 {
+        return Vec::new();
+    }
+    let m = if margin.is_finite() {
+        margin.clamp(0.0, 20.0)
+    } else {
+        0.0
+    };
+    let c = |v: f32| v.clamp(0.0, limits::BED_XY_MM);
+    let (x0, y0, x1, y1) = (c(lo.0 - m), c(lo.1 - m), c(hi.0 + m), c(hi.1 + m));
+    vec![
+        BedPoint { x: x0, y: y0 },
+        BedPoint { x: x1, y: y0 },
+        BedPoint { x: x1, y: y1 },
+        BedPoint { x: x0, y: y1 },
+        BedPoint { x: x0, y: y0 },
+    ]
+}
+
 #[uniffi::export(async_runtime = "tokio")]
 impl PrinterSession {
     /// Relative move at a chosen speed. Refused while a job is loaded.
@@ -252,6 +285,38 @@ mod tests {
 
     fn p(x: f32, y: f32) -> BedPoint {
         BedPoint { x, y }
+    }
+
+    fn part(skipped: bool, bbox: Vec<f32>) -> crate::PlatePart {
+        crate::PlatePart {
+            id: 1,
+            name: "p".into(),
+            skipped,
+            bbox,
+        }
+    }
+
+    #[test]
+    fn footprint_wraps_parts_and_skips_skipped() {
+        let path = footprint_path(
+            vec![
+                part(false, vec![100.0, 100.0, 120.0, 130.0]),
+                part(false, vec![140.0, 90.0, 150.0, 110.0]),
+                part(true, vec![0.0, 0.0, 10.0, 10.0]),
+                part(false, vec![]),
+            ],
+            2.0,
+        );
+        assert_eq!(path.len(), 5);
+        assert_eq!(path[0], p(98.0, 88.0));
+        assert_eq!(path[2], p(152.0, 132.0));
+        assert_eq!(path[4], path[0]);
+        assert!(footprint_path(vec![], 2.0).is_empty());
+        let edge = footprint_path(vec![part(false, vec![0.0, 0.0, 256.0, 256.0])], 5.0);
+        assert!(edge
+            .iter()
+            .all(|q| (0.0..=256.0).contains(&q.x) && (0.0..=256.0).contains(&q.y)));
+        assert!(footprint_path(vec![part(false, vec![f32::NAN, 0.0, 1.0, 1.0])], 1.0).is_empty());
     }
 
     #[test]
