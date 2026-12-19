@@ -195,8 +195,13 @@ struct ExploreView: View {
     }
 
     @ViewBuilder private var otherSites: some View {
-        SectionHeading("More sites",
-                       subtitle: "These sites don't let apps download for you. Open one, tap its Download button, and the file goes straight to the printer.")
+        let q = explore.query.trimmingCharacters(in: .whitespaces)
+        // With a search typed, each row opens that site's own search for it,
+        // so one query covers every site; the sites themselves do the search.
+        SectionHeading(q.isEmpty ? "More sites" : "Search \u{201C}\(q)\u{201D} on more sites",
+                       subtitle: q.isEmpty
+                           ? "These sites don't let apps download for you. Open one, tap its Download button, and the file goes straight to the printer."
+                           : "Each site's results open in the browser. Tap Download on a model there and the file goes straight to the printer.")
         // One grouped surface of plain rows, not twelve separate tiles.
         LazyVGrid(columns: siteColumns, spacing: 0) {
             ForEach(explore.browserSources, id: \.id) { source in
