@@ -10,7 +10,7 @@ final class ScreenTourTests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments = ["-UITestReset", "-UITestSeed",
-                               "-pref.demo.active", "YES",
+                               "-pref.demo.active", "<true/>",
                                "-pref.sidebar.start", "dashboard"]
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
@@ -62,10 +62,15 @@ final class ScreenTourTests: XCTestCase {
     func testTour() {
         shoot("01-dashboard")
         if go(["Camera"]) { shoot("02-camera") }
-        if go(["Controls"]) { shoot("03-controls") }
-        if go(["Maintenance", "Printer"]) { shoot("04-maintenance") }
-        if go(["Explore"]) { shoot("05-explore") }
-        if go(["Library"]) {
+        XCTAssertTrue(go(["Controls"]), "no Controls row")
+        shoot("03-controls")
+        // The device page has been called Printer, Maintenance and Device.
+        XCTAssertTrue(go(["Device", "Maintenance", "Printer"]), "no device row")
+        shoot("04-device")
+        XCTAssertTrue(go(["Explore"]), "no Explore row")
+        shoot("05-explore")
+        XCTAssertTrue(go(["Library"]), "no Library row")
+        do {
             shoot("06-library")
             let tile = app.descendants(matching: .any)["model.Four test cubes"]
             if tile.waitForExistence(timeout: 5) {
@@ -78,13 +83,13 @@ final class ScreenTourTests: XCTestCase {
                 Thread.sleep(forTimeInterval: 1)
             }
         }
-        if go(["CAD"]) {
-            shoot("08-cad")
-            showSidebar()
-        }
-        if go(["Print a file"]) { shoot("09-print-a-file") }
-        if go(["Print queue"]) { shoot("10-queue") }
+        XCTAssertTrue(go(["CAD"]), "no CAD row")
+        shoot("08-cad")
+        showSidebar()
+        XCTAssertTrue(go(["Print queue"]), "no Print queue row")
+        shoot("10-queue")
         if go(["SD card"]) { shoot("11-sd-card") }
-        if go(["Settings"]) { shoot("12-settings") }
+        XCTAssertTrue(go(["Settings"]), "no Settings row")
+        shoot("12-settings")
     }
 }

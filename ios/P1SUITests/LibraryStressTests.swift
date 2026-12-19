@@ -20,8 +20,8 @@ final class LibraryStressTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-UITestReset", "-UITestSeed",
-                               "-pref.demo.active", "YES",
+        app.launchArguments = ["-UITestReset", "-UITestSeed", "-UITestNoCache",
+                               "-pref.demo.active", "<true/>",
                                "-pref.sidebar.start", "library"]
         app.launch()
         XCTAssertTrue(tile(models[0]).waitForExistence(timeout: 30), "the Library didn't show the seeded models")
