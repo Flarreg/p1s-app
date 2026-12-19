@@ -16,6 +16,14 @@ pub mod limits {
     pub const MAX_SKIP_OBJECTS: usize = 256;
     /// The hotend has to be at least this hot before the extruder moves.
     pub const MIN_EXTRUDE_C: f32 = 170.0;
+    /// Toolhead travel in the printer's own coordinates, 0 to this, for X and Y.
+    pub const BED_XY_MM: f32 = 256.0;
+    /// Bed travel for Z, 0 (nozzle at the bed) to this.
+    pub const BED_Z_MM: f32 = 250.0;
+    /// Most points in one traced path (outline check, drawing in the air).
+    pub const MAX_PATH_POINTS: usize = 500;
+    /// How far a traced path may lower the bed first, in millimetres.
+    pub const MAX_PATH_LIFT_MM: f32 = 20.0;
 }
 
 /// Tray numbers in `ams_change_filament`: AMS index × 4 + slot, these two
@@ -33,6 +41,10 @@ pub enum ValidationError {
     BedTooHot(u16),
     #[error("fan speed {0}% is above 100%")]
     FanOutOfRange(u8),
+    #[error("position {0} mm is outside the printer's travel")]
+    OutsideBed(f32),
+    #[error("a path needs 2 to {max} points", max = limits::MAX_PATH_POINTS)]
+    BadPath,
     #[error("move of {0} mm is outside ±{max} mm", max = limits::MAX_MOVE_MM)]
     MoveTooFar(f32),
     #[error("feed rate {0} mm/min is outside 1..={max}", max = limits::MAX_FEED_MM_MIN)]
@@ -109,6 +121,73 @@ impl Light {
         }
     }
 }
+
+/// The printer's own camera checks (`xcam`), as named in its settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum XcamModule {
+    /// Spots a print that has come loose and turned into "spaghetti".
+    Spaghetti,
+    /// Watches the whole print (`printing_monitor`).
+    PrintMonitor,
+    /// Checks the build plate's marker matches the plate type.
+    BuildplateMarker,
+}
+
+impl XcamModule {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Spaghetti => "spaghetti_detector",
+            Self::PrintMonitor => "printing_monitor",
+            Self::BuildplateMarker => "buildplate_marker_detector",
+        }
+    }
+}
+
+/// How readily the printer's camera check pauses a print.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Sensitivity {
+    Low,
+    Medium,
+    High,
+}
+
+impl Sensitivity {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "low" => Self::Low,
+            "medium" | "middle" => Self::Medium,
+            "high" => Self::High,
+            _ => return None,
+        })
+    }
+}
+
+/// The nozzle fitted, as the printer is told in its settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NozzleKind {
+    StainlessSteel,
+    HardenedSteel,
+}
+
+impl NozzleKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::StainlessSteel => "stainless_steel",
+            Self::HardenedSteel => "hardened_steel",
+        }
+    }
+}
+
+/// Nozzle sizes Bambu makes for the P1S.
+pub const NOZZLE_DIAMETERS: [f32; 4] = [0.2, 0.4, 0.6, 0.8];
 
 /// Options for starting a sliced 3MF that is already on the SD card.
 #[derive(Debug, Clone, PartialEq)]
@@ -217,6 +296,40 @@ pub enum Command {
     /// gave them (`identify_id` in the 3MF). The printer can't bring a part
     /// back once it's skipped.
     SkipObjects(Vec<u64>),
+    /// Move to a position in the printer's coordinates (after homing). An
+    /// axis left `None` stays where it is.
+    MoveTo {
+        x: Option<f32>,
+        y: Option<f32>,
+        z: Option<f32>,
+        feed_mm_min: u32,
+    },
+    /// Lower the bed by `lift_mm`, then move the toolhead through these
+    /// points with no filament: an outline check or a drawing in the air.
+    TracePath {
+        points: Vec<(f32, f32)>,
+        lift_mm: f32,
+        feed_mm_min: u32,
+    },
+    /// Turn one of the printer's camera checks on or off.
+    Xcam {
+        module: XcamModule,
+        enabled: bool,
+        /// Pause the print when it triggers (only the spaghetti check has this).
+        pause_print: Option<bool>,
+        sensitivity: Option<Sensitivity>,
+    },
+    /// Tell the printer which nozzle is fitted.
+    SetNozzle {
+        diameter: f32,
+        kind: NozzleKind,
+    },
+    /// The camera's own recording, used for the printer's video.
+    CameraRecording(bool),
+    /// Record a timelapse of every print.
+    CameraTimelapse(bool),
+    /// Flash the chamber light a few times, to find the printer.
+    BlinkLight,
 }
 
 /// A filament description for [`Command::SetTrayFilament`].
@@ -312,6 +425,48 @@ impl Command {
             Self::SkipObjects(ids) if ids.is_empty() || ids.len() > limits::MAX_SKIP_OBJECTS => {
                 Err(ValidationError::BadSkip)
             }
+            Self::MoveTo { x, y, z, feed_mm_min } => {
+                for (v, max) in [(x, limits::BED_XY_MM), (y, limits::BED_XY_MM), (z, limits::BED_Z_MM)] {
+                    if let Some(v) = v {
+                        if !v.is_finite() || *v < 0.0 || *v > max {
+                            return Err(ValidationError::OutsideBed(*v));
+                        }
+                    }
+                }
+                if x.is_none() && y.is_none() && z.is_none() {
+                    return Err(ValidationError::BadPath);
+                }
+                if *feed_mm_min == 0 || *feed_mm_min > limits::MAX_FEED_MM_MIN {
+                    return Err(ValidationError::BadFeed(*feed_mm_min));
+                }
+                Ok(())
+            }
+            Self::TracePath {
+                points,
+                lift_mm,
+                feed_mm_min,
+            } => {
+                if points.len() < 2 || points.len() > limits::MAX_PATH_POINTS {
+                    return Err(ValidationError::BadPath);
+                }
+                for &(x, y) in points {
+                    for v in [x, y] {
+                        if !v.is_finite() || !(0.0..=limits::BED_XY_MM).contains(&v) {
+                            return Err(ValidationError::OutsideBed(v));
+                        }
+                    }
+                }
+                if !lift_mm.is_finite() || *lift_mm < 0.0 || *lift_mm > limits::MAX_PATH_LIFT_MM {
+                    return Err(ValidationError::MoveTooFar(*lift_mm));
+                }
+                if *feed_mm_min == 0 || *feed_mm_min > limits::MAX_FEED_MM_MIN {
+                    return Err(ValidationError::BadFeed(*feed_mm_min));
+                }
+                Ok(())
+            }
+            Self::SetNozzle { diameter, .. } if !NOZZLE_DIAMETERS.iter().any(|d| (d - diameter).abs() < 0.001) => {
+                Err(ValidationError::BadFilament("nozzle size"))
+            }
             Self::StartPrint(o) => {
                 if o.plate == 0 {
                     return Err(ValidationError::BadPlate);
@@ -339,6 +494,8 @@ impl Command {
             | Self::SetFan(..)
             | Self::Home
             | Self::Move { .. }
+            | Self::MoveTo { .. }
+            | Self::TracePath { .. }
             | Self::Extrude(_)
             | Self::Gcode(_) => "gcode_line",
             Self::ChangeFilament { .. } => "ams_change_filament",
@@ -346,7 +503,11 @@ impl Command {
             Self::AmsSettings { .. } => "ams_user_setting",
             Self::PrintOption { .. } => "print_option",
             Self::Calibrate { .. } => "calibration",
-            Self::SetLight(..) => "ledctrl",
+            Self::SetLight(..) | Self::BlinkLight => "ledctrl",
+            Self::Xcam { .. } => "xcam_control_set",
+            Self::SetNozzle { .. } => "set_accessories",
+            Self::CameraRecording(_) => "ipcam_record_set",
+            Self::CameraTimelapse(_) => "ipcam_timelapse",
             Self::StartPrint(_) => "project_file",
             Self::SkipObjects(_) => "skip_objects",
         }
@@ -454,6 +615,79 @@ impl Command {
             Self::SkipObjects(ids) => {
                 json!({"print": {"sequence_id": seq, "command": "skip_objects", "obj_list": ids}})
             }
+            Self::MoveTo { x, y, z, feed_mm_min } => {
+                let mut axes = String::new();
+                for (name, v) in [("X", x), ("Y", y), ("Z", z)] {
+                    if let Some(v) = v {
+                        axes.push_str(&format!(" {name}{}", fmt_mm(*v)));
+                    }
+                }
+                gcode(format!("M211 S\nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG90\nG1{axes} F{feed_mm_min}\nM1002 pop_ref_mode\nM211 R"))
+            }
+            Self::TracePath {
+                points,
+                lift_mm,
+                feed_mm_min,
+            } => {
+                let mut g = String::from("M211 S\nM211 X1 Y1 Z1\nM1002 push_ref_mode\n");
+                if *lift_mm > 0.0 {
+                    g.push_str(&format!("G91\nG1 Z{} F600\n", fmt_mm(*lift_mm)));
+                }
+                g.push_str("G90\n");
+                for (x, y) in points {
+                    g.push_str(&format!("G1 X{} Y{} F{feed_mm_min}\n", fmt_mm(*x), fmt_mm(*y)));
+                }
+                g.push_str("M1002 pop_ref_mode\nM211 R");
+                gcode(g)
+            }
+            Self::Xcam {
+                module,
+                enabled,
+                pause_print,
+                sensitivity,
+            } => {
+                let mut body = json!({
+                    "sequence_id": seq,
+                    "command": "xcam_control_set",
+                    "module_name": module.name(),
+                    "control": enabled,
+                    "enable": enabled,
+                });
+                if let Some(p) = pause_print {
+                    body["print_halt"] = json!(p);
+                }
+                if let Some(s) = sensitivity {
+                    body["halt_print_sensitivity"] = json!(s.name());
+                }
+                json!({ "xcam": body })
+            }
+            Self::SetNozzle { diameter, kind } => json!({"system": {
+                "sequence_id": seq,
+                "command": "set_accessories",
+                "accessory_type": "nozzle",
+                "nozzle_diameter": (diameter * 10.0).round() / 10.0,
+                "nozzle_type": kind.name()
+            }}),
+            Self::CameraRecording(on) => json!({"camera": {
+                "sequence_id": seq,
+                "command": "ipcam_record_set",
+                "control": if *on { "enable" } else { "disable" }
+            }}),
+            Self::CameraTimelapse(on) => json!({"camera": {
+                "sequence_id": seq,
+                "command": "ipcam_timelapse",
+                "control": if *on { "enable" } else { "disable" }
+            }}),
+            Self::BlinkLight => json!({"system": {
+                "sequence_id": seq,
+                "command": "ledctrl",
+                "led_node": "chamber_light",
+                "led_mode": "flashing",
+                "led_on_time": 300,
+                "led_off_time": 300,
+                "loop_times": 5,
+                "interval_time": 0
+            }}),
             Self::StartPrint(o) => {
                 let job = o.job_name.clone().unwrap_or_else(|| file_stem(&o.file));
                 let url = o
@@ -601,6 +835,108 @@ mod tests {
         .to_json(1);
         let p = v["print"]["param"].as_str().unwrap();
         assert!(p.contains("G91\nG1 X10 Y-2.5 F3000\n"), "{p}");
+    }
+
+    #[test]
+    fn move_to_and_paths() {
+        let v = Command::MoveTo {
+            x: Some(128.0),
+            y: None,
+            z: Some(10.0),
+            feed_mm_min: 6000,
+        }
+        .to_json(2);
+        let p = v["print"]["param"].as_str().unwrap();
+        assert!(p.contains("G90\nG1 X128 Z10 F6000\n"), "{p}");
+        assert!(p.contains("M211 X1 Y1 Z1"), "soft limits on: {p}");
+        assert!(Command::MoveTo {
+            x: Some(-1.0),
+            y: None,
+            z: None,
+            feed_mm_min: 6000
+        }
+        .validate()
+        .is_err());
+        assert!(Command::MoveTo {
+            x: None,
+            y: Some(257.0),
+            z: None,
+            feed_mm_min: 6000
+        }
+        .validate()
+        .is_err());
+        assert!(Command::MoveTo {
+            x: None,
+            y: None,
+            z: None,
+            feed_mm_min: 6000
+        }
+        .validate()
+        .is_err());
+        assert!(Command::MoveTo {
+            x: Some(f32::NAN),
+            y: None,
+            z: None,
+            feed_mm_min: 6000
+        }
+        .validate()
+        .is_err());
+
+        let t = Command::TracePath {
+            points: vec![(10.0, 10.0), (50.0, 10.0), (50.0, 40.0)],
+            lift_mm: 5.0,
+            feed_mm_min: 3000,
+        };
+        t.validate().unwrap();
+        let p = t.to_json(3)["print"]["param"].as_str().unwrap().to_string();
+        assert!(p.contains("G91\nG1 Z5 F600\nG90\nG1 X10 Y10 F3000\n"), "{p}");
+        assert!(!p.contains(" E"), "never extrudes: {p}");
+        let one = Command::TracePath {
+            points: vec![(1.0, 1.0)],
+            lift_mm: 5.0,
+            feed_mm_min: 3000,
+        };
+        assert!(one.validate().is_err());
+        let far = Command::TracePath {
+            points: vec![(1.0, 1.0), (300.0, 1.0)],
+            lift_mm: 5.0,
+            feed_mm_min: 3000,
+        };
+        assert!(far.validate().is_err());
+        let deep = Command::TracePath {
+            points: vec![(1.0, 1.0), (2.0, 1.0)],
+            lift_mm: 50.0,
+            feed_mm_min: 3000,
+        };
+        assert!(deep.validate().is_err());
+    }
+
+    #[test]
+    fn printer_settings_commands() {
+        let v = Command::Xcam {
+            module: XcamModule::Spaghetti,
+            enabled: true,
+            pause_print: Some(true),
+            sensitivity: Some(Sensitivity::High),
+        }
+        .to_json(5);
+        assert_eq!(v["xcam"]["command"], "xcam_control_set");
+        assert_eq!(v["xcam"]["module_name"], "spaghetti_detector");
+        assert_eq!(v["xcam"]["halt_print_sensitivity"], "high");
+        let n = Command::SetNozzle {
+            diameter: 0.6,
+            kind: NozzleKind::HardenedSteel,
+        };
+        n.validate().unwrap();
+        assert_eq!(n.to_json(6)["system"]["nozzle_type"], "hardened_steel");
+        assert!(Command::SetNozzle {
+            diameter: 0.5,
+            kind: NozzleKind::StainlessSteel
+        }
+        .validate()
+        .is_err());
+        assert_eq!(Command::CameraTimelapse(true).to_json(7)["camera"]["control"], "enable");
+        assert_eq!(Command::BlinkLight.to_json(8)["system"]["led_mode"], "flashing");
     }
 
     #[test]

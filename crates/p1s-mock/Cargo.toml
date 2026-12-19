@@ -37,3 +37,4 @@ jpeg-encoder = "0.6"
 
 [dev-dependencies]
 toolpath.workspace = true
+bambu-proto.workspace = true

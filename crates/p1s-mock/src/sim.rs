@@ -177,6 +177,26 @@ pub struct SimState {
     /// Print options: recover from step loss, switch to a matching spool when one runs out.
     pub auto_recovery: bool,
     pub auto_switch_filament: bool,
+    /// The toolhead's position and whether the axes were homed. The demo
+    /// puts the toolhead at the bed centre, 10 mm up, after `G28`; a real
+    /// P1S doesn't report its position at all.
+    pub homed: bool,
+    pub pos: [f32; 3],
+    /// `G91` relative moves on; `M1002 push_ref_mode` saves it.
+    relative: bool,
+    saved_relative: Vec<bool>,
+    /// Moves cut short at the edge of travel (soft limits), for tests.
+    pub clamped_moves: u32,
+    pub nozzle_diameter: f32,
+    pub nozzle_type: String,
+    pub camera_recording: bool,
+    pub camera_timelapse: bool,
+    /// Spaghetti check on, pause on trigger, sensitivity.
+    pub xcam_spaghetti: bool,
+    pub xcam_pause: bool,
+    pub xcam_sensitivity: String,
+    /// Times the chamber light was asked to flash.
+    pub light_flashes: u32,
     /// What the demo camera shows going wrong.
     pub visual: Option<VisualFailure>,
     /// Timelapse frames of the running demo job, one per percent.
@@ -230,6 +250,19 @@ impl SimState {
             ams_flags: [true, false, true],
             auto_recovery: true,
             auto_switch_filament: false,
+            homed: false,
+            pos: [0.0, 0.0, 0.0],
+            relative: false,
+            saved_relative: Vec::new(),
+            clamped_moves: 0,
+            nozzle_diameter: 0.4,
+            nozzle_type: "stainless_steel".into(),
+            camera_recording: true,
+            camera_timelapse: false,
+            xcam_spaghetti: true,
+            xcam_pause: true,
+            xcam_sensitivity: "medium".into(),
+            light_flashes: 0,
             visual: None,
             timelapse: Vec::new(),
             demo: false,
@@ -362,6 +395,21 @@ impl SimState {
         v
     }
 
+    fn ipcam_json(&self) -> Value {
+        let on = |b: bool| if b { "enable" } else { "disable" };
+        json!({"ipcam_record": on(self.camera_recording), "timelapse": on(self.camera_timelapse), "resolution": "720p"})
+    }
+
+    fn xcam_json(&self) -> Value {
+        json!({
+            "spaghetti_detector": self.xcam_spaghetti,
+            "printing_monitor": self.xcam_spaghetti,
+            "print_halt": self.xcam_pause,
+            "halt_print_sensitivity": self.xcam_sensitivity,
+            "buildplate_marker_detector": false,
+        })
+    }
+
     fn external_json(&self) -> Value {
         match &self.external {
             Some(t) => json!({
@@ -386,9 +434,10 @@ impl SimState {
             "sequence_id": "0",
             "sdcard": true,
             "wifi_signal": "-48dBm",
-            "nozzle_diameter": "0.4",
-            "nozzle_type": "stainless_steel",
-            "ipcam": {"ipcam_record": "enable", "timelapse": "disable", "resolution": "720p"},
+            "nozzle_diameter": format!("{:.1}", self.nozzle_diameter),
+            "nozzle_type": self.nozzle_type,
+            "ipcam": self.ipcam_json(),
+            "xcam": self.xcam_json(),
             "ams": self.ams_json(),
             "vt_tray": self.external_json()
         });
@@ -602,15 +651,82 @@ impl SimState {
             }
         }
         if let Some(sys) = req.get("system") {
-            if sys.get("command").and_then(Value::as_str) == Some("ledctrl") {
-                if sys.get("led_node").and_then(Value::as_str) == Some("chamber_light") {
-                    self.chamber_light = sys.get("led_mode").and_then(Value::as_str) == Some("on");
+            let command = sys.get("command").and_then(Value::as_str).unwrap_or("");
+            let mut result: Result<(), String> = Ok(());
+            match command {
+                "ledctrl" => {
+                    if sys.get("led_node").and_then(Value::as_str) == Some("chamber_light") {
+                        match sys.get("led_mode").and_then(Value::as_str) {
+                            Some("flashing") => self.light_flashes += 1,
+                            mode => self.chamber_light = mode == Some("on"),
+                        }
+                    }
                 }
-                let mut ack = sys.clone();
-                ack["result"] = json!("success");
-                out.push(json!({"system": ack}));
-                out.push(json!({"print": self.delta()}));
+                "set_accessories" => {
+                    let d = sys.get("nozzle_diameter").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    let t = sys.get("nozzle_type").and_then(Value::as_str).unwrap_or("");
+                    if ![0.2, 0.4, 0.6, 0.8].iter().any(|x: &f32| (x - d).abs() < 0.01) {
+                        result = Err("unsupported nozzle diameter".into());
+                    } else if !matches!(t, "stainless_steel" | "hardened_steel") {
+                        result = Err("unsupported nozzle type".into());
+                    } else {
+                        self.nozzle_diameter = d;
+                        self.nozzle_type = t.into();
+                    }
+                }
+                _ => result = Err(format!("unknown command {command}")),
             }
+            let mut ack = sys.clone();
+            ack["result"] = json!(if result.is_ok() { "success" } else { "fail" });
+            if let Err(reason) = result {
+                ack["reason"] = json!(reason);
+            }
+            out.push(json!({"system": ack}));
+            let mut d = self.delta();
+            d["nozzle_diameter"] = json!(format!("{:.1}", self.nozzle_diameter));
+            d["nozzle_type"] = json!(self.nozzle_type);
+            out.push(json!({"print": d}));
+        }
+        if let Some(cam) = req.get("camera") {
+            let command = cam.get("command").and_then(Value::as_str).unwrap_or("");
+            let on = cam.get("control").and_then(Value::as_str) == Some("enable");
+            let ok = match command {
+                "ipcam_record_set" => {
+                    self.camera_recording = on;
+                    true
+                }
+                "ipcam_timelapse" => {
+                    self.camera_timelapse = on;
+                    true
+                }
+                _ => false,
+            };
+            let mut ack = cam.clone();
+            ack["result"] = json!(if ok { "success" } else { "fail" });
+            out.push(json!({"camera": ack}));
+            let mut d = self.delta();
+            d["ipcam"] = self.ipcam_json();
+            out.push(json!({"print": d}));
+        }
+        if let Some(x) = req.get("xcam") {
+            let ok = x.get("command").and_then(Value::as_str) == Some("xcam_control_set");
+            if ok && x.get("module_name").and_then(Value::as_str) == Some("spaghetti_detector") {
+                if let Some(on) = x.get("enable").and_then(Value::as_bool) {
+                    self.xcam_spaghetti = on;
+                }
+                if let Some(p) = x.get("print_halt").and_then(Value::as_bool) {
+                    self.xcam_pause = p;
+                }
+                if let Some(s) = x.get("halt_print_sensitivity").and_then(Value::as_str) {
+                    self.xcam_sensitivity = s.into();
+                }
+            }
+            let mut ack = x.clone();
+            ack["result"] = json!(if ok { "success" } else { "fail" });
+            out.push(json!({"xcam": ack}));
+            let mut d = self.delta();
+            d["xcam"] = self.xcam_json();
+            out.push(json!({"print": d}));
         }
         if let Some(print) = req.get("print") {
             let command = print.get("command").and_then(Value::as_str).unwrap_or("");
@@ -841,6 +957,7 @@ impl SimState {
     }
 
     fn gcode(&mut self, line: &str) {
+        let line = line.split(';').next().unwrap_or("").trim();
         let mut words = line.split_whitespace();
         let Some(cmd) = words.next() else { return };
         let arg = |prefix: char, line: &str| -> Option<f32> {
@@ -856,6 +973,31 @@ impl SimState {
                 let s = arg('S', line).unwrap_or(0.0);
                 if (1..=3).contains(&fan) {
                     self.fans[fan - 1] = ((s / 255.0) * 15.0).round().clamp(0.0, 15.0) as u32;
+                }
+            }
+            "G28" => {
+                self.homed = true;
+                self.pos = [128.0, 128.0, 10.0];
+            }
+            "G90" => self.relative = false,
+            "G91" => self.relative = true,
+            "M1002" => match words.next() {
+                Some("push_ref_mode") => self.saved_relative.push(self.relative),
+                Some("pop_ref_mode") => self.relative = self.saved_relative.pop().unwrap_or(false),
+                _ => {}
+            },
+            "G0" | "G1" if self.homed => {
+                let max = [256.0, 256.0, 250.0];
+                for (i, axis) in ['X', 'Y', 'Z'].into_iter().enumerate() {
+                    if let Some(v) = arg(axis, line) {
+                        let want = if self.relative { self.pos[i] + v } else { v };
+                        // Soft limits: the printer stops at the edge of travel.
+                        let got = want.clamp(0.0, max[i]);
+                        if (got - want).abs() > 1e-3 {
+                            self.clamped_moves += 1;
+                        }
+                        self.pos[i] = got;
+                    }
                 }
             }
             _ => {}
@@ -1035,5 +1177,108 @@ mod handy_tests {
         assert!(name.ends_with(".avi"));
         let frames = crate::avi::read(avi).unwrap();
         assert!(frames.frames.len() >= 90, "{} frames", frames.frames.len());
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+
+    fn send(s: &mut SimState, v: Value) -> Vec<Value> {
+        s.handle(&v)
+    }
+
+    #[test]
+    fn moves_need_homing_and_stay_inside_travel() {
+        let mut s = SimState::new();
+        let jog = |x: f32| {
+            bambu_proto::Command::Move {
+                x,
+                y: 0.0,
+                z: 0.0,
+                feed_mm_min: 3000,
+            }
+            .to_json(1)
+        };
+        send(&mut s, jog(10.0));
+        assert_eq!(s.pos, [0.0, 0.0, 0.0], "no move before homing");
+        send(&mut s, bambu_proto::Command::Home.to_json(2));
+        assert!(s.homed);
+        for _ in 0..40 {
+            send(&mut s, jog(10.0));
+        }
+        assert_eq!(s.pos[0], 256.0, "stopped at the edge");
+        assert!(s.clamped_moves > 0);
+        // Relative mode doesn't leak into later absolute moves.
+        send(
+            &mut s,
+            bambu_proto::Command::MoveTo {
+                x: Some(20.0),
+                y: Some(30.0),
+                z: None,
+                feed_mm_min: 6000,
+            }
+            .to_json(3),
+        );
+        assert_eq!(s.pos, [20.0, 30.0, 10.0]);
+    }
+
+    #[test]
+    fn trace_path_lifts_then_visits_points() {
+        let mut s = SimState::new();
+        send(&mut s, bambu_proto::Command::Home.to_json(1));
+        let t = bambu_proto::Command::TracePath {
+            points: vec![(10.0, 10.0), (60.0, 10.0), (60.0, 40.0)],
+            lift_mm: 5.0,
+            feed_mm_min: 3000,
+        };
+        send(&mut s, t.to_json(2));
+        assert_eq!(s.pos, [60.0, 40.0, 15.0]);
+    }
+
+    #[test]
+    fn printer_settings_round_trip() {
+        let mut s = SimState::new();
+        let out = send(
+            &mut s,
+            bambu_proto::Command::SetNozzle {
+                diameter: 0.6,
+                kind: bambu_proto::NozzleKind::HardenedSteel,
+            }
+            .to_json(1),
+        );
+        assert_eq!(s.nozzle_type, "hardened_steel");
+        assert!(out.iter().any(|m| m["system"]["result"] == "success"));
+        let status = bambu_proto::PrinterStatus::from_value(&out.last().unwrap()["print"]);
+        assert_eq!(status.nozzle_diameter.as_deref(), Some("0.6"));
+
+        let bad = send(
+            &mut s,
+            json!({"system": {"command": "set_accessories", "nozzle_diameter": 0.5, "nozzle_type": "brass"}}),
+        );
+        assert!(bad.iter().any(|m| m["system"]["result"] == "fail"));
+        assert_eq!(s.nozzle_diameter, 0.6, "refused change leaves it as it was");
+
+        let out = send(&mut s, bambu_proto::Command::CameraTimelapse(true).to_json(2));
+        let status = bambu_proto::PrinterStatus::from_value(&out.last().unwrap()["print"]);
+        assert_eq!(status.timelapse, Some(true));
+
+        let out = send(
+            &mut s,
+            bambu_proto::Command::Xcam {
+                module: bambu_proto::XcamModule::Spaghetti,
+                enabled: false,
+                pause_print: Some(false),
+                sensitivity: Some(bambu_proto::Sensitivity::Low),
+            }
+            .to_json(3),
+        );
+        let status = bambu_proto::PrinterStatus::from_value(&out.last().unwrap()["print"]);
+        assert_eq!(status.xcam.spaghetti, Some(false));
+        assert_eq!(status.xcam.sensitivity, Some(bambu_proto::Sensitivity::Low));
+
+        send(&mut s, bambu_proto::Command::BlinkLight.to_json(4));
+        assert_eq!(s.light_flashes, 1);
+        assert!(s.chamber_light, "flashing doesn't switch the light off");
     }
 }

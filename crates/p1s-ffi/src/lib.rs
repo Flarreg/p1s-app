@@ -26,8 +26,12 @@ use tokio::task::JoinHandle;
 uniffi::setup_scaffolding!();
 
 mod handy;
+mod music;
+mod remote;
 mod watch;
 pub use handy::*;
+pub use music::*;
+pub use remote::*;
 pub use watch::*;
 
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
@@ -309,6 +313,13 @@ pub struct StatusSnapshot {
     pub ams_read_on_insert: Option<bool>,
     pub ams_read_at_power_on: Option<bool>,
     pub ams_estimate_remaining: Option<bool>,
+    /// `stainless_steel` or `hardened_steel`, as the printer reports it.
+    pub nozzle_type: Option<String>,
+    pub camera_recording: Option<bool>,
+    /// The printer's own spaghetti check: on, pauses the print, how sensitive.
+    pub spaghetti_detection: Option<bool>,
+    pub spaghetti_pauses_print: Option<bool>,
+    pub spaghetti_sensitivity: Option<DetectionSensitivity>,
 }
 
 fn tray(index: u32, t: &AmsTray) -> Tray {
@@ -416,6 +427,11 @@ impl StatusSnapshot {
             ams_read_on_insert: s.ams_settings.insert_detect,
             ams_read_at_power_on: s.ams_settings.power_on_detect,
             ams_estimate_remaining: s.ams_settings.remain_estimate,
+            nozzle_type: s.nozzle_type.clone().filter(|t| !t.is_empty()),
+            camera_recording: s.camera_recording,
+            spaghetti_detection: s.xcam.spaghetti,
+            spaghetti_pauses_print: s.xcam.pause_print,
+            spaghetti_sensitivity: s.xcam.sensitivity.map(DetectionSensitivity::from),
         }
     }
 }

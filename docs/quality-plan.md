@@ -111,3 +111,18 @@ on a real P1S.
   printer only.
 - Testing on the owner's iPad; only the simulator.
 - The owner's own crash log, unless they send it.
+
+## Round 19 order (agreed 2026-12-19)
+
+1. Library crash: stress tests on the old and new code, fix from evidence.
+2. Compile and fix everything written unbuilt (docs/unbuilt.md), plus open review findings.
+3. Overhaul sweep: CAD workspace, controls, AMS, iPad layouts.
+4. Navigation and search: a settings gear and the connection status at the bottom of the sidebar, low-traffic pages in the footer or menus, one shared search (typed scope chips, grouped results, typo-tolerant, "related to this") on every content-heavy tab.
+5. Remaining Bambu Handy gaps.
+6. Settings: about ten times more options, searchable, Advanced sections, reset per setting and per group, a warning and a confirm step on every risky one.
+7. The 12 new features. Jog pad, footprint trace, air drawing and motor music live in a tucked-away Playground or inside Controls; filament helpers, maintenance moves and macros in Controls and Maintenance.
+8. Rewrite all in-app text to sound like a person who knows printers.
+9. Break-it and speed tests against A14-level targets (screen open, model shown, frame rate, tap feedback, memory); fix everything found. Simulator timings are an optimistic stand-in for a real iPad 10th gen.
+10. Final bug sweep, then the .ipa.
+
+Throughout: no AI look, no clutter, every control labelled with units and current and target values, visible feedback, warnings before risky actions, honest about what was only simulated, one reviewer at a time, keep the repo low-key.

@@ -143,6 +143,16 @@ pub struct AmsUnit {
     pub trays: Vec<AmsTray>,
 }
 
+/// The printer's camera checks. `None`: the printer hasn't said.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct XcamStatus {
+    pub spaghetti: Option<bool>,
+    pub print_monitor: Option<bool>,
+    pub buildplate_marker: Option<bool>,
+    pub pause_print: Option<bool>,
+    pub sensitivity: Option<crate::Sensitivity>,
+}
+
 /// A typed, lenient view over the merged status.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PrinterStatus {
@@ -174,6 +184,10 @@ pub struct PrinterStatus {
     pub wifi_signal: Option<String>,
     pub nozzle_diameter: Option<String>,
     pub nozzle_type: Option<String>,
+    /// The camera's own recording (`ipcam.ipcam_record`).
+    pub camera_recording: Option<bool>,
+    /// The printer's camera checks, as it last reported them.
+    pub xcam: XcamStatus,
 
     pub print_error: Option<PrintError>,
     pub hms: Vec<HmsCode>,
@@ -228,6 +242,17 @@ impl PrinterStatus {
             wifi_signal: string(v, "wifi_signal"),
             nozzle_diameter: string(v, "nozzle_diameter"),
             nozzle_type: string(v, "nozzle_type"),
+            camera_recording: v.get("ipcam").and_then(|c| boolean(c, "ipcam_record")),
+            xcam: v
+                .get("xcam")
+                .map(|x| XcamStatus {
+                    spaghetti: boolean(x, "spaghetti_detector"),
+                    print_monitor: boolean(x, "printing_monitor"),
+                    buildplate_marker: boolean(x, "buildplate_marker_detector"),
+                    pause_print: boolean(x, "print_halt"),
+                    sensitivity: string(x, "halt_print_sensitivity").and_then(|s| crate::Sensitivity::parse(&s)),
+                })
+                .unwrap_or_default(),
 
             print_error: uint(v, "print_error").filter(|&e| e != 0).map(PrintError),
             hms: v
