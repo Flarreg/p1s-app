@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   ui-tests:
     runs-on: macos-15
@@ -31,6 +31,23 @@ jobs:
           tar -xzf "$RUNNER_TEMP/occt-iossim.tar.gz" -C ios/Frameworks
           rm -rf ios/Frameworks/occt && mv ios/Frameworks/occt-iossim ios/Frameworks/occt
       - run: scripts/test-ios.sh
+      - name: Publish the screenshots and log as a release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p shots
+          if [ -d ios/build/tests.xcresult ]; then
+            xcrun xcresulttool export attachments --path ios/build/tests.xcresult --output-path shots || true
+          fi
+          ls shots | head -50
+          (cd shots && zip -qr ../ui-screens.zip .) || true
+          tag="ui-results-${GITHUB_REF_NAME//\//-}"
+          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          files=(ios/build/test.log)
+          [ -f ui-screens.zip ] && files+=(ui-screens.zip)
+          gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --prerelease \
+            --title "UI test results ($GITHUB_REF_NAME)" --notes "Built from ${GITHUB_SHA::7}."
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v4
