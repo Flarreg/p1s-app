@@ -252,6 +252,7 @@ private struct MotionPanel: View {
     let busy: Bool
     @State private var step = Float(SettingsRegistry.string(SettingKey.jogStep)) ?? 10
     @State private var confirmHome = false
+    @State private var showRemote = false
 
     private var canMove: Bool { !busy && model.homed }
 
@@ -301,11 +302,17 @@ private struct MotionPanel: View {
                 .frame(maxWidth: .infinity)
                 .disabled(!canMove)
                 CommandStatus(key: "move")
-                Text("Z moves at most 10 mm at a time. Y+ moves the toolhead to the back, Z+ lowers the bed.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    Text("Z moves at most 10 mm at a time. Y+ moves the toolhead to the back, Z+ lowers the bed.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remote control", systemImage: "dpad") { showRemote = true }
+                        .help("Bigger jog pad you can hold, go-to points and arrow keys")
+                }
             }
             .panelRow()
         }
+        .fullScreenCover(isPresented: $showRemote) { RemoteControlView() }
     }
 
     private func jog(_ axis: String, _ name: String, _ d: (Float, Float, Float)) -> some View {

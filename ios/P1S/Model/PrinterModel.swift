@@ -238,6 +238,7 @@ final class PrinterModel {
         watchJob = nil
         lastSent = nil
         homed = false
+        toolhead = .unknown
         commandStates = [:]
     }
 
@@ -293,7 +294,10 @@ final class PrinterModel {
         if previous?.jobActive == true, !snapshot.jobActive { lastSent = nil }
         // A print homes and moves the axes itself; the app's record of where
         // they are no longer holds either way.
-        if previous?.jobActive != snapshot.jobActive { homed = false }
+        if previous?.jobActive != snapshot.jobActive {
+            homed = false
+            toolhead = .unknown
+        }
         PrintHistory.shared.observe(previous: previous, current: snapshot)
         onStatusChange?()
     }
@@ -318,10 +322,42 @@ final class PrinterModel {
     /// they are. Cleared on disconnect and when a print starts or ends.
     private(set) var homed = false
 
+    /// Where the toolhead is, as far as the app knows. The P1S doesn't
+    /// report its position, so an axis is only known after a move to a
+    /// position (Go to), and relative moves are added to it from there.
+    /// The printer's own soft limits stop moves at the edge, so a known
+    /// axis is clamped to the travel as well.
+    struct Toolhead: Equatable {
+        var x: Double?
+        var y: Double?
+        var z: Double?
+        static let unknown = Toolhead()
+    }
+    private(set) var toolhead = Toolhead.unknown
+
+    /// Note a move the printer accepted.
+    func noteMove(relative d: (Double, Double, Double)? = nil, to p: (Double?, Double?, Double?)? = nil) {
+        let travel = printerTravel()
+        func clamp(_ v: Double, _ hi: Float) -> Double { min(max(v, 0), Double(hi)) }
+        var t = toolhead
+        if let d {
+            t.x = t.x.map { clamp($0 + d.0, travel.xMax) }
+            t.y = t.y.map { clamp($0 + d.1, travel.yMax) }
+            t.z = t.z.map { clamp($0 + d.2, travel.zMax) }
+        }
+        if let p {
+            if let x = p.0 { t.x = clamp(x, travel.xMax) }
+            if let y = p.1 { t.y = clamp(y, travel.yMax) }
+            if let z = p.2 { t.z = clamp(z, travel.zMax) }
+        }
+        toolhead = t
+    }
+
     /// Run a printer command with a spinner and a banner on failure. With a
     /// `key`, the control's state is kept for its own status line, and a
     /// second press while the first is still sending is ignored.
     func perform(_ label: String, key: String? = nil, success: String? = nil,
+                 then: (@MainActor () -> Void)? = nil,
                  _ op: @escaping (PrinterSession) async throws -> CommandResult) {
         guard let session else {
             show(text: "Not connected to the printer", isError: true)
@@ -340,10 +376,14 @@ final class PrinterModel {
             defer { if key == nil { pending = nil } }
             do {
                 let result = try await op(session)
+                then?()
                 switch result {
                 case .confirmed:
                     if let key { commandStates[key] = .confirmed(Date()) }
-                    if key == "home" { homed = true }
+                    if key == "home" {
+                        homed = true
+                        toolhead = .unknown
+                    }
                     if let success, key == nil { show(text: success, isError: false) }
                 case .sent:
                     if let key { commandStates[key] = .unverified(Date()) }
