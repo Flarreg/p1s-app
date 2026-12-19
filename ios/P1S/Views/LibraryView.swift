@@ -369,7 +369,7 @@ private struct ModelDetail: View {
                     .padding(wide ? EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
                                   : EdgeInsets(top: 16, leading: 16, bottom: 8, trailing: 16))
                     .frame(width: wide ? geo.size.width * 0.6 : nil)
-                Divider()
+                if wide { Divider() }
                 options
             }
         }

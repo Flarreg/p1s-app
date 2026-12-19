@@ -535,6 +535,24 @@ private struct SidebarSettings: View {
     private var order: [Router.Section] { Prefs.sectionOrder(orderRaw) }
     private var hidden: Set<Router.Section> { Prefs.hiddenSections(hiddenRaw) }
 
+    private func row(_ section: Router.Section) -> some View {
+        Toggle(isOn: visibility(section)) {
+            Label(section.title, systemImage: section.icon)
+        }
+        .disabled(Router.Section.alwaysShown.contains(section))
+    }
+
+    /// Reorders one group and writes the full order back, other groups and
+    /// Settings unchanged.
+    private func move(in group: Router.Section.Group, from: IndexSet, to: Int) {
+        var moved = order.filter { $0.group == group }
+        moved.move(fromOffsets: from, toOffset: to)
+        let full = Router.Section.Group.allCases.flatMap { g in
+            g == group ? moved : order.filter { $0.group == g }
+        } + order.filter { $0.group == nil }
+        orderRaw = full.map(\.rawValue).joined(separator: ",")
+    }
+
     var body: some View {
         Form {
             Section {
@@ -545,22 +563,21 @@ private struct SidebarSettings: View {
                 Text("The screen the app shows when it starts.")
             }
 
-            Section {
-                ForEach(order) { section in
-                    Toggle(isOn: visibility(section)) {
-                        Label(section.title, systemImage: section.icon)
+            // One list per sidebar group, so a drag can only reorder within
+            // the group it is in, which is the order the sidebar uses.
+            ForEach(Router.Section.Group.allCases, id: \.self) { group in
+                Section {
+                    ForEach(order.filter { $0.group == group }) { section in
+                        row(section)
                     }
-                    .disabled(Router.Section.alwaysShown.contains(section))
+                    .onMove { from, to in move(in: group, from: from, to: to) }
+                } header: {
+                    Text(group.title)
+                } footer: {
+                    if group == Router.Section.Group.allCases.last {
+                        Text("Drag to reorder within a group. Dashboard and Settings always stay in the sidebar.")
+                    }
                 }
-                .onMove { from, to in
-                    var list = order
-                    list.move(fromOffsets: from, toOffset: to)
-                    orderRaw = list.map(\.rawValue).joined(separator: ",")
-                }
-            } header: {
-                Text("Sections")
-            } footer: {
-                Text("Drag to reorder. Dashboard and Settings always stay in the sidebar.")
             }
 
             Section {

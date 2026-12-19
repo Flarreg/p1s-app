@@ -29,6 +29,8 @@ struct CadViewport: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
+        // Set explicitly: the edge shader's depth nudge assumes reversed depth.
+        view.usesReverseZ = true
         context.coordinator.setUp(in: view)
         view.isAccessibilityElement = true
         view.accessibilityIdentifier = "cad.viewport"
@@ -730,8 +732,10 @@ struct CadViewport: UIViewRepresentable {
         float2 dir = len > 1e-5 ? d / len : float2(1.0, 0.0);
         float2 n = float2(-dir.y, dir.x);
         a.xy += n * _geometry.texcoords[0].x * lineWidth / vp * a.w;
-        // A little toward the camera, so edges don't sink into their faces.
-        a.z -= 0.0004 * a.w;
+        // About 0.1% of the distance toward the camera, so edges don't sink
+        // into their faces. The view uses reversed depth (near is 1, far
+        // is 0), so a larger z is nearer.
+        a.z *= 1.001;
         _geometry.position = scn_node.inverseModelViewProjectionTransform * a;
         """
 
