@@ -354,6 +354,8 @@ private struct ExtruderPanel: View {
     private static let minimum: Float = 170
     private var hotEnough: Bool { (status?.nozzleTemp ?? 0) >= Self.minimum }
 
+    @State private var showHelpers = false
+
     var body: some View {
         Panel("Extruder") {
             VStack(alignment: .leading, spacing: 10) {
@@ -365,12 +367,15 @@ private struct ExtruderPanel: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(busy || !hotEnough || model.commandStates["extrude"] == .sending)
+                Button("Purge and cold pull…", systemImage: "wrench.and.screwdriver") { showHelpers = true }
+                    .disabled(busy)
                 CommandStatus(key: "extrude", idle: busy
                               ? "Off while a print is loaded."
                               : hotEnough ? nil : "Heat the nozzle to at least \(Format.temp(Self.minimum)) first. It reads \(Format.temp(status?.nozzleTemp)).")
             }
             .panelRow()
         }
+        .sheet(isPresented: $showHelpers) { FilamentHelpersView() }
     }
 
     private func extrude(_ mm: Float) {

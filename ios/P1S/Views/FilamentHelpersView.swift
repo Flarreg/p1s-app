@@ -1,0 +1,121 @@
+import SwiftUI
+
+/// Filament jobs that take a few steps: purging old colour out of the
+/// nozzle, and a cold pull to clean it.
+struct FilamentHelpersView: View {
+    @Environment(PrinterModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var purgeLength = 50
+    @State private var coldPullStep = 0
+
+    private var nozzle: Float? { model.status?.nozzleTemp }
+    private var busy: Bool { model.status?.jobActive ?? false }
+    private var hot: Bool { (nozzle ?? 0) >= 190 }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Nozzle now", value: Format.temp(nozzle))
+                        .monospacedDigit()
+                }
+                purge
+                coldPull
+            }
+            .formStyle(.grouped)
+            .screenBackground()
+            .navigationTitle("Filament helpers")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .disabled(!model.isConnected || busy)
+        }
+    }
+
+    private var purge: some View {
+        Section {
+            Picker("Amount", selection: $purgeLength) {
+                Text("20 mm").tag(20)
+                Text("50 mm").tag(50)
+                Text("100 mm").tag(100)
+            }
+            .pickerStyle(.segmented)
+            Button("Purge \(purgeLength) mm") {
+                let total = purgeLength
+                model.perform("Purge \(total) mm", key: "purge") { s in
+                    // The printer takes at most 50 mm per extrude command.
+                    var left = Float(total)
+                    var last: CommandResult = .sent
+                    while left > 0 {
+                        let chunk = min(left, 50)
+                        last = try await s.extrude(millimetres: chunk)
+                        left -= chunk
+                    }
+                    return last
+                }
+            }
+            .disabled(!hot || model.commandStates["purge"] == .sending)
+            CommandStatus(key: "purge", idle: hot ? nil : "Heat the nozzle to the filament's temperature first (at least 190 °C).")
+        } header: {
+            Text("Purge")
+        } footer: {
+            Text("Pushes filament through to clear the last colour. Catch it with tweezers at the back of the toolhead; it comes out of the nozzle, not the chute.")
+        }
+    }
+
+    private var coldPull: some View {
+        Section {
+            ColdPullStep(n: 1, current: coldPullStep, title: "Heat to 250 °C",
+                         detail: "Hot enough to soften what's stuck inside, for PLA or a cleaning filament.") {
+                model.perform("Heat for a cold pull", key: "coldpull") { try await $0.setNozzleTemp(celsius: 250) }
+                coldPullStep = 1
+            }
+            ColdPullStep(n: 2, current: coldPullStep, title: "Push filament through by hand",
+                         detail: "Unload from the AMS, take the tube off the top of the toolhead and push filament in until it comes out of the nozzle.") {
+                coldPullStep = 2
+            }
+            ColdPullStep(n: 3, current: coldPullStep, title: "Cool to 90 °C",
+                         detail: "The filament sets inside the nozzle, holding on to the dirt.") {
+                model.perform("Cool for a cold pull", key: "coldpull") { try await $0.setNozzleTemp(celsius: 90) }
+                coldPullStep = 3
+            }
+            if coldPullStep >= 3 {
+                let ready = (nozzle ?? 999) <= 95
+                Label(ready ? "At \(Format.temp(nozzle)). Pull the filament out firmly in one go." : "Cooling, at \(Format.temp(nozzle)). Wait for 95 °C or less.",
+                      systemImage: ready ? "hand.raised" : "hourglass")
+                    .foregroundStyle(ready ? .green : .secondary)
+                Button("Done, turn the heater off") {
+                    model.perform("Heater off", key: "coldpull") { try await $0.setNozzleTemp(celsius: 0) }
+                    coldPullStep = 0
+                }
+            }
+            CommandStatus(key: "coldpull")
+        } header: {
+            Text("Cold pull")
+        } footer: {
+            Text("Cleans a partial clog. The tip of what you pull out shows the inside of the nozzle: repeat until it comes out clean.")
+        }
+    }
+}
+
+private struct ColdPullStep: View {
+    let n: Int
+    let current: Int
+    let title: String
+    let detail: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: current >= n ? "checkmark.circle.fill" : "\(n).circle")
+                    .foregroundStyle(current >= n ? .green : .secondary)
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .disabled(current < n - 1)
+    }
+}
