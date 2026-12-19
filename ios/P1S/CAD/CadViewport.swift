@@ -196,11 +196,10 @@ struct CadViewport: UIViewRepresentable {
                     for k in s..<(t - 1) { idx.append(UInt32(k)); idx.append(UInt32(k + 1)) }
                 }
                 if !idx.isEmpty {
-                    let lines = Self.lines(m.edgePoints, idx)
-                    let lm = SCNMaterial()
-                    lm.lightingModel = .constant
-                    lm.diffuse.contents = UIColor.label.withAlphaComponent(0.85)
-                    lm.shaderModifiers = [.fragment: Self.sectionShader]
+                    // Edges 1.5 points wide, dark on light bodies in both
+                    // appearances, so outlines read at any zoom.
+                    let lines = Self.wideLines(m.edgePoints, idx)
+                    let lm = Self.lineMaterial(UIColor(white: 0.12, alpha: 0.9), width: 1.5)
                     lines.materials = [lm]
                     materials.append(lm)
                     let ln = SCNNode(geometry: lines)
@@ -223,7 +222,7 @@ struct CadViewport: UIViewRepresentable {
                 let geo = Self.triangles(r.triangles, normals, (0..<UInt32(n)).map { $0 })
                 let mat = SCNMaterial()
                 mat.lightingModel = .constant
-                mat.diffuse.contents = UIColor.systemBlue.withAlphaComponent(0.16)
+                mat.diffuse.contents = Self.sketchColor.withAlphaComponent(0.2)
                 mat.isDoubleSided = true
                 mat.writesToDepthBuffer = false
                 geo.materials = [mat]
@@ -244,12 +243,13 @@ struct CadViewport: UIViewRepresentable {
                     }
                 }
             }
-            for (p, i, color) in [(pts, idx, UIColor.systemBlue), (cpts, cidx, UIColor.systemGray)] where !i.isEmpty {
-                let g = Self.lines(p, i)
-                let m = SCNMaterial()
-                m.lightingModel = .constant
-                m.diffuse.contents = color
+            // Sketch curves in the sketch colour, 2.5 points wide; construction
+            // lines thinner and grey, as in the sketch editor.
+            for (p, i, color, width) in [(pts, idx, Self.sketchColor, 2.5), (cpts, cidx, UIColor.systemGray, 1.2)] where !i.isEmpty {
+                let g = Self.wideLines(p, i)
+                let m = Self.lineMaterial(color, width: CGFloat(width))
                 g.materials = [m]
+                materials.append(m)
                 let ln = SCNNode(geometry: g)
                 ln.renderingOrder = 3
                 node.addChildNode(ln)
@@ -661,6 +661,81 @@ struct CadViewport: UIViewRepresentable {
             let el = SCNGeometryElement(data: idx, primitiveType: .line, primitiveCount: indices.count / 2, bytesPerIndex: 4)
             return SCNGeometry(sources: [vs], elements: [el])
         }
+
+        /// Sketches are drawn in one colour everywhere, apart from bodies
+        /// (grey) and the selection (orange).
+        static let sketchColor = UIColor.systemBlue
+
+        /// Line segments as thin ribbons that a shader widens to a fixed
+        /// width on screen, since Metal draws lines one pixel wide. Each
+        /// segment is four corners: both ends, each with the other end
+        /// (in the normal) and a side (+1 or -1).
+        static func wideLines(_ positions: [Float], _ indices: [UInt32]) -> SCNGeometry {
+            let segments = indices.count / 2
+            var pos = [Float](), other = [Float](), side = [Float](), tri = [UInt32]()
+            pos.reserveCapacity(segments * 12); other.reserveCapacity(segments * 12)
+            side.reserveCapacity(segments * 8); tri.reserveCapacity(segments * 6)
+            func point(_ i: UInt32) -> [Float] {
+                let k = Int(i) * 3
+                return [positions[k], positions[k + 1], positions[k + 2]]
+            }
+            for s in 0..<segments {
+                let a = point(indices[s * 2]), b = point(indices[s * 2 + 1])
+                let base = UInt32(pos.count / 3)
+                // a+, a-, b- (same side as a+), b+ (same side as a-).
+                pos += a + a + b + b
+                other += b + b + a + a
+                side += [1, 0, -1, 0, -1, 0, 1, 0]
+                tri += [base, base + 1, base + 3, base, base + 3, base + 2]
+            }
+            let data = { (v: [Float]) in v.withUnsafeBufferPointer { Data(buffer: $0) } }
+            let vs = SCNGeometrySource(data: data(pos), semantic: .vertex, vectorCount: pos.count / 3, usesFloatComponents: true,
+                                       componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+            let ns = SCNGeometrySource(data: data(other), semantic: .normal, vectorCount: other.count / 3, usesFloatComponents: true,
+                                       componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12)
+            let ts = SCNGeometrySource(data: data(side), semantic: .texcoord, vectorCount: side.count / 2, usesFloatComponents: true,
+                                       componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 0, dataStride: 8)
+            let idx = tri.withUnsafeBufferPointer { Data(buffer: $0) }
+            let el = SCNGeometryElement(data: idx, primitiveType: .triangles, primitiveCount: tri.count / 3, bytesPerIndex: 4)
+            return SCNGeometry(sources: [vs, ns, ts], elements: [el])
+        }
+
+        /// The material for `wideLines`: a flat colour, `width` points wide on
+        /// screen at any distance, cut by the section plane like the bodies.
+        static func lineMaterial(_ color: UIColor, width: CGFloat) -> SCNMaterial {
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = color
+            m.isDoubleSided = true
+            m.shaderModifiers = [.geometry: wideLineShader, .fragment: lineSectionShader]
+            m.setValue(NSNumber(value: Float(width * UIScreen.main.scale)), forKey: "lineWidth")
+            return m
+        }
+
+        static let wideLineShader = """
+        #pragma arguments
+        float lineWidth;
+        #pragma body
+        float4 a = scn_node.modelViewProjectionTransform * _geometry.position;
+        float4 b = scn_node.modelViewProjectionTransform * float4(_geometry.normal, 1.0);
+        float2 vp = 1.0 / scn_frame.inverseResolution;
+        float2 d = (b.xy / max(b.w, 1e-6) - a.xy / max(a.w, 1e-6)) * vp;
+        float len = length(d);
+        float2 dir = len > 1e-5 ? d / len : float2(1.0, 0.0);
+        float2 n = float2(-dir.y, dir.x);
+        a.xy += n * _geometry.texcoords[0].x * lineWidth / vp * a.w;
+        _geometry.position = scn_node.inverseModelViewProjectionTransform * a;
+        """
+
+        static let lineSectionShader = """
+        #pragma arguments
+        float4 cutPlane;
+        #pragma body
+        float4 wp = scn_frame.inverseViewTransform * float4(_surface.position, 1.0);
+        if (dot(wp.xyz, cutPlane.xyz) > cutPlane.w) {
+            discard_fragment();
+        }
+        """
 
         static func color(hex: String?) -> UIColor? {
             guard let hex, hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }

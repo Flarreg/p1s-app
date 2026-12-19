@@ -11,6 +11,17 @@ struct RootView: View {
     /// The sidebar hides itself in workspaces that need the whole screen
     /// (CAD); the sidebar button brings it back.
     @State private var columns = NavigationSplitViewVisibility.automatic
+    @AppStorage("pref.sidebar.collapsed") private var collapsedRaw = ""
+
+    private func expanded(_ group: Router.Section.Group) -> Binding<Bool> {
+        Binding {
+            !collapsedRaw.split(separator: ",").contains(Substring(group.title)) || router.section?.group == group
+        } set: { open in
+            var set = Set(collapsedRaw.split(separator: ",").map(String.init))
+            if open { set.remove(group.title) } else { set.insert(group.title) }
+            collapsedRaw = set.sorted().joined(separator: ",")
+        }
+    }
 
     // This view reads no printer status on purpose: the printer sends a new
     // report about once a second while printing, and anything that reads
@@ -31,8 +42,12 @@ struct RootView: View {
                         ForEach(Router.Section.Group.allCases, id: \.self) { group in
                             let rows = sections.filter { $0.group == group }
                             if !rows.isEmpty {
-                                Section(group.title) {
+                                // Collapsible, as in Files and Mail; a collapsed
+                                // group stays open while one of its screens shows.
+                                Section(isExpanded: expanded(group)) {
                                     ForEach(rows) { SidebarRow(section: $0) }
+                                } header: {
+                                    Text(group.title)
                                 }
                             }
                         }
@@ -41,9 +56,19 @@ struct RootView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
                     .dsHaptic(.selection, trigger: router.section)
                     .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
                     .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                router.showOpenFile = true
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .accessibilityLabel("Open a model file")
+                            .help("Open a model file to print it (⇧⌘O)")
+                        }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button {
                                 withAnimation(.dsPop) { router.showPalette = true }
@@ -86,6 +111,24 @@ struct RootView: View {
         .sheet(isPresented: $router.showSkipParts) {
             SkipPartsView()
         }
+        // Open File: a sliced 3MF goes straight to the print settings; any
+        // other model goes to Explore to be converted and sliced.
+        .fileImporter(isPresented: $router.showOpenFile, allowedContentTypes: ModelFiles.importTypes) { result in
+            guard case .success(let url) = result else { return }
+            do {
+                let data = try ModelFiles.read(url)
+                let name = url.lastPathComponent
+                Diagnostics.shared.note("Open File: \(name), \(data.count) bytes")
+                if ModelFiles.isSliced(data, name: name) {
+                    router.incomingData = .init(data: data, name: name)
+                    router.section = .print
+                } else {
+                    ModelFiles.open(data, name: name, router: router)
+                }
+            } catch {
+                model.show(text: "Couldn't read \(url.lastPathComponent): \(describe(error))", isError: true)
+            }
+        }
         .tint(accent.color)
         .preferredColorScheme(theme.colorScheme)
         .background { KeepAwakeController() }
@@ -124,7 +167,7 @@ struct RootView: View {
         .animation(.dsPop, value: dropTargeted)
         .onChange(of: sections) { _, now in
             // A section hidden in Settings can't stay on screen.
-            if let current = router.section, current != .history, !now.contains(current) { router.section = .settings }
+            if let current = router.section, current != .history, current != .print, !now.contains(current) { router.section = .settings }
         }
         .onChange(of: router.section == .cad, initial: true) { _, workspace in
             withAnimation(.dsSpring) { columns = workspace ? .detailOnly : .automatic }

@@ -43,6 +43,9 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
     private var downScreen = CGPoint.zero
     private var downModel = SIMD2<Double>(0, 0)
     private var moved = false
+    /// Where a drawing drag started, snapped: the first corner or centre of
+    /// the shape being dragged out, so it shows while the finger moves.
+    private var inputStart: SIMD2<Double>?
     private var lastPan = CGPoint.zero
     private var dimensionRects: [(CGRect, Int)] = []
     private var glyphRects: [(CGRect, Int)] = []
@@ -188,7 +191,11 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             mode = .pan
         } else {
             mode = .input
-            if model.tool.isDrawing { model.hover = model.snap(downModel, tol: tolerance).0 }
+            if model.tool.isDrawing {
+                let start = model.snap(downModel, tol: tolerance).0
+                model.hover = start
+                inputStart = start
+            }
         }
         setNeedsDisplay()
     }
@@ -220,6 +227,7 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
         let m = toModel(p)
         defer {
             mode = .none
+            inputStart = nil
             setNeedsDisplay()
         }
         switch mode {
@@ -613,18 +621,23 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
 
     private func drawDraft(_ ctx: CGContext) {
         guard model.tool.isDrawing else { return }
-        let color = UIColor.systemOrange
+        // The shape being drawn looks like the shape it will be (solid, in
+        // the sketch colour, as wide as finished lines), redrawn on every
+        // touch move, with its size beside the finger.
+        let color = UIColor.systemBlue
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setStrokeColor(color.cgColor)
-        ctx.setLineWidth(1.5)
-        ctx.setLineDash(phase: 0, lengths: [5, 3])
+        ctx.setLineWidth(2)
         if let h = model.hover {
             let s = toScreen(h)
             ctx.setFillColor(color.cgColor)
-            ctx.fillEllipse(in: CGRect(x: s.x - 3, y: s.y - 3, width: 6, height: 6))
+            ctx.fillEllipse(in: CGRect(x: s.x - 4, y: s.y - 4, width: 8, height: 8))
         }
-        let draft = model.draft
+        // Dragging out a shape: the drag's start is its first point until the
+        // finger lifts and the point is placed.
+        var draft = model.draft
+        if draft.isEmpty, moved, case .input = mode, let start = inputStart { draft = [start] }
         guard let h = model.hover else { return }
         var preview: String?
         switch model.tool {
@@ -657,6 +670,7 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
                     if k == 0 { ctx.move(to: p) } else { ctx.addLine(to: p) }
                 }
                 ctx.strokePath()
+                preview = "\(n) sides, R\(Format.number(simd_length(h - a), digits: 2))"
             }
         case .arc, .arc3, .slot:
             if draft.count == 1 {
@@ -713,9 +727,25 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
             break
         }
         if let preview {
+            // Above and to the left of the point, where a finger or Pencil
+            // doesn't cover it, on a plate so it reads over any geometry.
             let s = toScreen(h)
-            let font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-            (preview as NSString).draw(at: CGPoint(x: s.x + 12, y: s.y + 10), withAttributes: [.font: font, .foregroundColor: UIColor.secondaryLabel])
+            let font = UIFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+            let text = preview as NSString
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.label]
+            let size = text.size(withAttributes: attrs)
+            var box = CGRect(x: s.x - size.width - 24, y: s.y - size.height - 40, width: size.width + 14, height: size.height + 8)
+            if box.minX < 8 { box.origin.x = s.x + 16 }
+            if box.minY < 8 { box.origin.y = s.y + 24 }
+            ctx.setLineDash(phase: 0, lengths: [])
+            ctx.setFillColor(UIColor.secondarySystemBackground.withAlphaComponent(0.95).cgColor)
+            ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: 6).cgPath)
+            ctx.fillPath()
+            ctx.setStrokeColor(UIColor.separator.cgColor)
+            ctx.setLineWidth(0.5)
+            ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: 6).cgPath)
+            ctx.strokePath()
+            text.draw(at: CGPoint(x: box.minX + 7, y: box.minY + 4), withAttributes: attrs)
         }
     }
 }

@@ -467,6 +467,11 @@ final class SketchEditorModel {
                                .line(p2, p3, construction: c), .line(p3, p0, construction: c)]
                 d.constraints += [SketchConstraint(kind: .horizontal, line: base), SketchConstraint(kind: .vertical, line: base + 1),
                                   SketchConstraint(kind: .horizontal, line: base + 2), SketchConstraint(kind: .vertical, line: base + 3)]
+                // Width and height, shown and editable at once.
+                if !c {
+                    d.constraints += [SketchConstraint(kind: .distance, p: p0, q: p1, value: hi.x - lo.x),
+                                      SketchConstraint(kind: .distance, p: p1, q: p2, value: hi.y - lo.y)]
+                }
                 if tool == .centerRectangle {
                     let center = pointIndex(&d, at: a, existing: hitFirst)
                     d.entities.append(.line(p0, p2, construction: true))
@@ -478,7 +483,10 @@ final class SketchEditorModel {
                 }
             case .circle:
                 let center = pointIndex(&d, at: a, existing: hitFirst)
-                d.entities.append(.circle(center, radius: simd_length(b - a), construction: c))
+                let r = simd_length(b - a)
+                d.entities.append(.circle(center, radius: r, construction: c))
+                // Its size, shown and editable at once: tap the dimension to type a diameter.
+                if !c { d.constraints.append(SketchConstraint(kind: .diameter, circle: d.entities.count - 1, value: r * 2)) }
             case .polygon:
                 let n = max(3, min(polygonSides, 64))
                 let center = pointIndex(&d, at: a, existing: hitFirst)

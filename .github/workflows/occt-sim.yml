@@ -23,12 +23,10 @@ jobs:
         run: |
           f=$(mktemp -d); (cd "$f" && ar -x "$GITHUB_WORKSPACE/build/occt-iossim/lib/libOCCT.a" "$(ar -t "$GITHUB_WORKSPACE/build/occt-iossim/lib/libOCCT.a" | grep '\.o$' | head -1)")
           vtool -show-build "$f"/*.o | head -8
-      - name: Publish as the occt-iossim release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tar -C build -czf occt-iossim.tar.gz occt-iossim
-          gh release delete occt-iossim --yes --cleanup-tag 2>/dev/null || true
-          gh release create occt-iossim occt-iossim.tar.gz --target "$GITHUB_SHA" \
-            --title "OpenCascade for the iPad simulator ($(cat build/occt-iossim/VERSION))" \
-            --notes "Static OCCT for the UI tests, built by OCCT_SDK=iphonesimulator scripts/build-occt.sh." --prerelease
+      - name: Keep it for the UI test workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: occt-iossim
+          path: build/occt-iossim
+          retention-days: 90
+          if-no-files-found: error

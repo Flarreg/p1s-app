@@ -1044,13 +1044,31 @@ struct NumberField: View {
     @Environment(\.cadExpressions) private var expressions
     @State private var text = ""
     @FocusState private var focused: Bool
+    /// The value when a scrub on the name started.
+    @State private var scrubStart: Double?
 
     private var fullKey: String? { key.map { unit == "°" ? "°" + $0 : $0 } }
     private var expression: String? { fullKey.flatMap { expressions.expression($0) } }
 
     var body: some View {
         HStack {
+            // Drag sideways on the name to change the value, with the model
+            // updating as you drag, as in Fusion and Photoshop.
             Text(title)
+                .overlay(alignment: .bottom) {
+                    if scrubStart != nil { Rectangle().fill(Color.accentColor).frame(height: 2).offset(y: 3) }
+                }
+                .contentShape(Rectangle())
+                .gesture(scrub)
+                .accessibilityAdjustableAction { direction in
+                    let step = unit == "°" ? 1.0 : 0.5
+                    switch direction {
+                    case .increment: value += step
+                    case .decrement: value = allowNegative ? value - step : max(0, value - step)
+                    @unknown default: break
+                    }
+                }
+                .help("Drag sideways to change")
             Spacer()
             VStack(alignment: .trailing, spacing: 0) {
                 TextField(zeroText ?? "0", text: $text)
@@ -1074,6 +1092,24 @@ struct NumberField: View {
         .onAppear(perform: refresh)
         .onChange(of: value) { _, _ in if !focused { refresh() } }
         .onChange(of: focused) { _, now in if !now { commit() } }
+    }
+
+    /// 0.1 mm or 0.5° per point dragged, rounded to that step, so values
+    /// land on round numbers.
+    private var scrub: some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { g in
+                if scrubStart == nil {
+                    scrubStart = value
+                    if let fullKey, expression != nil { expressions.setExpression(fullKey, nil) }
+                }
+                let step = unit == "°" ? 0.5 : 0.1
+                var v = (scrubStart ?? value) + Double(g.translation.width) * step
+                v = (v / step).rounded() * step
+                if !allowNegative { v = max(0, v) }
+                if v != value { value = v }
+            }
+            .onEnded { _ in scrubStart = nil }
     }
 
     private func refresh() {

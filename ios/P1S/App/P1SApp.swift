@@ -99,6 +99,9 @@ struct P1SApp: App {
                 Button("Settings") { router.section = .settings }
                     .keyboardShortcut(",", modifiers: .command)
                     .disabled(!model.isConfigured)
+                Button("Open a Model File…") { router.showOpenFile = true }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(!model.isConfigured)
                 Divider()
                 ForEach(Array(Router.Section.visible().prefix(9).enumerated()), id: \.element) { index, section in
                     Button(section.title) { router.section = section }
@@ -149,6 +152,8 @@ final class Router {
     var importModel = false
     /// The Skip Parts sheet for the running job.
     var showSkipParts = false
+    /// The file picker for Open File (⇧⌘O), from anywhere.
+    var showOpenFile = false
     /// Which tab Print queue shows: the queue or the history.
     var printsTab = PrintsTab.queue
 
@@ -198,8 +203,10 @@ final class Router {
             }
         }
 
-        /// Sections with a sidebar row of their own.
-        static let sidebarCases: [Section] = allCases.filter { $0 != .history }
+        /// Sections with a sidebar row of their own. History is a tab of
+        /// Print queue; Print a file opens from the Open File button, not a
+        /// row, since without a file it's only a file picker.
+        static let sidebarCases: [Section] = allCases.filter { $0 != .history && $0 != .print }
 
         var title: String {
             switch self {
