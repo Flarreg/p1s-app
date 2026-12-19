@@ -575,7 +575,7 @@ private struct SidebarSettings: View {
                     Text(group.title)
                 } footer: {
                     if group == Router.Section.Group.allCases.last {
-                        Text("Drag to reorder within a group. Dashboard and Settings always stay in the sidebar.")
+                        Text("Drag to reorder within a group. Dashboard always stays. Settings is the gear at the bottom of the sidebar.")
                     }
                 }
             }

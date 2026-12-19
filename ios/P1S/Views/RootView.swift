@@ -51,9 +51,6 @@ struct RootView: View {
                                 }
                             }
                         }
-                        Section {
-                            ForEach(sections.filter { $0.group == nil }) { SidebarRow(section: $0) }
-                        }
                     }
                     .listStyle(.sidebar)
                     .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
@@ -171,7 +168,9 @@ struct RootView: View {
         .animation(.dsPop, value: dropTargeted)
         .onChange(of: sections) { _, now in
             // A section hidden in Settings can't stay on screen.
-            if let current = router.section, current != .history, current != .print, !now.contains(current) { router.section = .settings }
+            if let current = router.section, ![.history, .print, .settings].contains(current), !now.contains(current) {
+                router.section = .dashboard
+            }
         }
         .onChange(of: router.section == .cad, initial: true) { _, workspace in
             withAnimation(.dsSpring) { columns = workspace ? .detailOnly : .automatic }
@@ -294,6 +293,29 @@ private struct KeepAwakeController: View {
 }
 
 /// Connection state at the bottom of the sidebar, with the fix for each failure.
+/// Settings, as a gear beside the connection status rather than a sidebar
+/// row: it's opened now and then, not all day. ⌘, opens it too.
+private struct SettingsGear: View {
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        let open = router.section == .settings
+        Button {
+            router.section = .settings
+        } label: {
+            Image(systemName: open ? "gearshape.fill" : "gearshape")
+                .font(.body.weight(.medium))
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(open ? Color.accentColor : Color.secondary)
+        .accessibilityLabel("Settings")
+        .accessibilityAddTraits(open ? .isSelected : [])
+        .help("Settings (⌘,)")
+    }
+}
+
 struct ConnectionFooter: View {
     @Environment(PrinterModel.self) private var model
 
@@ -306,10 +328,9 @@ struct ConnectionFooter: View {
                 Text(Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
                     .contentTransition(.interpolate)
-                if model.isDemo {
-                    Spacer(minLength: 0)
-                    DemoBadge()
-                }
+                Spacer(minLength: 0)
+                if model.isDemo { DemoBadge() }
+                SettingsGear()
             }
             switch model.connection {
             case .wrongAccessCode:

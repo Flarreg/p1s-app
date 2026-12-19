@@ -399,7 +399,7 @@ extension Router.Section {
         let arranged = Prefs.sectionOrder(order).filter { !hidden.contains($0) }
         // In the order the sidebar shows them: by group, the person's order
         // within each group, Settings last. ⌘1 to ⌘9 follow this.
-        return Group.allCases.flatMap { g in arranged.filter { $0.group == g } } + arranged.filter { $0.group == nil }
+        return Group.allCases.flatMap { g in arranged.filter { $0.group == g } }
     }
 }
 

@@ -206,8 +206,9 @@ final class Router {
 
         /// Sections with a sidebar row of their own. History is a tab of
         /// Print queue; Print a file opens from the Open File button, not a
-        /// row, since without a file it's only a file picker.
-        static let sidebarCases: [Section] = allCases.filter { $0 != .history && $0 != .print }
+        /// row, since without a file it's only a file picker. Settings is
+        /// the gear next to the connection status at the bottom.
+        static let sidebarCases: [Section] = allCases.filter { $0 != .history && $0 != .print && $0 != .settings }
 
         var title: String {
             switch self {
