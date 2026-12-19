@@ -54,6 +54,55 @@ pub enum DemoEvent {
     PartLoose,
 }
 
+/// Lasting conditions the demo printer can be put in, to try the alerts.
+/// Each stays until turned off, and clears exactly as on a real printer:
+/// the printer stops reporting it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DemoCondition {
+    /// The SD card is out.
+    NoSdCard,
+    /// The AMS reports its wettest humidity level.
+    AmsWet,
+    /// The AMS is one level from its wettest.
+    AmsDamp,
+    /// The hotend fan reports 0% while the nozzle is hot. Heat the nozzle
+    /// to see it.
+    HotendFanStopped,
+    /// The printer reports a fatal error.
+    FatalError,
+}
+
+/// Turn a demo condition on or off.
+#[uniffi::export]
+pub fn set_demo_condition(condition: DemoCondition, on: bool) -> Result<(), P1sError> {
+    let m = current().ok_or_else(|| P1sError::NotConnected {
+        message: "the demo printer isn't running".into(),
+    })?;
+    m.with_state(|s| match condition {
+        DemoCondition::NoSdCard => s.sd_card = !on,
+        DemoCondition::AmsWet => s.ams_humidity = if on { 1 } else { 4 },
+        DemoCondition::AmsDamp => s.ams_humidity = if on { 2 } else { 4 },
+        DemoCondition::HotendFanStopped => s.hotend_fan_stopped = on,
+        DemoCondition::FatalError => s.fatal_error = on,
+    });
+    m.publish_now();
+    Ok(())
+}
+
+/// Turn every demo condition off.
+#[uniffi::export]
+pub fn clear_demo_conditions() {
+    if let Some(m) = current() {
+        m.with_state(|s| {
+            s.sd_card = true;
+            s.ams_humidity = 4;
+            s.hotend_fan_stopped = false;
+            s.fatal_error = false;
+        });
+        m.publish_now();
+    }
+}
+
 /// A sliced 3MF to try printing with.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct DemoSample {

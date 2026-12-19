@@ -303,6 +303,11 @@ impl MockPrinter {
     }
 
     /// Send the current state now instead of at the next tick.
+    /// Send the current state to every connected client now.
+    pub fn publish_now(&self) {
+        self.publish();
+    }
+
     fn publish(&self) {
         let payload = {
             let sim = self.shared.sim.lock().unwrap_or_else(|e| e.into_inner());

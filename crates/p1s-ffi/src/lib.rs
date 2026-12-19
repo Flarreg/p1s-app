@@ -25,10 +25,12 @@ use tokio::task::JoinHandle;
 
 uniffi::setup_scaffolding!();
 
+mod alerts;
 mod handy;
 mod music;
 mod remote;
 mod watch;
+pub use alerts::*;
 pub use handy::*;
 pub use music::*;
 pub use remote::*;
@@ -315,6 +317,8 @@ pub struct StatusSnapshot {
     pub ams_estimate_remaining: Option<bool>,
     /// `stainless_steel` or `hardened_steel`, as the printer reports it.
     pub nozzle_type: Option<String>,
+    /// The hotend's own fan; it should spin whenever the nozzle is hot.
+    pub heatbreak_fan_percent: Option<u8>,
     pub camera_recording: Option<bool>,
     /// The printer's own spaghetti check: on, pauses the print, how sensitive.
     pub spaghetti_detection: Option<bool>,
@@ -428,6 +432,7 @@ impl StatusSnapshot {
             ams_read_at_power_on: s.ams_settings.power_on_detect,
             ams_estimate_remaining: s.ams_settings.remain_estimate,
             nozzle_type: s.nozzle_type.clone().filter(|t| !t.is_empty()),
+            heatbreak_fan_percent: s.heatbreak_fan_percent,
             camera_recording: s.camera_recording,
             spaghetti_detection: s.xcam.spaghetti,
             spaghetti_pauses_print: s.xcam.pause_print,

@@ -197,6 +197,13 @@ pub struct SimState {
     pub xcam_sensitivity: String,
     /// Times the chamber light was asked to flash.
     pub light_flashes: u32,
+    /// Conditions the demo can be put in to try the app's alerts, with no
+    /// print running: SD card out, AMS humidity (1 wet to 5 dry), hotend
+    /// fan stopped while the nozzle is hot, a fatal printer error.
+    pub sd_card: bool,
+    pub ams_humidity: u8,
+    pub hotend_fan_stopped: bool,
+    pub fatal_error: bool,
     /// What the demo camera shows going wrong.
     pub visual: Option<VisualFailure>,
     /// Timelapse frames of the running demo job, one per percent.
@@ -263,6 +270,10 @@ impl SimState {
             xcam_pause: true,
             xcam_sensitivity: "medium".into(),
             light_flashes: 0,
+            sd_card: true,
+            ams_humidity: 4,
+            hotend_fan_stopped: false,
+            fatal_error: false,
             visual: None,
             timelapse: Vec::new(),
             demo: false,
@@ -353,7 +364,7 @@ impl SimState {
             "ams_exist_bits": "1",
             "tray_exist_bits": format!("{exist:x}"),
             "tray_now": tray_now,
-            "ams": [{"id": "0", "humidity": "4", "temp": "24.3", "tray": trays}]
+            "ams": [{"id": "0", "humidity": self.ams_humidity.clamp(1, 5).to_string(), "temp": "24.3", "tray": trays}]
         })
     }
 
@@ -379,12 +390,19 @@ impl SimState {
             "cooling_fan_speed": self.fans[0].to_string(),
             "big_fan1_speed": self.fans[1].to_string(),
             "big_fan2_speed": self.fans[2].to_string(),
-            "heatbreak_fan_speed": if self.nozzle > 50.0 { "15" } else { "0" },
+            "heatbreak_fan_speed": if self.nozzle > 50.0 && !self.hotend_fan_stopped { "15" } else { "0" },
+            "sdcard": self.sd_card,
             "subtask_name": self.job,
             "gcode_file": self.file,
             "print_error": self.print_error,
             "lights_report": [{"node": "chamber_light", "mode": if self.chamber_light { "on" } else { "off" }}],
-            "hms": self.hms.iter().map(|(a, c)| json!({"attr": a, "code": c})).collect::<Vec<_>>(),
+            "hms": self
+                .hms
+                .iter()
+                .copied()
+                .chain(self.fatal_error.then_some(DEMO_FATAL_HMS))
+                .map(|(a, c)| json!({"attr": a, "code": c}))
+                .collect::<Vec<_>>(),
             "s_obj": self.skipped,
         });
         // The demo's AMS changes while printing (active slot, filament left),
@@ -432,7 +450,6 @@ impl SimState {
         let extra = json!({
             "msg": 0,
             "sequence_id": "0",
-            "sdcard": true,
             "wifi_signal": "-48dBm",
             "nozzle_diameter": format!("{:.1}", self.nozzle_diameter),
             "nozzle_type": self.nozzle_type,
@@ -1021,6 +1038,10 @@ fn ramp(v: &mut f32, goal: f32, up: f32, down: f32) {
     let diff = goal - *v;
     *v += if diff > 0.0 { diff.min(up) } else { diff.max(-down) };
 }
+
+/// A fatal printer error for the demo's alert test (`0300_0100_0001_0001`,
+/// a heatbed fault family).
+pub const DEMO_FATAL_HMS: (u32, u32) = (0x0300_0100, 0x0001_0001);
 
 /// HMS code for "AMS A slot N filament has run out" (`0700_2N00_0002_0001`).
 fn runout_hms(slot: u32) -> (u32, u32) {
