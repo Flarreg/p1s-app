@@ -7,6 +7,9 @@ struct HistoryView: View {
     @State private var filter = Filter.all
     @State private var search = ""
     @State private var confirmClear = false
+    @State private var sort = [KeyPathComparator(\PrintHistory.Entry.ended, order: .reverse)]
+    @State private var selection = Set<PrintHistory.Entry.ID>()
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private var history: PrintHistory { .shared }
 
     enum Filter: String, CaseIterable, Identifiable {
@@ -54,23 +57,18 @@ struct HistoryView: View {
 
     var body: some View {
         let list = shown
-        List {
-            Section {
-                SummaryRow(summary: history.summary(of: list))
-            }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-
-            ForEach(days(list)) { group in
-                Section(dayTitle(group.day)) {
-                    ForEach(group.entries) { entry in
-                        HistoryRow(entry: entry)
-                            .contextMenu { menu(for: entry) }
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { history.delete([entry.id]) }
-                            }
-                    }
+        Group {
+            // A full-width iPad gets a sortable table, the way Files and Mail
+            // lay out long lists; a narrow window keeps the grouped list.
+            if sizeClass == .regular {
+                VStack(spacing: 0) {
+                    SummaryRow(summary: history.summary(of: list))
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                    table(list)
                 }
+            } else {
+                groupedList(list)
             }
         }
         .screenBackground()
@@ -109,6 +107,67 @@ struct HistoryView: View {
             Button("Clear \(history.entries.count) prints", role: .destructive) { history.clear() }
         } message: {
             Text("This can't be undone.")
+        }
+    }
+
+    private func groupedList(_ list: [PrintHistory.Entry]) -> some View {
+            List {
+                Section {
+                    SummaryRow(summary: history.summary(of: list))
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+
+                ForEach(days(list)) { group in
+                    Section(dayTitle(group.day)) {
+                        ForEach(group.entries) { entry in
+                            HistoryRow(entry: entry)
+                                .contextMenu { menu(for: entry) }
+                                .swipeActions {
+                                    Button("Delete", role: .destructive) { history.delete([entry.id]) }
+                                }
+                        }
+                    }
+                }
+            }
+    }
+
+    private func table(_ list: [PrintHistory.Entry]) -> some View {
+        Table(list.sorted(using: sort), selection: $selection, sortOrder: $sort) {
+            TableColumn("Name", value: \.name) { e in
+                Label {
+                    Text(e.name).lineLimit(1)
+                } icon: {
+                    Image(systemName: HistoryRow.icon(e.outcome)).foregroundStyle(HistoryRow.color(e.outcome))
+                }
+            }
+            TableColumn("Result", value: \.sortOutcome) { e in
+                Text(e.errorCode.map { "\(e.outcome.title), error \($0)" } ?? e.outcome.title)
+                    .foregroundStyle(e.outcome == .finished ? .primary : .secondary)
+            }
+            .width(min: 90, ideal: 150)
+            TableColumn("Ended", value: \.ended) { e in
+                Text(e.ended.formatted(date: .abbreviated, time: .shortened))
+            }
+            .width(min: 130, ideal: 170)
+            TableColumn("Duration", value: \.sortDuration) { e in
+                Text(HistoryRow.durationText(e)).monospacedDigit()
+            }
+            .width(min: 70, ideal: 90)
+            TableColumn("Layers", value: \.sortLayers) { e in
+                Text(e.totalLayers.map { "\($0)" } ?? "–").monospacedDigit()
+            }
+            .width(min: 60, ideal: 70)
+        }
+        .contextMenu(forSelectionType: PrintHistory.Entry.ID.self) { ids in
+            if ids.count == 1, let id = ids.first, let entry = list.first(where: { $0.id == id }) {
+                menu(for: entry)
+            } else if !ids.isEmpty {
+                Button("Delete \(ids.count) prints", systemImage: "trash", role: .destructive) {
+                    history.delete(ids)
+                    selection.subtract(ids)
+                }
+            }
         }
     }
 
@@ -183,16 +242,20 @@ private struct HistoryRow: View {
         .accessibilityLabel("\(entry.name), \(entry.outcome.title), \(duration)")
     }
 
-    private var icon: String {
-        switch entry.outcome {
+    private var icon: String { Self.icon(entry.outcome) }
+    private var color: Color { Self.color(entry.outcome) }
+    private var duration: String { Self.durationText(entry) }
+
+    static func icon(_ outcome: PrintHistory.Entry.Outcome) -> String {
+        switch outcome {
         case .finished: "checkmark.circle.fill"
         case .failed: "xmark.octagon.fill"
         case .cancelled: "stop.circle"
         }
     }
 
-    private var color: Color {
-        switch entry.outcome {
+    static func color(_ outcome: PrintHistory.Entry.Outcome) -> Color {
+        switch outcome {
         case .finished: .green
         case .failed: .red
         case .cancelled: .secondary
@@ -213,8 +276,15 @@ private struct HistoryRow: View {
         return parts.joined(separator: " · ")
     }
 
-    private var duration: String {
+    static func durationText(_ entry: PrintHistory.Entry) -> String {
         guard let d = entry.duration else { return "–" }
         return Format.duration(minutes: Format.minutes(seconds: d))
     }
+}
+
+/// Non-optional keys for the history table's sortable columns.
+private extension PrintHistory.Entry {
+    var sortOutcome: String { outcome.title }
+    var sortDuration: Double { duration ?? -1 }
+    var sortLayers: Int { totalLayers.map { Int($0) } ?? -1 }
 }
