@@ -15,7 +15,12 @@ struct SettingsView: View {
     var body: some View {
         Form {
             if search.isEmpty {
-                Section { PrinterHeader() }
+                Section {
+                    PrinterHeader()
+                    NavigationLink { SavedPrintersView() } label: {
+                        Label("Saved printers", systemImage: "printer.dotmatrix.filled.and.paper")
+                    }
+                }
                 ForEach(SettingsPage.Category.allCases, id: \.self) { category in
                     Section(category.title) {
                         ForEach(SettingsPage.allCases.filter { $0.category == category }) { row($0) }
@@ -354,6 +359,80 @@ private struct PrinterHeader: View {
     private var name: String {
         guard let n = model.settings?.name, !n.isEmpty else { return "P1S" }
         return n
+    }
+}
+
+// MARK: - Saved printers
+
+/// Every printer set up on this iPad: switch between them, add one, or
+/// forget one. Each keeps its own access code and trusted certificate.
+private struct SavedPrintersView: View {
+    @Environment(PrinterModel.self) private var model
+    @State private var printers = SettingsStore.savedPrinters()
+    @State private var switching: PrinterSettings?
+    @State private var forgetting: PrinterSettings?
+
+    private var currentSerial: String? { model.isDemo ? nil : model.settings?.serial }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(printers, id: \.serial) { p in
+                    Button {
+                        guard p.serial != currentSerial else { return }
+                        switching = p
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name.isEmpty ? "P1S" : p.name).foregroundStyle(.primary)
+                                Text("\(p.host) · \(p.serial)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if p.serial == currentSerial {
+                                Text("Connected now").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .swipeActions {
+                        if p.serial != currentSerial {
+                            Button("Forget", role: .destructive) { forgetting = p }
+                        }
+                    }
+                }
+            } footer: {
+                Text(printers.isEmpty
+                     ? "No printers saved yet."
+                     : "Tap one to switch to it. Swipe to forget a printer you don't use; the one connected now can be removed from Printer connection.")
+            }
+            Section {
+                NavigationLink("Add a printer") { SetupView(isFirstRun: false, addingNew: true) }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle("Saved printers")
+        .onAppear { printers = SettingsStore.savedPrinters() }
+        .confirmationDialog("Switch to \(switching?.name ?? "this printer")?", isPresented: Binding(
+            get: { switching != nil }, set: { if !$0 { switching = nil } }), titleVisibility: .visible) {
+            Button("Switch") {
+                if let p = switching { model.switchPrinter(to: p) }
+                switching = nil
+            }
+        } message: {
+            Text(model.status?.jobActive == true
+                 ? "The print on the current printer carries on; the app just stops watching it."
+                 : "The app disconnects from the current printer and connects to this one.")
+        }
+        .confirmationDialog("Forget \(forgetting?.name ?? "this printer")?", isPresented: Binding(
+            get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
+            Button("Forget", role: .destructive) {
+                if let p = forgetting { SettingsStore.forget(serial: p.serial) }
+                forgetting = nil
+                printers = SettingsStore.savedPrinters()
+            }
+        } message: {
+            Text("Its access code is deleted from this iPad. You can add it again any time.")
+        }
     }
 }
 

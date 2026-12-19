@@ -3,11 +3,15 @@ import SwiftUI
 /// First-run setup and the printer settings screen.
 struct SetupView: View {
     var isFirstRun: Bool
+    /// Adding another printer: the form starts empty, and saving keeps the
+    /// current printer among the saved ones.
+    var addingNew = false
 
     // Written out: the private @State properties below would otherwise make
     // the memberwise initializer private, and RootView and Settings call it.
-    init(isFirstRun: Bool) {
+    init(isFirstRun: Bool, addingNew: Bool = false) {
         self.isFirstRun = isFirstRun
+        self.addingNew = addingNew
     }
     @Environment(PrinterModel.self) private var model
     @Environment(LibraryModel.self) private var library
@@ -102,13 +106,13 @@ struct SetupView: View {
             }
 
             Section {
-                Button(isFirstRun ? "Connect" : "Save and reconnect", action: save)
+                Button(isFirstRun || addingNew ? "Connect" : "Save and reconnect", action: save)
                     .frame(maxWidth: .infinity)
                     .fontWeight(.semibold)
                     .disabled([host, serial, accessCode].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
             }
 
-            if !isFirstRun && !model.isDemo {
+            if !isFirstRun && !addingNew && !model.isDemo {
                 demoSection
                 Section("Security") {
                     LabeledContent("Certificate") {
@@ -125,7 +129,7 @@ struct SetupView: View {
             }
         }
         .screenBackground()
-        .navigationTitle(isFirstRun ? "Welcome" : "Printer connection")
+        .navigationTitle(isFirstRun ? "Welcome" : addingNew ? "Add a printer" : "Printer connection")
         .onAppear(perform: load)
         .confirmationDialog("Remove this printer from the app?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { model.removePrinter() }
@@ -158,7 +162,7 @@ struct SetupView: View {
     }
 
     private func load() {
-        guard let s = model.savedPrinter else { return }
+        guard !addingNew, let s = model.savedPrinter else { return }
         name = s.name
         host = s.host
         serial = s.serial
@@ -185,7 +189,8 @@ struct SetupView: View {
         // The stored serial is upper case, so compare it that way; otherwise
         // a serial typed in lower case dropped the trusted certificate on
         // every save.
-        let saved = model.savedPrinter
+        // A printer saved before keeps the certificate it was trusted with.
+        let saved = SettingsStore.savedPrinters().first { $0.serial.uppercased() == newSerial } ?? (addingNew ? nil : model.savedPrinter)
         let keepFingerprint = saved?.serial.uppercased() == newSerial && saved?.host == newHost
         let ports: (UInt16?, UInt16?, UInt16?)
         do {

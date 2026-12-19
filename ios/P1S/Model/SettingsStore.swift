@@ -4,6 +4,8 @@ import Security
 /// Saves printer settings: the access code in the Keychain, the rest in UserDefaults.
 enum SettingsStore {
     private static let defaultsKey = "printer.settings.v1"
+    /// Every printer set up on this iPad, the current one included.
+    private static let listKey = "printer.saved.v1"
     private static let keychainService = "app.p1s.control.access-code"
 
     private struct Stored: Codable {
@@ -19,11 +21,8 @@ enum SettingsStore {
         var fallbackCode: String?
     }
 
-    static func load() -> PrinterSettings? {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
-              let s = try? JSONDecoder().decode(Stored.self, from: data),
-              let code = Keychain.read(service: keychainService, account: s.serial) ?? s.fallbackCode
-        else { return nil }
+    private static func settings(from s: Stored) -> PrinterSettings? {
+        guard let code = Keychain.read(service: keychainService, account: s.serial) ?? s.fallbackCode else { return nil }
         return PrinterSettings(
             name: s.name, host: s.host, serial: s.serial, accessCode: code,
             certFingerprint: s.certFingerprint,
@@ -31,10 +30,37 @@ enum SettingsStore {
         )
     }
 
-    static func save(_ settings: PrinterSettings) throws {
-        if let old = load(), old.serial != settings.serial {
-            Keychain.delete(service: keychainService, account: old.serial)
+    private static var current: Stored? {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return nil }
+        return try? JSONDecoder().decode(Stored.self, from: data)
+    }
+
+    private static var list: [Stored] {
+        get {
+            if let data = UserDefaults.standard.data(forKey: listKey),
+               let l = try? JSONDecoder().decode([Stored].self, from: data) {
+                return l
+            }
+            // Before saved printers existed: start the list with the current one.
+            return current.map { [$0] } ?? []
         }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(data, forKey: listKey) }
+        }
+    }
+
+    static func load() -> PrinterSettings? {
+        current.flatMap(settings(from:))
+    }
+
+    /// Every saved printer, in the order they were added.
+    static func savedPrinters() -> [PrinterSettings] {
+        list.compactMap(settings(from:))
+    }
+
+    /// Save as the current printer and add it to the saved ones (or update
+    /// it there). Other saved printers keep their access codes.
+    static func save(_ settings: PrinterSettings) throws {
         var fallbackCode: String?
         do {
             try Keychain.write(settings.accessCode, service: keychainService, account: settings.serial)
@@ -48,11 +74,23 @@ enum SettingsStore {
             fallbackCode: fallbackCode
         )
         UserDefaults.standard.set(try JSONEncoder().encode(stored), forKey: defaultsKey)
+        var l = list
+        if let i = l.firstIndex(where: { $0.serial == stored.serial }) { l[i] = stored } else { l.append(stored) }
+        list = l
     }
 
+    /// Forget a saved printer that isn't the current one.
+    static func forget(serial: String) {
+        guard current?.serial != serial else { return }
+        Keychain.delete(service: keychainService, account: serial)
+        list = list.filter { $0.serial != serial }
+    }
+
+    /// Forget the current printer, and remove it from the saved ones.
     static func clear() {
-        if let old = load() {
+        if let old = current {
             Keychain.delete(service: keychainService, account: old.serial)
+            list = list.filter { $0.serial != old.serial }
         }
         UserDefaults.standard.removeObject(forKey: defaultsKey)
     }

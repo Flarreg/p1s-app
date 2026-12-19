@@ -210,14 +210,33 @@ final class PrinterModel {
     func save(_ newSettings: PrinterSettings) throws {
         try validateSettings(settings: newSettings)
         var s = newSettings
-        // A different printer: trust its certificate afresh.
-        if let old = savedPrinter, old.serial != s.serial { s.certFingerprint = nil }
+        // A different printer: trust its certificate afresh, unless it's a
+        // saved printer coming back with the certificate it was trusted with.
+        let known = SettingsStore.savedPrinters().contains { $0.serial == s.serial && $0.certFingerprint == s.certFingerprint }
+        if let old = savedPrinter, old.serial != s.serial, !known { s.certFingerprint = nil }
         try SettingsStore.save(s)
         if Prefs.demoActive {
             Prefs.demoActive = false
             stopDemoPrinter()
         }
         connect(s)
+    }
+
+    /// Switch to another saved printer, keeping the certificate it was
+    /// trusted with.
+    func switchPrinter(to other: PrinterSettings) {
+        do {
+            try SettingsStore.save(other)
+        } catch {
+            show(error)
+            return
+        }
+        if Prefs.demoActive {
+            Prefs.demoActive = false
+            stopDemoPrinter()
+        }
+        settings = other
+        connect(other)
     }
 
     func disconnect() {
