@@ -12,7 +12,7 @@ device.
 | f48d31f | Fixes from the independent review: test script arrays, Prefs.bool, test launch arguments, preheat overflow, scrub focus, command states, sidebar shortcut order, crash report dedupe, Open File off the main thread, shader depth bias, 3MF duplicate ids | Low: small edits, but the shader change needs a screenshot |
 | 37c6842 | Model detail keeps one preview across rotation (AnyLayout); spline drag adds its start point; arc, chord and slot sizes shown while drawing; automatic sizes follow the auto-constrain switch | Low to medium: AnyLayout with mixed padding |
 | 8c990df | History as a sortable Table on full-width iPad, grouped list when narrow | Medium: Table, sort comparators and selection context menu are new here |
-| (next)  | Explore: with a search typed, the More sites section says it searches each site for that text | Low |
+| d6f2700 | Explore: with a search typed, the More sites section says it searches each site for that text | Low |
 
 ## Before any new .ipa
 
