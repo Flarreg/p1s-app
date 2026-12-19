@@ -15,6 +15,9 @@ struct SketchCanvas: UIViewRepresentable {
     func makeUIView(context: Context) -> SketchCanvasView {
         let v = SketchCanvasView(model: model)
         v.lastFit = fitRequest
+        v.isAccessibilityElement = true
+        v.accessibilityIdentifier = "sketch.canvas"
+        v.accessibilityLabel = "Sketch"
         return v
     }
 
@@ -284,8 +287,18 @@ final class SketchCanvasView: UIView, UIPencilInteractionDelegate {
 
     // MARK: - Drawing
 
+    /// What the sketch holds, for VoiceOver and the UI tests.
+    private var summary: String {
+        let ents = model.data.entities.filter { !$0.construction }
+        let lines = ents.filter { $0.kind == .line }.count
+        let circles = ents.filter { $0.kind == .circle }.count
+        let dims = model.data.constraints.filter { $0.value != nil }.count
+        return "\(lines) lines, \(circles) circles, \(dims) dimensions"
+    }
+
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        accessibilityValue = summary
         // Redraw whenever anything the drawing reads changes.
         withObservationTracking {
             render(ctx)

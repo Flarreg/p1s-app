@@ -21,6 +21,7 @@ struct P1SApp: App {
         _library = State(initialValue: library)
         _explore = State(initialValue: ExploreModel(printer: printer, library: library))
         if args.contains("-UITestSeed") { library.seedForUITests() }
+        if args.contains("-UITestNewDesign") { CadStore.shared.newDocument() }
     }
 
     var body: some Scene {

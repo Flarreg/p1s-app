@@ -92,6 +92,25 @@ enum NewFeature: String, CaseIterable, Identifiable {
 }
 
 extension CadStore {
+    /// A point inside a sketch region, in sketch coordinates: the middle of
+    /// its outline if that's inside (it isn't for a ring or an L), else the
+    /// first point of a grid over it that is.
+    static func insidePoint(_ r: SceneRegion) -> SIMD2<Double>? {
+        let pts = r.region.outer.outline.compactMap { $0.count >= 2 ? SIMD2($0[0], $0[1]) : nil }
+        guard pts.count >= 3 else { return nil }
+        if r.region.contains(r.region.labelPoint) { return r.region.labelPoint }
+        let lo = pts.reduce(pts[0]) { simd_min($0, $1) }, hi = pts.reduce(pts[0]) { simd_max($0, $1) }
+        let mid = (lo + hi) / 2
+        if r.region.contains(mid) { return mid }
+        for i in 1..<16 {
+            for j in 1..<16 {
+                let p = lo + (hi - lo) * SIMD2(Double(i) / 16, Double(j) / 16)
+                if r.region.contains(p) { return p }
+            }
+        }
+        return nil
+    }
+
     /// Starts a feature, filled in from what is selected where that fits.
     func start(_ new: NewFeature) {
         let picks = selection
@@ -102,6 +121,13 @@ extension CadStore {
         let sketchID = regions.first?.0 ?? sketchFeatures.first?.id ?? UUID()
         var profile = ProfileRef(sketch: sketchID)
         profile.points = regions.filter { $0.0 == sketchID }.map { $0.1 }
+        // Nothing picked and the sketch has one closed shape: use it, so the
+        // common case (sketch a shape, extrude it) needs no extra tap.
+        if profile.points.isEmpty, [.extrude, .revolve, .sheetMetal].contains(new),
+           let sk = scene.sketches.first(where: { $0.id == sketchID }), sk.regions.count == 1,
+           let inside = Self.insidePoint(sk.regions[0]) {
+            profile.points = [inside]
+        }
         let edges = picks.compactMap { p -> EdgeRef? in
             if case .edge(let b, let e) = p { return edgeRef(b, e) }
             return nil
@@ -1072,6 +1098,7 @@ struct NumberField: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 0) {
                 TextField(zeroText ?? "0", text: $text)
+                    .accessibilityIdentifier("field.\(title)")
                     .multilineTextAlignment(.trailing)
                     .keyboardType(.numbersAndPunctuation)
                     .autocorrectionDisabled()

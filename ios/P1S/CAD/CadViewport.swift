@@ -30,6 +30,9 @@ struct CadViewport: UIViewRepresentable {
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
         context.coordinator.setUp(in: view)
+        view.isAccessibilityElement = true
+        view.accessibilityIdentifier = "cad.viewport"
+        view.accessibilityLabel = "Model view"
         return view
     }
 
@@ -39,6 +42,9 @@ struct CadViewport: UIViewRepresentable {
         c.filter = filter
         c.update(scene: scene, showEdges: showEdges, showGrid: showGrid)
         c.highlight(selection)
+        let solids = scene.bodies.filter { !$0.hidden }
+        let volume = solids.compactMap { $0.properties?.volume }.reduce(0, +)
+        view.accessibilityValue = "\(solids.count) \(solids.count == 1 ? "body" : "bodies"), \(Format.number(volume, digits: 0)) cubic millimetres"
         c.setSection(section)
         if command != c.lastCommand {
             c.lastCommand = command
