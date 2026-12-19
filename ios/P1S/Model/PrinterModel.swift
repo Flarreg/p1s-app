@@ -335,6 +335,9 @@ final class PrinterModel {
     }
     private(set) var toolhead = Toolhead.unknown
 
+    /// After moves the app can't follow exactly.
+    func forgetToolhead() { toolhead = .unknown }
+
     /// Note a move the printer accepted.
     func noteMove(relative d: (Double, Double, Double)? = nil, to p: (Double?, Double?, Double?)? = nil) {
         let travel = printerTravel()

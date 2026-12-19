@@ -479,34 +479,122 @@ private struct GcodePanel: View {
     let busy: Bool
     @State private var gcode = ""
     @State private var expanded = false
+    @State private var macros = MacroStore.load()
+    @State private var running: Macro?
+    @State private var naming = false
+    @State private var newName = ""
+    @AppStorage(SettingKey.gcodeConsole) private var consoleOn = true
 
     var body: some View {
-        Panel("G-code") {
-            DisclosureGroup("Send G-code", isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Goes straight to the printer. A wrong command can crash the toolhead or overheat parts.")
-                        .font(.footnote).foregroundStyle(.orange)
-                    TextField("e.g. M500", text: $gcode, axis: .vertical)
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .lineLimit(1...6)
-                        .textFieldStyle(.roundedBorder)
-                    HStack {
-                        Button("Send") {
-                            let text = gcode
-                            model.perform("G-code", key: "gcode") { try await $0.sendGcode(gcode: text) }
-                            gcode = ""
+        Panel("G-code and macros") {
+            VStack(alignment: .leading, spacing: 10) {
+                if macros.isEmpty {
+                    Text("Save G-code you use often as a macro and it shows up here as a button.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], alignment: .leading, spacing: 8) {
+                        ForEach(macros) { m in
+                            Button { running = m } label: {
+                                Text(m.name).lineLimit(1).frame(maxWidth: .infinity, minHeight: 32)
+                            }
+                            .buttonStyle(.bordered)
+                            .contextMenu {
+                                Button("Copy to the console", systemImage: "doc.on.doc") {
+                                    gcode = m.gcode
+                                    expanded = true
+                                }
+                                Button("Delete", systemImage: "trash", role: .destructive) {
+                                    macros.removeAll { $0.id == m.id }
+                                    MacroStore.save(macros)
+                                }
+                            }
                         }
-                        .buttonStyle(.bordered)
-                        .disabled(gcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.commandStates["gcode"] == .sending)
-                        Spacer()
                     }
-                    CommandStatus(key: "gcode")
+                    .disabled(model.commandStates["gcode"] == .sending)
                 }
-                .padding(.top, 8)
+                if consoleOn {
+                    DisclosureGroup("Send G-code", isExpanded: $expanded) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Goes straight to the printer with no checks. A wrong command can crash the toolhead or overheat parts.")
+                                .font(.footnote).foregroundStyle(.orange)
+                            TextField("e.g. M500", text: $gcode, axis: .vertical)
+                                .font(.body.monospaced())
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .lineLimit(1...6)
+                                .textFieldStyle(.roundedBorder)
+                            HStack {
+                                Button("Send") {
+                                    let text = gcode
+                                    model.perform("G-code", key: "gcode") { try await $0.sendGcode(gcode: text) }
+                                    gcode = ""
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(empty || model.commandStates["gcode"] == .sending)
+                                Button("Save as macro…") {
+                                    newName = ""
+                                    naming = true
+                                }
+                                .disabled(empty)
+                                Spacer()
+                            }
+                        }
+                        .padding(.top, 8)
+                    }
+                } else {
+                    Text("The console is off in Settings › Controls. Macros still work.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                CommandStatus(key: "gcode")
             }
             .panelRow()
         }
+        .confirmationDialog("Run \u{201C}\(running?.name ?? "")\u{201D}?", isPresented: Binding(
+            get: { running != nil }, set: { if !$0 { running = nil } }), titleVisibility: .visible) {
+            Button("Run it", role: .destructive) {
+                if let m = running {
+                    model.perform("Macro \(m.name)", key: "gcode") { try await $0.sendGcode(gcode: m.gcode) }
+                }
+                running = nil
+            }
+        } message: {
+            Text((busy ? "A print is running, and this will run in the middle of it.\n\n" : "")
+                 + "Sends this to the printer as it is:\n" + (running?.gcode ?? ""))
+        }
+        .alert("Name this macro", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                macros.append(Macro(name: name, gcode: gcode))
+                MacroStore.save(macros)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It shows up as a button above the console.")
+        }
+    }
+
+    private var empty: Bool { gcode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// A named piece of G-code.
+struct Macro: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var gcode: String
+}
+
+enum MacroStore {
+    private static let key = "macros.v1"
+
+    static func load() -> [Macro] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let list = try? JSONDecoder().decode([Macro].self, from: data) else { return [] }
+        return list
+    }
+
+    static func save(_ list: [Macro]) {
+        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: key) }
     }
 }
