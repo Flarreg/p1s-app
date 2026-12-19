@@ -118,11 +118,13 @@ private struct HeatersPanel: View {
 
     var body: some View {
         Panel("Heaters") {
-            HeaterRow(key: "nozzle", title: "Nozzle", current: status?.nozzleTemp, target: status?.nozzleTarget, limit: 300) { v in
+            HeaterRow(key: "nozzle", title: "Nozzle", current: status?.nozzleTemp, target: status?.nozzleTarget, limit: 300,
+                      warnAbove: Int(SettingsRegistry.double(SettingKey.nozzleWarnAbove))) { v in
                 model.perform("Nozzle temperature", key: "nozzle") { try await $0.setNozzleTemp(celsius: v) }
             }
             RowDivider()
-            HeaterRow(key: "bed", title: "Bed", current: status?.bedTemp, target: status?.bedTarget, limit: 100) { v in
+            HeaterRow(key: "bed", title: "Bed", current: status?.bedTemp, target: status?.bedTarget, limit: 100,
+                      warnAbove: Int(SettingsRegistry.double(SettingKey.bedWarnAbove))) { v in
                 model.perform("Bed temperature", key: "bed") { try await $0.setBedTemp(celsius: v) }
             }
             if let chamber = status?.chamberTemp {
@@ -180,10 +182,13 @@ private struct HeaterRow: View {
     let current: Float?
     let target: Float?
     let limit: Int
+    /// Above this the Set button asks first (Settings › Controls).
+    let warnAbove: Int
     let send: (UInt16) -> Void
 
     @State private var setpoint = 0
     @State private var requested: Int?
+    @State private var confirmHot = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -207,8 +212,7 @@ private struct HeaterRow: View {
                     .accessibilityLabel("Raise \(title) setpoint")
                 Spacer()
                 Button(setpoint == 0 ? "Turn Off" : "Set") {
-                    requested = setpoint
-                    send(UInt16(clamping: setpoint))
+                    if setpoint > warnAbove { confirmHot = true } else { commit() }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.commandStates[key] == .sending || setpoint == reportedTarget)
@@ -221,6 +225,16 @@ private struct HeaterRow: View {
         }
         .panelRow()
         .onAppear { setpoint = reportedTarget ?? 0 }
+        .confirmationDialog("Heat the \(title.lowercased()) to \(Format.temp(Float(setpoint)))?", isPresented: $confirmHot, titleVisibility: .visible) {
+            Button("Heat to \(Format.temp(Float(setpoint)))", role: .destructive) { commit() }
+        } message: {
+            Text("That's above the \(Format.temp(Float(warnAbove))) you set as the warning point. Stay nearby: parts near the \(title.lowercased()) get very hot, and most filaments burn well below this.")
+        }
+    }
+
+    private func commit() {
+        requested = setpoint
+        send(UInt16(clamping: setpoint))
     }
 
     private var reportedTarget: Int? { target.flatMap { $0.isFinite ? Int($0.rounded()) : nil } }
@@ -236,29 +250,40 @@ private struct HeaterRow: View {
 private struct MotionPanel: View {
     @Environment(PrinterModel.self) private var model
     let busy: Bool
-    @State private var step: Float = 10
+    @State private var step = Float(SettingsRegistry.string(SettingKey.jogStep)) ?? 10
+    @State private var confirmHome = false
 
     private var canMove: Bool { !busy && model.homed }
+
+    private func home() {
+        model.perform("Home all axes", key: "home") { try await $0.home() }
+    }
 
     var body: some View {
         Panel("Motion") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Button {
-                        model.perform("Home all axes", key: "home") { try await $0.home() }
+                        if SettingsRegistry.bool(SettingKey.confirmHome) { confirmHome = true } else { home() }
                     } label: {
                         Label("Home All Axes", systemImage: "house")
+                    }
+                    .confirmationDialog("Home all axes?", isPresented: $confirmHome, titleVisibility: .visible) {
+                        Button("Home") { home() }
+                    } message: {
+                        Text("The toolhead goes to the back corner and the bed rises to touch the nozzle. Clear anything off the plate first.")
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(busy || model.commandStates["home"] == .sending)
                     Spacer()
                     Picker("Step", selection: $step) {
+                        Text("0.1 mm").tag(Float(0.1))
                         Text("1 mm").tag(Float(1))
                         Text("10 mm").tag(Float(10))
                         Text("50 mm").tag(Float(50))
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 220)
+                    .frame(maxWidth: 290)
                 }
                 CommandStatus(key: "home", idle: busy ? "Moves are off while a print is loaded." : (model.homed ? nil : "Home first, so the printer knows where the toolhead is."))
                 HStack(alignment: .center, spacing: 28) {
@@ -285,15 +310,18 @@ private struct MotionPanel: View {
 
     private func jog(_ axis: String, _ name: String, _ d: (Float, Float, Float)) -> some View {
         Button {
-            model.perform("Move \(axis) \(Format.number(Double(abs(d.0 + d.1 + d.2)), digits: 0)) mm", key: "move") {
-                try await $0.jog(x: d.0, y: d.1, z: d.2)
+            let zOnly = d.0 == 0 && d.1 == 0
+            let mmPerSecond = SettingsRegistry.double(zOnly ? SettingKey.jogSpeedZ : SettingKey.jogSpeedXY)
+            let feed = UInt32(max(60, min(12_000, mmPerSecond * 60)))
+            model.perform("Move \(axis) \(Format.number(Double(abs(d.0 + d.1 + d.2)), digits: 1)) mm", key: "move") {
+                try await $0.jogAt(x: d.0, y: d.1, z: d.2, feedMmMin: feed)
             }
         } label: {
             Text(axis).font(.body.weight(.semibold).monospaced()).frame(width: 52, height: 44)
         }
         .buttonStyle(.bordered)
         .disabled(model.commandStates["move"] == .sending)
-        .accessibilityLabel("\(name), \(axis), \(Format.number(Double(step), digits: 0)) millimetres")
+        .accessibilityLabel("\(name), \(axis), \(Format.number(Double(step), digits: 1)) millimetres")
     }
 }
 
@@ -311,9 +339,11 @@ private struct ExtruderPanel: View {
     var body: some View {
         Panel("Extruder") {
             VStack(alignment: .leading, spacing: 10) {
+                let length = Float(SettingsRegistry.double(SettingKey.extrudeLength))
+                let shown = Format.number(Double(length), digits: 0)
                 HStack(spacing: 10) {
-                    Button { extrude(-10) } label: { Label("Retract 10 mm", systemImage: "arrow.up") }
-                    Button { extrude(10) } label: { Label("Feed 10 mm", systemImage: "arrow.down") }
+                    Button { extrude(-length) } label: { Label("Retract \(shown) mm", systemImage: "arrow.up") }
+                    Button { extrude(length) } label: { Label("Feed \(shown) mm", systemImage: "arrow.down") }
                 }
                 .buttonStyle(.bordered)
                 .disabled(busy || !hotEnough || model.commandStates["extrude"] == .sending)
@@ -326,7 +356,8 @@ private struct ExtruderPanel: View {
     }
 
     private func extrude(_ mm: Float) {
-        model.perform(mm > 0 ? "Feed 10 mm" : "Retract 10 mm", key: "extrude") { try await $0.extrude(millimetres: mm) }
+        let shown = Format.number(Double(abs(mm)), digits: 0)
+        model.perform(mm > 0 ? "Feed \(shown) mm" : "Retract \(shown) mm", key: "extrude") { try await $0.extrude(millimetres: mm) }
     }
 }
 

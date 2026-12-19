@@ -18,7 +18,15 @@ struct LibraryView: View {
     @State private var picked: Set<String> = []
     @Namespace private var zoom
 
-    private let columns = [GridItem(.adaptive(minimum: 180, maximum: 240), spacing: 20, alignment: .top)]
+    @AppStorage(SettingKey.tileSize) private var tileSize = "medium"
+    private var columns: [GridItem] {
+        let (lo, hi): (CGFloat, CGFloat) = switch tileSize {
+        case "small": (140, 180)
+        case "large": (240, 320)
+        default: (180, 240)
+        }
+        return [GridItem(.adaptive(minimum: lo, maximum: hi), spacing: 20, alignment: .top)]
+    }
 
     var body: some View {
         @Bindable var library = library
@@ -272,8 +280,18 @@ private struct ModelTile: View {
     /// Decoded off the main thread when the tile first appears; a tile
     /// that was seen before starts from the cache with no flash.
     @State private var loaded: UIImage?
+    @AppStorage(SettingKey.tileSize) private var tileSize = "medium"
+    @AppStorage(SettingKey.showFileType) private var showFileType = true
+    @AppStorage(SettingKey.showPrintCount) private var showPrintCount = true
 
     private var image: UIImage? { loaded ?? library.cachedThumbnail(for: model) }
+    private var pictureHeight: CGFloat {
+        switch tileSize {
+        case "small": 110
+        case "large": 210
+        default: 150
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -285,7 +303,7 @@ private struct ModelTile: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 150)
+            .frame(height: pictureHeight)
             .task(id: model.id) {
                 if loaded == nil { loaded = await library.loadThumbnail(for: model) }
             }
@@ -293,6 +311,18 @@ private struct ModelTile: View {
             .overlay {
                 if picked == true {
                     DS.tile.strokeBorder(Color.accentColor, lineWidth: 3)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if showFileType {
+                    Text(LibraryModel.fileType(model.name))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.thinMaterial, in: Capsule())
+                        .padding(8)
+                        .accessibilityLabel("\(LibraryModel.fileType(model.name)) file")
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -328,7 +358,7 @@ private struct ModelTile: View {
     private var meta: String {
         var parts = [Format.duration(minutes: model.plates.first?.printMinutes)]
         if model.plates.count > 1 { parts.append("\(model.plates.count) plates") }
-        if model.printCount > 0 { parts.append("printed \(model.printCount)×") }
+        if showPrintCount, model.printCount > 0 { parts.append("printed \(model.printCount)×") }
         if let site = model.sourceSite { parts.append(site) }
         return parts.joined(separator: " · ")
     }

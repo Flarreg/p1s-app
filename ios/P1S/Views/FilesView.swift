@@ -35,7 +35,13 @@ struct FilesView: View {
                 }
                 .swipeActions {
                     if !file.isDir {
-                        Button("Delete", role: .destructive) { toDelete = file }
+                        Button("Delete", role: .destructive) {
+                            if SettingsRegistry.bool(SettingKey.confirmDeleteFiles) {
+                                toDelete = file
+                            } else {
+                                Task { await delete(file) }
+                            }
+                        }
                     }
                 }
                 .swipeActions(edge: .leading) {

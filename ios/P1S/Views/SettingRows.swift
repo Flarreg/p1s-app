@@ -1,0 +1,139 @@
+import SwiftUI
+
+/// The rows of a settings page drawn from `SettingsRegistry`: grouped by
+/// heading, advanced ones under a disclosure, each with its explanation in
+/// an info popover, Reset in its menu, and a warning before a risky value.
+struct RegistrySettingsPage: View {
+    let page: SettingsPage
+    @State private var showAdvanced = false
+    @State private var confirmReset = false
+    /// Bumped on reset so rows read their defaults again.
+    @State private var revision = 0
+
+    var body: some View {
+        let defs = SettingsRegistry.on(page)
+        let groups = orderedGroups(defs.filter { !$0.advanced })
+        let advanced = defs.filter(\.advanced)
+        Form {
+            ForEach(groups, id: \.self) { group in
+                Section(group) {
+                    ForEach(defs.filter { !$0.advanced && $0.group == group }) { SettingRow(def: $0) }
+                }
+            }
+            if !advanced.isEmpty {
+                Section {
+                    DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
+                        ForEach(advanced) { SettingRow(def: $0) }
+                    }
+                }
+            }
+            Section {
+                Button("Reset \(page.title) settings", role: .destructive) { confirmReset = true }
+                    .disabled(defs.allSatisfy(SettingsRegistry.isDefault))
+            }
+        }
+        .id(revision)
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle(page.title)
+        .confirmationDialog("Put every \(page.title) setting back to its default?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) {
+                SettingsRegistry.reset(defs)
+                revision += 1
+            }
+        }
+    }
+
+    private func orderedGroups(_ defs: [SettingDef]) -> [String] {
+        var seen: [String] = []
+        for d in defs where !seen.contains(d.group) { seen.append(d.group) }
+        return seen
+    }
+}
+
+/// One setting. The value is read and written straight to UserDefaults
+/// under the setting's key, where the screens that use it read it.
+struct SettingRow: View {
+    let def: SettingDef
+    @State private var showInfo = false
+    @State private var pending: Any?
+    @State private var tick = 0
+
+    var body: some View {
+        control
+            .contextMenu {
+                Button("Reset to default", systemImage: "arrow.counterclockwise") {
+                    UserDefaults.standard.removeObject(forKey: def.key)
+                    tick += 1
+                }
+                .disabled(SettingsRegistry.isDefault(def))
+            }
+            .confirmationDialog(def.title, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                                titleVisibility: .visible) {
+                Button("Change it", role: .destructive) {
+                    if let v = pending { write(v) }
+                    pending = nil
+                }
+                Button("Keep it as it is", role: .cancel) { pending = nil }
+            } message: {
+                Text(def.danger?.warning ?? "")
+            }
+            .id(tick)
+    }
+
+    @ViewBuilder private var control: some View {
+        switch def.kind {
+        case .toggle:
+            Toggle(isOn: Binding(get: { SettingsRegistry.bool(def.key) }, set: { set($0) })) { label }
+        case .choice(let options, _):
+            Picker(selection: Binding(get: { SettingsRegistry.string(def.key) }, set: { set($0) })) {
+                ForEach(options, id: \.value) { Text($0.title).tag($0.value) }
+            } label: { label }
+        case .number(let range, let step, let unit, _):
+            let value = SettingsRegistry.double(def.key)
+            Stepper(value: Binding(get: { value }, set: { set($0) }), in: range, step: step) {
+                HStack {
+                    label
+                    Spacer()
+                    Text("\(Format.number(value, digits: step < 1 ? 2 : 0)) \(unit)")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 6) {
+            Text(def.title)
+            Button {
+                showInfo = true
+            } label: {
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("About \(def.title)")
+            .popover(isPresented: $showInfo) {
+                Text(def.info)
+                    .font(.callout)
+                    .padding()
+                    .frame(idealWidth: 300)
+                    .presentationCompactAdaptation(.popover)
+            }
+        }
+    }
+
+    private func set(_ value: Any) {
+        if let danger = def.danger, danger.isRisky(value) {
+            pending = value
+        } else {
+            write(value)
+        }
+    }
+
+    private func write(_ value: Any) {
+        UserDefaults.standard.set(value, forKey: def.key)
+        tick += 1
+        AlertCenter.shared.revision += 1
+    }
+}

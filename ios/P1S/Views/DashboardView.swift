@@ -73,7 +73,11 @@ struct DashboardView: View {
                     }
                     .help("Stop printing some parts of this job")
                     Button("Stop", systemImage: "stop.fill", role: .destructive) {
-                        confirmStop = true
+                        if SettingsRegistry.bool(SettingKey.confirmStop) {
+                            confirmStop = true
+                        } else {
+                            model.perform("Stop", success: "Print stopped") { try await $0.stop() }
+                        }
                     }
                     .disabled(model.pending != nil)
                 }

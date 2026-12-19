@@ -115,7 +115,11 @@ final class LibraryModel {
                                        nowUnix: Int64(Date().timeIntervalSince1970)).map(\.id))
             all = all.filter { hits.contains($0.id) }
         }
-        models = sort.sorted(hiddenIDs.isEmpty ? all : all.filter { !hiddenIDs.contains($0.id) })
+        var sorted = sort.sorted(hiddenIDs.isEmpty ? all : all.filter { !hiddenIDs.contains($0.id) })
+        if SettingsRegistry.bool(SettingKey.favoritesFirst) {
+            sorted = sorted.filter(\.favorite) + sorted.filter { !$0.favorite }
+        }
+        models = sorted
     }
 
     private func reloadQueue() {

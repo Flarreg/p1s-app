@@ -105,7 +105,9 @@ struct HistoryView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button("Clear history", systemImage: "trash", role: .destructive) { confirmClear = true }
+                    Button("Clear history", systemImage: "trash", role: .destructive) {
+                        if SettingsRegistry.bool(SettingKey.confirmClearHistory) { confirmClear = true } else { history.clear() }
+                    }
                         .disabled(history.entries.isEmpty)
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")

@@ -207,7 +207,7 @@ struct CadViewport: UIViewRepresentable {
                     // Edges 1.5 points wide, dark on light bodies in both
                     // appearances, so outlines read at any zoom.
                     let lines = Self.wideLines(m.edgePoints, idx)
-                    let lm = Self.lineMaterial(UIColor(white: 0.12, alpha: 0.9), width: 1.5)
+                    let lm = Self.lineMaterial(UIColor(white: 0.12, alpha: 0.9), width: CGFloat(SettingsRegistry.double(SettingKey.cadEdgeWidth)))
                     lines.materials = [lm]
                     materials.append(lm)
                     let ln = SCNNode(geometry: lines)
@@ -251,9 +251,11 @@ struct CadViewport: UIViewRepresentable {
                     }
                 }
             }
-            // Sketch curves in the sketch colour, 2.5 points wide; construction
-            // lines thinner and grey, as in the sketch editor.
-            for (p, i, color, width) in [(pts, idx, Self.sketchColor, 2.5), (cpts, cidx, UIColor.systemGray, 1.2)] where !i.isEmpty {
+            // Sketch curves in the sketch colour, as wide as set in Settings
+            // (2.5 points to start); construction lines thinner and grey, as
+            // in the sketch editor.
+            let sketchWidth = SettingsRegistry.double(SettingKey.cadSketchWidth)
+            for (p, i, color, width) in [(pts, idx, Self.sketchColor, sketchWidth), (cpts, cidx, UIColor.systemGray, sketchWidth * 0.5)] where !i.isEmpty {
                 let g = Self.wideLines(p, i)
                 let m = Self.lineMaterial(color, width: CGFloat(width))
                 g.materials = [m]

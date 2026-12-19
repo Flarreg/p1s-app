@@ -7,14 +7,14 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
-    @State private var query = ""
+    @State private var search = SmartSearchState()
     @State private var showExplore = false
     /// A page opened from the command palette.
     @State private var opened: SettingsPage?
 
     var body: some View {
         Form {
-            if query.isEmpty {
+            if search.isEmpty {
                 Section { PrinterHeader() }
                 ForEach(SettingsPage.Category.allCases, id: \.self) { category in
                     Section(category.title) {
@@ -22,18 +22,35 @@ struct SettingsView: View {
                     }
                 }
             } else {
-                let hits = SettingsPage.allCases.filter { $0.matches(query) }
-                if hits.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                let found = SettingsSearch.run(search)
+                if found.pages.isEmpty && found.settings.isEmpty {
+                    ContentUnavailableView.search(text: search.text)
                 } else {
-                    Section("Results") { ForEach(hits) { row($0) } }
+                    if !found.pages.isEmpty {
+                        Section("Pages") { ForEach(found.pages) { row($0) } }
+                    }
+                    // Matching settings, changeable right here, grouped by
+                    // the page they live on: a few each, the rest behind
+                    // the page link.
+                    ForEach(found.settingPages, id: \.self) { page in
+                        let defs = found.settings.filter { $0.page == page }
+                        Section {
+                            ForEach(defs.prefix(4)) { SettingRow(def: $0) }
+                            if defs.count > 4 {
+                                NavigationLink("\(defs.count - 4) more in \(page.title)", value: page)
+                            }
+                        } header: {
+                            Text(page.title)
+                        }
+                    }
                 }
             }
         }
         .formStyle(.grouped)
         .screenBackground()
         .navigationTitle("Settings")
-        .searchable(text: $query, prompt: "Search settings")
+        .smartSearchable($search, keys: ["in"], values: ["in": SettingsPage.allCases.map(\.title)],
+                         prompt: "Search settings, or type in: and a page")
         .navigationDestination(for: SettingsPage.self) { $0.destination }
         .navigationDestination(item: $opened) { $0.destination }
         .sheet(isPresented: $showExplore) { ExploreSettingsView() }
@@ -67,7 +84,7 @@ struct SettingsView: View {
 
 /// The pages of Settings, with what search matches for each.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, camera, detection, pcServer, alerts, history, explore, storage, diagnostics, about
+    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, controls, safety, camera, detection, pcServer, alerts, library, cad, history, explore, storage, diagnostics, about
 
     var id: String { rawValue }
 
@@ -84,8 +101,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var category: Category {
         switch self {
-        case .appearance, .performance, .sidebar, .dashboard, .units, .shortcuts: .general
-        case .printer, .demo, .printing, .camera, .detection, .pcServer, .alerts, .explore: .printing
+        case .appearance, .performance, .sidebar, .dashboard, .units, .shortcuts, .library, .cad: .general
+        case .printer, .demo, .printing, .controls, .safety, .camera, .detection, .pcServer, .alerts, .explore: .printing
         case .history, .storage, .diagnostics, .about: .data
         }
     }
@@ -101,6 +118,10 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: "Units"
         case .shortcuts: "Keyboard shortcuts"
         case .printing: "Print defaults"
+        case .controls: "Controls"
+        case .safety: "Warnings and safety"
+        case .library: "Library"
+        case .cad: "CAD"
         case .camera: "Camera"
         case .detection: "Failure detection"
         case .pcServer: "PC server"
@@ -124,6 +145,10 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: "thermometer.medium"
         case .shortcuts: "keyboard.fill"
         case .printing: "slider.horizontal.3"
+        case .controls: "dpad.fill"
+        case .safety: "exclamationmark.shield.fill"
+        case .library: "square.grid.3x3.fill"
+        case .cad: "cube.fill"
         case .camera: "video.fill"
         case .detection: "exclamationmark.triangle.fill"
         case .pcServer: "desktopcomputer"
@@ -147,6 +172,10 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: .orange
         case .shortcuts: .mint
         case .printing: .gray
+        case .controls: .blue
+        case .safety: .red
+        case .library: .orange
+        case .cad: .purple
         case .camera: .pink
         case .detection: .orange
         case .pcServer: .indigo
@@ -171,6 +200,10 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: "celsius fahrenheit temperature degrees"
         case .shortcuts: "keys keyboard command hotkeys undo redo search palette"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
+        case .controls: "jog move nozzle toolhead speed step heater temperature warn extrude gcode console keyboard arrows"
+        case .safety: "warning confirm ask alert maintenance critical hold block delete stop"
+        case .library: "tiles grid size file type favourites favorites order"
+        case .cad: "history tree sketch dimensions edges lines width"
         case .camera: "video live stream start automatically frame rate fps battery"
         case .detection: "failure spaghetti detached part pause alert watch sensitivity ai camera"
         case .pcServer: "pc computer arch linux server pair qr code offload slicing detection"
@@ -201,6 +234,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: UnitsSettings()
         case .shortcuts: ShortcutsSettings()
         case .printing: PrintingSettings()
+        case .controls, .safety, .library, .cad: RegistrySettingsPage(page: self)
         case .camera: CameraSettings()
         case .detection: FailureDetectionSettings()
         case .pcServer: PCServerSettings()
@@ -211,6 +245,46 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .diagnostics: DiagnosticsSettings()
         case .about: AboutSettings()
         }
+    }
+}
+
+// MARK: - Search
+
+/// Finds pages and single settings, typos allowed, with `in: <page>`.
+enum SettingsSearch {
+    struct Found {
+        var pages: [SettingsPage] = []
+        var settings: [SettingDef] = []
+        var settingPages: [SettingsPage] = []
+    }
+
+    static func run(_ search: SmartSearchState) -> Found {
+        let query = search.query(keys: ["in"])
+        let now = Int64(Date().timeIntervalSince1970)
+        let pageItems = SettingsPage.allCases.map {
+            SearchItem(id: "page:\($0.rawValue)", title: $0.title, keywords: [$0.keywords], section: $0.title,
+                       facets: [], dateUnix: 0)
+        }
+        let settingItems = SettingsRegistry.all.map {
+            SearchItem(id: $0.key, title: $0.title, keywords: [$0.info, $0.group] + $0.keywords, section: $0.page.title,
+                       facets: [], dateUnix: 0)
+        }
+        let strict = !SettingsRegistry.bool(SettingKey.typoTolerance)
+        func keep(_ hit: SearchHit, _ text: String) -> Bool {
+            guard strict else { return true }
+            return query.terms.allSatisfy { text.lowercased().contains($0) }
+        }
+        var found = Found()
+        for hit in searchItems(query: query, items: pageItems, nowUnix: now) {
+            guard let page = SettingsPage(rawValue: String(hit.id.dropFirst(5))), keep(hit, page.title + " " + page.keywords) else { continue }
+            found.pages.append(page)
+        }
+        for hit in searchItems(query: query, items: settingItems, nowUnix: now) {
+            guard let def = SettingsRegistry.def(hit.id), keep(hit, def.title + " " + def.info + " " + def.keywords.joined(separator: " ")) else { continue }
+            found.settings.append(def)
+            if !found.settingPages.contains(def.page) { found.settingPages.append(def.page) }
+        }
+        return found
     }
 }
 

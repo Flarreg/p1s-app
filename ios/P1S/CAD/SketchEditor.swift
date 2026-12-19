@@ -144,7 +144,9 @@ final class SketchEditorModel {
     /// The chain the offset tool picked, waiting for a tap on the side.
     var offsetChain: [(entity: Int, forward: Bool)] = []
     /// Adds horizontal, vertical and coincident constraints while drawing.
-    var autoConstrain = true
+    /// Starts from Settings › CAD › Size new shapes; the sketch rail's
+    /// switch changes it for this sketch.
+    var autoConstrain = SettingsRegistry.bool(SettingKey.cadAutoDimensions)
     var gridSnap = false
     var gridStep: Double = 1
 
