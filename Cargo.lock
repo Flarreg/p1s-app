@@ -903,6 +903,7 @@ dependencies = [
  "p1s-core",
  "p1s-explore",
  "p1s-library",
+ "p1s-make",
  "p1s-mock",
  "p1s-slicer",
  "p1s-watch",
@@ -925,6 +926,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "threemf",
+ "zip",
+]
+
+[[package]]
+name = "p1s-make"
+version = "0.1.0"
+dependencies = [
+ "meshconv",
+ "serde_json",
  "threemf",
  "zip",
 ]

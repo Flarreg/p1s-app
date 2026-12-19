@@ -315,6 +315,7 @@ impl From<ExploreSettings> for Config {
             thingiverse_token: clean(s.thingiverse_token),
             slicer_url: clean(s.slicer_url),
             slicer_token: clean(s.slicer_token),
+            purge_query: None,
         }
     }
 }
@@ -464,7 +465,41 @@ impl Explore {
 
     /// Call after the person edits keys or the slice server.
     pub fn set_settings(&self, settings: ExploreSettings) {
-        *self.config.lock().unwrap_or_else(|e| e.into_inner()) = settings.into();
+        let mut c = self.config.lock().unwrap_or_else(|e| e.into_inner());
+        let purge = c.purge_query.take();
+        *c = settings.into();
+        c.purge_query = purge;
+    }
+
+    /// Purge planning for the next slices on the PC server (see
+    /// [`crate::purge_plan`]), or `None` for the slicer's own amounts.
+    pub fn set_purge(&self, plan: Option<PurgeRequest>) {
+        let q = plan.and_then(|p| {
+            let n = p.matrix.len();
+            let flat: Vec<String> = p
+                .matrix
+                .iter()
+                .flatten()
+                .map(|v| format!("{:.0}", v.clamp(0.0, 2000.0)))
+                .collect();
+            if n == 0 || flat.len() != n * n || n > 16 {
+                return None;
+            }
+            let mut into = Vec::new();
+            if p.into_infill {
+                into.push("infill");
+            }
+            if p.into_support {
+                into.push("support");
+            }
+            let mut q = format!("flush={}", flat.join(","));
+            if !into.is_empty() {
+                q.push_str("&into=");
+                q.push_str(&into.join(","));
+            }
+            Some(q)
+        });
+        self.config.lock().unwrap_or_else(|e| e.into_inner()).purge_query = q;
     }
 
     /// Search an API site; an empty query gives its popular models.
@@ -608,4 +643,42 @@ pub fn pairing_accepts(input: String, seen: String) -> bool {
 #[uniffi::export]
 pub fn pairing_default_port() -> u16 {
     p1s_explore::pairing::DEFAULT_PORT
+}
+
+/// Purge amounts to slice with.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PurgeRequest {
+    /// Row `from`, column `to`, mm³.
+    pub matrix: Vec<Vec<f64>>,
+    pub into_infill: bool,
+    pub into_support: bool,
+}
+
+/// A purge plan for the filaments in the AMS.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PurgePlanInfo {
+    pub matrix: Vec<Vec<f64>>,
+    /// The order of colours inside a layer that wastes least.
+    pub order: Vec<u32>,
+    pub per_layer_default_mm3: f64,
+    pub per_layer_planned_mm3: f64,
+    pub grams_saved: f64,
+    /// Lean enough that a tint of the last colour may show.
+    pub bleed_risk: bool,
+}
+
+/// Work out purges for `colors` (`RRGGBB`) over `layers` layers, compared
+/// with the slicer's flat `default_mm3`. `aggressiveness` 0 is cautious,
+/// 1 is lean.
+#[uniffi::export]
+pub fn purge_plan(colors: Vec<String>, layers: u32, aggressiveness: f64, default_mm3: f64) -> PurgePlanInfo {
+    let p = p1s_make::purge::plan(&colors, layers, aggressiveness, default_mm3);
+    PurgePlanInfo {
+        matrix: p.matrix,
+        order: p.order.into_iter().map(|i| i as u32).collect(),
+        per_layer_default_mm3: p.per_layer_default,
+        per_layer_planned_mm3: p.per_layer_planned,
+        grams_saved: p.grams_saved,
+        bleed_risk: p.bleed_risk,
+    }
 }

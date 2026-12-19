@@ -64,6 +64,7 @@ fn config(slicer: bool) -> Config {
         thingiverse_token: Some("tok123".into()),
         slicer_url: slicer.then(|| "192.168.1.20".into()),
         slicer_token: slicer.then(|| "slice-secret".into()),
+        purge_query: None,
     }
 }
 

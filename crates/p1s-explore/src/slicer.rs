@@ -48,6 +48,9 @@ pub struct SliceServer<'a> {
     /// e.g. `http://192.168.1.20:8765`
     pub url: &'a str,
     pub token: &'a str,
+    /// Added to every slice request (purge planning), already escaped;
+    /// empty for none.
+    pub extra_query: &'a str,
 }
 
 /// Check and normalise a server address the person typed. Accepts
@@ -107,7 +110,17 @@ impl SliceServer<'_> {
 
     /// Slice one file. Returns the `.gcode.3mf`.
     pub fn slice(&self, name: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
-        let url = format!("{}{SLICE_PATH}?name={}", normalize_url(self.url)?, escape(name));
+        self.slice_with(name, bytes, self.extra_query)
+    }
+
+    /// Slice with extra query parameters (purge planning: `flush`, `into`),
+    /// already escaped and joined with `&`, or empty.
+    pub fn slice_with(&self, name: &str, bytes: Vec<u8>, extra_query: &str) -> Result<Vec<u8>> {
+        let mut url = format!("{}{SLICE_PATH}?name={}", normalize_url(self.url)?, escape(name));
+        if !extra_query.is_empty() {
+            url.push('&');
+            url.push_str(extra_query);
+        }
         let r = self
             .transport
             .send(

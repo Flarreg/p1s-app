@@ -110,8 +110,85 @@ impl Config {
     }
 }
 
+/// Purge settings the app planned (see `p1s_make::purge`), passed as
+/// `?flush=` (the matrix, row by row, comma separated, mm³) and
+/// `?into=infill,support`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PurgeOptions {
+    pub matrix: Vec<f64>,
+    pub into_infill: bool,
+    pub into_support: bool,
+}
+
+impl PurgeOptions {
+    pub fn from_query(query: &[(String, String)]) -> Option<Self> {
+        let flush = query.iter().find(|(k, _)| k == "flush").map(|(_, v)| v.as_str());
+        let into = query
+            .iter()
+            .find(|(k, _)| k == "into")
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("");
+        let matrix: Vec<f64> = flush
+            .map(|f| {
+                f.split(',')
+                    .filter_map(|v| v.trim().parse::<f64>().ok())
+                    .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 2000.0)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let n = (matrix.len() as f64).sqrt() as usize;
+        let matrix = if n * n == matrix.len() && n <= 16 {
+            matrix
+        } else {
+            Vec::new()
+        };
+        let opts = Self {
+            matrix,
+            into_infill: into.split(',').any(|v| v == "infill"),
+            into_support: into.split(',').any(|v| v == "support"),
+        };
+        (opts != Self::default()).then_some(opts)
+    }
+
+    /// The process preset with these settings laid over it, in the keys
+    /// OrcaSlicer and Bambu Studio presets use.
+    pub fn overlay(&self, process_json: &str) -> Result<String, String> {
+        let mut v: serde_json::Value =
+            serde_json::from_str(process_json).map_err(|e| format!("process preset: {e}"))?;
+        let obj = v.as_object_mut().ok_or("process preset isn't a JSON object")?;
+        if !self.matrix.is_empty() {
+            let m: Vec<serde_json::Value> = self
+                .matrix
+                .iter()
+                .map(|x| serde_json::Value::String(format!("{x:.0}")))
+                .collect();
+            obj.insert("flush_volumes_matrix".into(), serde_json::Value::Array(m));
+            obj.insert("flush_multiplier".into(), serde_json::Value::String("1".into()));
+        }
+        if self.into_infill {
+            obj.insert("flush_into_infill".into(), serde_json::Value::String("1".into()));
+        }
+        if self.into_support {
+            obj.insert("flush_into_support".into(), serde_json::Value::String("1".into()));
+        }
+        serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
+    }
+}
+
 /// The slicer's command line for one job.
 pub fn slicer_args(config: &Config, kind: FileKind, input: &Path, output: &Path) -> Result<Vec<OsString>, String> {
+    slicer_args_with(config, kind, input, output, None)
+}
+
+/// As [`slicer_args`], with a process preset to use in place of the
+/// profile's own (the purge overlay).
+pub fn slicer_args_with(
+    config: &Config,
+    kind: FileKind,
+    input: &Path,
+    output: &Path,
+    process: Option<&Path>,
+) -> Result<Vec<OsString>, String> {
     let mut args: Vec<OsString> = Vec::new();
     let use_profiles = match kind {
         FileKind::Mesh => {
@@ -132,7 +209,7 @@ pub fn slicer_args(config: &Config, kind: FileKind, input: &Path, output: &Path)
         // The CLI wants the machine file before the process file.
         let mut settings = p.machine.clone().into_os_string();
         settings.push(";");
-        settings.push(p.process.as_os_str());
+        settings.push(process.unwrap_or(&p.process).as_os_str());
         args.push("--load-settings".into());
         args.push(settings);
         if !p.filaments.is_empty() {
@@ -516,7 +593,8 @@ impl Server {
                     .find(|(k, _)| k == "name")
                     .map(|(_, v)| v.clone())
                     .unwrap_or_else(|| "model.stl".into());
-                self.slice(&name, req.body).await
+                let purge = PurgeOptions::from_query(&req.query);
+                self.slice(&name, req.body, purge).await
             }
             (_, HEALTH_PATH | SLICE_PATH | PAIR_PATH | DETECT_PATH) => error(405, "wrong method"),
             _ => error(404, "not found"),
@@ -573,7 +651,7 @@ impl Server {
         }
     }
 
-    async fn slice(&self, name: &str, body: Vec<u8>) -> HttpResponse {
+    async fn slice(&self, name: &str, body: Vec<u8>, purge: Option<PurgeOptions>) -> HttpResponse {
         let Some(slicer) = self.config.slicer.clone() else {
             return error(
                 501,
@@ -617,7 +695,25 @@ impl Server {
         if let Err(e) = tokio::fs::write(&input, &body).await {
             return error(500, format!("can't save the upload: {e}"));
         }
-        let args = match slicer_args(&self.config, kind, &input, &output) {
+        // Planned purges go into a copy of the process preset; they only
+        // apply when this server slices with its own profiles.
+        let mut overlay = None;
+        if let (Some(purge), Some(p)) = (&purge, &self.config.profiles) {
+            match tokio::fs::read_to_string(&p.process)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|s| purge.overlay(&s))
+            {
+                Ok(json) => {
+                    let path = dir.path().join("process-purge.json");
+                    if tokio::fs::write(&path, json).await.is_ok() {
+                        overlay = Some(path);
+                    }
+                }
+                Err(e) => eprintln!("purge settings not applied: {e}"),
+            }
+        }
+        let args = match slicer_args_with(&self.config, kind, &input, &output, overlay.as_deref()) {
             Ok(a) => a,
             Err(m) => return error(422, m),
         };
@@ -711,6 +807,34 @@ pub fn new_token() -> std::io::Result<String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn purge_options_parse_and_overlay() {
+        let q = vec![
+            ("name".to_string(), "a.stl".to_string()),
+            ("flush".to_string(), "0,300,120,0".to_string()),
+            ("into".to_string(), "infill,support".to_string()),
+        ];
+        let o = PurgeOptions::from_query(&q).unwrap();
+        assert_eq!(o.matrix, vec![0.0, 300.0, 120.0, 0.0]);
+        assert!(o.into_infill && o.into_support);
+        let json = o.overlay(r#"{"name":"0.20mm Standard","layer_height":"0.2"}"#).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["flush_volumes_matrix"][1], "300");
+        assert_eq!(v["flush_into_infill"], "1");
+        assert_eq!(v["layer_height"], "0.2", "the rest of the preset is kept");
+        // Not square, negative, huge or junk: the matrix is dropped.
+        for bad in ["1,2,3", "-5,0,0,0", "1e9,0,0,0", "a,b,c,d"] {
+            let q = vec![("flush".to_string(), bad.to_string())];
+            assert!(
+                PurgeOptions::from_query(&q).is_none_or(|o| o.matrix.is_empty()),
+                "{bad}"
+            );
+        }
+        assert!(PurgeOptions::from_query(&[]).is_none());
+        assert!(o.overlay("not json").is_err());
+    }
+
     use super::*;
 
     fn config(profiles: bool) -> Config {

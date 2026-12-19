@@ -86,6 +86,9 @@ pub struct Config {
     pub thingiverse_token: Option<String>,
     pub slicer_url: Option<String>,
     pub slicer_token: Option<String>,
+    /// Purge planning for the slice server, as query parameters
+    /// (`flush=…&into=…`), or `None` to leave the slicer's defaults.
+    pub purge_query: Option<String>,
 }
 
 impl Config {
@@ -138,6 +141,7 @@ impl<'a> Explore<'a> {
             transport: self.transport,
             url,
             token: self.config.slicer_token.as_deref().unwrap_or(""),
+            extra_query: self.config.purge_query.as_deref().unwrap_or(""),
         })
     }
 

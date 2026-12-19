@@ -1,0 +1,15 @@
+[package]
+name = "p1s-make"
+description = "Prints made on the iPad without a slicer: lithophanes, quick image prints and drawings, as heightfields sliced straight to a P1S .gcode.3mf."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+meshconv.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+threemf.workspace = true

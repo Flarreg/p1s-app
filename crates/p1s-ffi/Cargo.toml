@@ -15,6 +15,7 @@ name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
+p1s-make = { path = "../p1s-make" }
 p1s-core.workspace = true
 p1s-library.workspace = true
 p1s-explore.workspace = true
