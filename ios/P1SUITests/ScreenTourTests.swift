@@ -19,6 +19,13 @@ final class ScreenTourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
     }
 
+    /// Sits on the Dashboard with the demo printer reporting, for the idle
+    /// CPU share and memory the app reports.
+    func testIdle() {
+        Thread.sleep(forTimeInterval: 18)
+        printPerf(app)
+    }
+
     private func shoot(_ name: String) {
         for (orientation, label) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait")] {
             XCUIDevice.shared.orientation = orientation

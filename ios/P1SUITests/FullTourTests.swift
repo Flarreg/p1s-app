@@ -221,6 +221,29 @@ final class FullTourTests: XCTestCase {
         return tap(["Upload and print"], wait: 4)
     }
 
+    /// The Dashboard's rows that change things in place: a heater's menu,
+    /// a fan's menu and a filament slot.
+    func testDashboardTaps() {
+        launch()
+        Thread.sleep(forTimeInterval: 2)
+        for (prefix, name) in [("Nozzle", "dashboard-nozzle-menu"), ("Part fan", "dashboard-fan-menu")] {
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+            if row.waitForExistence(timeout: 3), row.isHittable {
+                row.tap()
+                Thread.sleep(forTimeInterval: 1)
+                shoot(name, portrait: false)
+                escape()
+            }
+        }
+        let slot = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Slot 1")).firstMatch
+        if slot.waitForExistence(timeout: 3), slot.isHittable {
+            slot.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            shoot("dashboard-slot-editor", portrait: false)
+            escape()
+        }
+    }
+
     func testMinorAndSeriousAlerts() {
         launch(["-UITestDemoConditions", "amsDamp,noSdCard"])
         Thread.sleep(forTimeInterval: 3)

@@ -559,6 +559,8 @@ struct ReadingRow: View {
     var detail: String?
     /// The number behind `value`, so digits roll when it changes.
     var numeric: Double?
+    /// Shows the up-and-down chevron of a pop-up menu: the row opens one.
+    var tappable = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -575,10 +577,20 @@ struct ReadingRow: View {
             }
             Text(value)
                 .font(.body.weight(.medium).monospacedDigit())
+                .foregroundStyle(.primary)
                 .contentTransition(numeric.map { ContentTransition.numericText(value: $0) } ?? .interpolate)
                 .animation(.dsSpring, value: value)
+            if tappable {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
+        .foregroundStyle(.primary)
+        .frame(minHeight: tappable ? 28 : nil)
         .panelRow()
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
@@ -588,8 +600,10 @@ struct InfoRow: View {
     let title: String
     var icon: String?
     let value: String?
-    /// Colours the value when it needs attention (a missing SD card).
+    /// Colors the value when it needs attention (a missing SD card).
     var tint: Color? = nil
+    /// A trailing chevron: the row opens another page.
+    var chevron = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -603,6 +617,12 @@ struct InfoRow: View {
             Text(value ?? "–")
                 .foregroundStyle(tint ?? .secondary)
                 .fontWeight(tint == nil ? nil : .medium)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
         .panelRow()
         .accessibilityElement(children: .combine)

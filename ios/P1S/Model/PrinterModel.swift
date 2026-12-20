@@ -327,6 +327,7 @@ final class PrinterModel {
         guard snapshot != status else { return }
         let previous = status
         status = snapshot
+        Perf.shared.markOnce("launch.firstStatus")
         updateMenuFacts()
         if previous?.jobActive == true, !snapshot.jobActive { lastSent = nil }
         // A print homes and moves the axes itself; the app's record of where

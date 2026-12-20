@@ -26,6 +26,7 @@ struct DashboardView: View {
     @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.fahrenheit
 
     var body: some View {
+        let _ = Perf.shared.markOnce("launch.dashboardBody")
         ScrollView {
             if let s = model.status, s.hasData {
                 VStack(alignment: .leading, spacing: density.sectionGap) {
@@ -316,26 +317,33 @@ struct ProgressRing: View {
 /// print environment, in one panel instead of a grid of identical tiles.
 private struct ConditionsPanel: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
     let status: StatusSnapshot
     let showFans: Bool
+    @State private var pendingHeat: PendingHeat?
+
+    struct PendingHeat: Identifiable {
+        let heater: Heater
+        let celsius: UInt16
+        let warnAbove: Int
+        var id: UInt16 { celsius }
+        var title: String { heater == .nozzle ? "nozzle" : "bed" }
+    }
 
     var body: some View {
         Panel("Conditions") {
-            temperature("Nozzle", icon: "flame", status.nozzleTemp, target: status.nozzleTarget)
+            heater(.nozzle)
             RowDivider(inset: 48)
-            temperature("Bed", icon: "square.stack.3d.down.forward", status.bedTemp, target: status.bedTarget)
+            heater(.bed)
             RowDivider(inset: 48)
             temperature("Chamber", icon: "thermometer.medium", status.chamberTemp, target: nil)
             if showFans {
                 RowDivider(inset: 48)
-                ReadingRow(title: "Part fan", icon: "fan", value: Format.percent(status.partFanPercent),
-                           numeric: status.partFanPercent.map(Double.init))
+                fan("Part fan", icon: "fan", .part, status.partFanPercent)
                 RowDivider(inset: 48)
-                ReadingRow(title: "Aux fan", icon: "fan", value: Format.percent(status.auxFanPercent),
-                           numeric: status.auxFanPercent.map(Double.init))
+                fan("Aux fan", icon: "fan", .aux, status.auxFanPercent)
                 RowDivider(inset: 48)
-                ReadingRow(title: "Chamber fan", icon: "wind", value: Format.percent(status.chamberFanPercent),
-                           numeric: status.chamberFanPercent.map(Double.init))
+                fan("Chamber fan", icon: "wind", .chamber, status.chamberFanPercent)
             }
             RowDivider(inset: 48)
             speed
@@ -355,11 +363,93 @@ private struct ConditionsPanel: View {
             .panelRow()
             .dsHaptic(.selection, trigger: status.chamberLight)
         }
+        .confirmationDialog(pendingHeat.map { "Heat the \($0.title) to \(Format.temp(Float($0.celsius)))?" } ?? "",
+                            isPresented: Binding(get: { pendingHeat != nil }, set: { if !$0 { pendingHeat = nil } }),
+                            titleVisibility: .visible, presenting: pendingHeat) { p in
+            Button("Heat to \(Format.temp(Float(p.celsius)))", role: .destructive) { send(p.heater, p.celsius) }
+        } message: { p in
+            Text("That's above the \(Format.temp(Float(p.warnAbove))) you set as the warning point. Stay nearby while it's this hot.")
+        }
+    }
+
+    enum Heater { case nozzle, bed }
+
+    /// A heater row that opens a menu: common temperatures, off, and the
+    /// full control. While a print runs the print owns the heaters, so the
+    /// menu only leads to Controls.
+    private func heater(_ which: Heater) -> some View {
+        let nozzle = which == .nozzle
+        let title = nozzle ? "Nozzle" : "Bed"
+        let target = nozzle ? status.nozzleTarget : status.bedTarget
+        let options: [(String, UInt16)] = nozzle
+            ? PreheatPreset.all.reduce(into: []) { list, p in
+                if !list.contains(where: { $0.1 == p.nozzle }) { list.append((p.name, p.nozzle)) } }
+            : PreheatPreset.all.reduce(into: []) { list, p in
+                if !list.contains(where: { $0.1 == p.bed }) { list.append((p.name, p.bed)) } }
+        return Menu {
+            if status.jobActive {
+                Text("The print sets the temperatures while it runs.")
+            } else {
+                Section("Heat to") {
+                    ForEach(options, id: \.1) { name, celsius in
+                        Button("\(Format.temp(Float(celsius))) for \(name)") { request(which, celsius) }
+                    }
+                }
+                if (target ?? 0) > 0 {
+                    Button("Turn off", systemImage: "power") { request(which, 0) }
+                }
+            }
+            Divider()
+            Button("Other temperature…", systemImage: "slider.horizontal.3") { router.section = .controls }
+        } label: {
+            temperature(title, icon: nozzle ? "flame" : "square.stack.3d.down.forward",
+                        nozzle ? status.nozzleTemp : status.bedTemp, target: target, tappable: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows temperatures to set.")
+    }
+
+    /// Sends a heater change, asking first above the warning point set in
+    /// Settings, as the Controls page does.
+    private func request(_ which: Heater, _ celsius: UInt16) {
+        let warn = Int(SettingsRegistry.double(which == .nozzle ? SettingKey.nozzleWarnAbove : SettingKey.bedWarnAbove))
+        if Int(celsius) > warn {
+            pendingHeat = PendingHeat(heater: which, celsius: celsius, warnAbove: warn)
+        } else {
+            send(which, celsius)
+        }
+    }
+
+    private func send(_ which: Heater, _ celsius: UInt16) {
+        switch which {
+        case .nozzle:
+            model.perform("Nozzle temperature", key: "nozzle") { try await $0.setNozzleTemp(celsius: celsius) }
+        case .bed:
+            model.perform("Bed temperature", key: "bed") { try await $0.setBedTemp(celsius: celsius) }
+        }
+    }
+
+    private func fan(_ title: String, icon: String, _ which: FanKind, _ value: UInt8?) -> some View {
+        Menu {
+            ForEach([(UInt8(0), "Off"), (50, "50%"), (100, "Full")], id: \.0) { pct, label in
+                Button(label) {
+                    model.perform(title, key: "fan.\(which)") { try await $0.setFan(fan: which, percent: pct) }
+                }
+            }
+            Divider()
+            Button("Other speed…", systemImage: "slider.horizontal.3") { router.section = .controls }
+        } label: {
+            ReadingRow(title: title, icon: icon, value: Format.percent(value),
+                       numeric: value.map(Double.init), tappable: true)
+        }
+        .buttonStyle(.plain)
+        .disabled(value == nil)
+        .accessibilityHint("Shows fan speeds to set.")
     }
 
     /// Says in words whether the heater is getting there, instead of a
     /// colour change.
-    private func temperature(_ title: String, icon: String, _ value: Float?, target: Float?) -> some View {
+    private func temperature(_ title: String, icon: String, _ value: Float?, target: Float?, tappable: Bool = false) -> some View {
         var detail: String?
         if let target {
             if target <= 0 {
@@ -373,7 +463,7 @@ private struct ConditionsPanel: View {
             }
         }
         return ReadingRow(title: title, icon: icon, value: Format.temp(value), detail: detail,
-                          numeric: value.map { Double(Format.display($0)) })
+                          numeric: value.map { Double(Format.display($0)) }, tappable: tappable)
     }
 
     /// The speed level, changeable here while printing, as Bambu Handy does.
@@ -467,7 +557,9 @@ private struct AlertsPanel: View {
 }
 
 struct FilamentPanel: View {
+    @Environment(PrinterModel.self) private var model
     let status: StatusSnapshot
+    @State private var editing: DeviceView.EditTarget?
 
     var body: some View {
         Panel("Filament") {
@@ -489,7 +581,12 @@ struct FilamentPanel: View {
                     }
                     HStack(spacing: 0) {
                         ForEach(unit.trays, id: \.index) { tray in
-                            TrayView(tray: tray, active: status.activeTray == tray.index)
+                            Button { editing = .init(tray: tray) } label: {
+                                TrayView(tray: tray, active: status.activeTray == tray.index)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressable)
+                            .accessibilityHint("Opens this slot to set its filament.")
                         }
                     }
                 }
@@ -500,10 +597,18 @@ struct FilamentPanel: View {
                 HStack(spacing: 10) {
                     Text("External spool").font(.subheadline.weight(.semibold))
                     Spacer()
-                    TrayView(tray: ext, active: status.activeTray == 254).frame(maxWidth: 140)
+                    Button { editing = .init(tray: ext) } label: {
+                        TrayView(tray: ext, active: status.activeTray == 254).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .frame(maxWidth: 140)
+                    .accessibilityHint("Opens the external spool to set its filament.")
                 }
                 .panelRow()
             }
+        }
+        .sheet(item: $editing) { target in
+            FilamentEditor(tray: target.tray, active: status.activeTray == target.tray.index)
         }
     }
 }
@@ -591,18 +696,47 @@ private struct CameraPanel: View {
 }
 
 private struct PrinterPanel: View {
+    @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
     let status: StatusSnapshot
 
     var body: some View {
         Panel("Printer") {
-            InfoRow(title: "Nozzle size", icon: "circle.circle", value: status.nozzleDiameter.map { "\($0) mm" })
+            Button { router.section = .device } label: {
+                InfoRow(title: "Nozzle size", icon: "circle.circle", value: status.nozzleDiameter.map { "\($0) mm" }, chevron: true)
+                    .foregroundStyle(.primary)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens Device, where the nozzle is set.")
             RowDivider(inset: 48)
             InfoRow(title: "SD card", icon: "sdcard", value: status.sdCard.map { $0 ? "Inserted" : "Missing" },
                     tint: status.sdCard == false ? .orange : nil)
             RowDivider(inset: 48)
             InfoRow(title: "Wi-Fi", icon: "wifi", value: status.wifiSignal)
             RowDivider(inset: 48)
-            InfoRow(title: "Timelapse", icon: "film", value: status.timelapse.map { $0 ? "On" : "Off" })
+            Toggle(isOn: Binding(
+                get: { status.timelapse ?? false },
+                set: { on in
+                    model.perform(on ? "Timelapse on" : "Timelapse off", key: "camera") { try await $0.setCameraTimelapse(on: on) }
+                }
+            )) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Timelapse")
+                        // The printer starts or skips recording when a job
+                        // begins, so a change mid-print counts from the next.
+                        if status.jobActive {
+                            Text("Changes apply from the next print").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "film").foregroundStyle(.secondary).frame(width: 22)
+                }
+                .labelStyle(RowLabelStyle())
+            }
+            .disabled(status.timelapse == nil || model.commandStates["camera"] == .sending)
+            .panelRow()
         }
     }
 }

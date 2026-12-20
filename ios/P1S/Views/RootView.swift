@@ -37,6 +37,7 @@ struct RootView: View {
     }
 
     var body: some View {
+        let _ = Perf.shared.markOnce("launch.rootBody")
         @Bindable var router = router
         Group {
             if model.isConfigured {
@@ -126,6 +127,7 @@ struct RootView: View {
         .onAppear {
             guard Perf.enabled else { return }
             Task { @MainActor in if let ms = Perf.sinceProcessStart() { Perf.shared.add("launch", ms) } }
+            Perf.shared.measureIdle()
         }
         .task { await applyTestConditions() }
         .overlay(alignment: .top) {

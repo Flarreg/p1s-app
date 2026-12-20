@@ -31,6 +31,17 @@ final class Perf {
         for key in starts.keys where key.hasPrefix(prefix) { end(key) }
     }
 
+    @ObservationIgnored private var marked: Set<String> = []
+
+    /// Records the time since the process started under `key`, the first
+    /// time only. Safe to call from a view's body: the sample is stored on
+    /// the next turn of the run loop, outside the view update.
+    func markOnce(_ key: String) {
+        guard Self.enabled, !marked.contains(key), let ms = Self.sinceProcessStart() else { return }
+        marked.insert(key)
+        Task { @MainActor in self.add(key, ms) }
+    }
+
     func add(_ key: String, _ ms: Double) {
         guard Self.enabled else { return }
         samples[key, default: []].append(ms)
@@ -62,6 +73,30 @@ final class Perf {
             let v = samples[key]!.sorted()
             let p = { (q: Double) in v[min(v.count - 1, Int(Double(v.count) * q))] }
             return String(format: "%@ n=%d p50=%.0f p95=%.0f max=%.0f", key, v.count, p(0.5), p(0.95), v.last!)
+        }
+    }
+
+    /// CPU time the app has used so far, user and system, in seconds.
+    nonisolated static func cpuSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        let u = Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1_000_000
+        let s = Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1_000_000
+        return u + s
+    }
+
+    @ObservationIgnored private var idleStarted = false
+
+    /// Share of one core the app uses while it sits on its first screen:
+    /// 8 s to settle after launch, then 10 s measured. Stored as idle.cpu_pct.
+    func measureIdle() {
+        guard Self.enabled, !idleStarted else { return }
+        idleStarted = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            let a = Self.cpuSeconds()
+            try? await Task.sleep(for: .seconds(10))
+            self.add("idle.cpu_pct", (Self.cpuSeconds() - a) / 10 * 100)
         }
     }
 

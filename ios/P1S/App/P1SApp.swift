@@ -39,6 +39,7 @@ struct P1SApp: App {
     }
 
     var body: some Scene {
+        let _ = Perf.shared.markOnce("launch.sceneBody")
         WindowGroup {
             RootView()
                 .environment(model)

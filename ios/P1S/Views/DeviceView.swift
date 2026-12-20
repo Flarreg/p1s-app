@@ -332,7 +332,7 @@ struct FilamentPreset: Identifiable, Hashable {
     ]
 }
 
-private struct FilamentEditor: View {
+struct FilamentEditor: View {
     let tray: Tray
     let active: Bool
     @Environment(PrinterModel.self) private var model
