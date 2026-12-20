@@ -585,6 +585,15 @@ private struct DemoAlertsView: View {
         .formStyle(.grouped)
         .screenBackground()
         .navigationTitle("Try the alerts")
+        // The switches show what the demo printer really has set, so
+        // leaving and coming back keeps them as they were.
+        .onAppear(perform: syncFromPrinter)
+        .onChange(of: model.status?.sdCard) { syncFromPrinter() }
+    }
+
+    private func syncFromPrinter() {
+        let live = demoConditions()
+        on = Set(conditions.filter { live.contains($0.condition) }.map(\.id))
     }
 
     private func set(_ c: (id: String, title: String, detail: String, condition: DemoCondition), _ value: Bool) {

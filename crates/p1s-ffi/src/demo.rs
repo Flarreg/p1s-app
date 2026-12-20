@@ -89,6 +89,32 @@ pub fn set_demo_condition(condition: DemoCondition, on: bool) -> Result<(), P1sE
     Ok(())
 }
 
+/// The demo conditions that are on now, read from the demo printer itself,
+/// so a screen that reopens shows what's really set.
+#[uniffi::export]
+pub fn demo_conditions() -> Vec<DemoCondition> {
+    let Some(m) = current() else {
+        return Vec::new();
+    };
+    let s = m.state();
+    let mut on = Vec::new();
+    if !s.sd_card {
+        on.push(DemoCondition::NoSdCard);
+    }
+    match s.ams_humidity {
+        1 => on.push(DemoCondition::AmsWet),
+        2 => on.push(DemoCondition::AmsDamp),
+        _ => {}
+    }
+    if s.hotend_fan_stopped {
+        on.push(DemoCondition::HotendFanStopped);
+    }
+    if s.fatal_error {
+        on.push(DemoCondition::FatalError);
+    }
+    on
+}
+
 /// Turn every demo condition off.
 #[uniffi::export]
 pub fn clear_demo_conditions() {

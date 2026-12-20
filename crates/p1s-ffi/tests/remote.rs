@@ -249,3 +249,27 @@ fn ghost_replay_reads_a_layer() {
     assert!(!ghost_layer_path(sample.file_name.clone(), sample.data.clone(), 1, 99_999, 200).is_empty());
     assert!(ghost_layer_path("x.stl".into(), vec![1, 2, 3], 1, 0, 200).is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn emergency_stop_sequence_is_accepted() {
+    // The app's emergency stop: heaters off, fans to full, light on.
+    let (_m, session) = connect().await;
+    session.set_nozzle_temp(200).await.unwrap();
+    session.set_bed_temp(60).await.unwrap();
+    eventually("heating", || session.status().nozzle_target == Some(200.0)).await;
+    session.set_nozzle_temp(0).await.unwrap();
+    session.set_bed_temp(0).await.unwrap();
+    session.set_fan(FanKind::Part, 100).await.unwrap();
+    session.set_fan(FanKind::Aux, 100).await.unwrap();
+    session.set_fan(FanKind::Chamber, 100).await.unwrap();
+    session.set_light(true).await.unwrap();
+    eventually("heaters off and fans up", || {
+        let s = session.status();
+        s.nozzle_target == Some(0.0)
+            && s.bed_target == Some(0.0)
+            && s.part_fan_percent.unwrap_or(0) >= 90
+            && s.aux_fan_percent.unwrap_or(0) >= 90
+            && s.chamber_fan_percent.unwrap_or(0) >= 90
+    })
+    .await;
+}

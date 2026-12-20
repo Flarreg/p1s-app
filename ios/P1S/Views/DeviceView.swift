@@ -71,14 +71,17 @@ private struct AttentionSection: View {
             } header: {
                 Text("Needs attention")
             } footer: {
-                Text(footer(alerts))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(footer(alerts))
+                    if let last = AlertCenter.shared.lastOverride { Text(last).foregroundStyle(.red) }
+                }
             }
         }
     }
 
     private func footer(_ alerts: [IssueAlert]) -> String {
         if alerts.contains(where: { $0.level == .critical }) {
-            return "Printing is held until you go through three warnings. Fix what's red and it lifts by itself."
+            return "Printing is held behind warnings you have to go through. Fix what's red and it lifts by itself."
         }
         if alerts.contains(where: { $0.level == .serious }) {
             return "Starting a print asks you once first."
@@ -89,7 +92,13 @@ private struct AttentionSection: View {
 
 private struct AttentionRow: View {
     let alert: IssueAlert
-    @State private var expanded = false
+    // Critical ones start open: what it can damage should be in view.
+    @State private var expanded: Bool
+
+    init(alert: IssueAlert) {
+        self.alert = alert
+        _expanded = State(initialValue: alert.level == .critical)
+    }
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {

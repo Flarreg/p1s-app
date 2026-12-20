@@ -26,6 +26,7 @@ struct DashboardView: View {
         ScrollView {
             if let s = model.status, s.hasData {
                 VStack(alignment: .leading, spacing: density.sectionGap) {
+                    CriticalAlertCard()
                     JobHeader(status: s, following: $following)
                     if !s.alerts.isEmpty || s.errorCode != nil {
                         AlertsPanel(status: s)

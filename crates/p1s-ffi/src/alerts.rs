@@ -146,10 +146,14 @@ pub fn evaluate_alerts(
                 &format!("hms:{}", a.code),
                 level,
                 Printer,
-                &format!("Printer error {}", a.code),
+                &if level == Critical {
+                    format!("Fatal printer fault {}", a.code)
+                } else {
+                    format!("Printer error {}", a.code)
+                },
                 "The printer is reporting this right now. It goes away as soon as the printer stops reporting it.",
                 match level {
-                    Critical => "The printer flags this as fatal. Printing could damage it or fail straight away.",
+                    Critical => "This can severely damage your printer. It only marks a fault as fatal when carrying on puts its own hardware at risk, so printing now can break the part that's failing.",
                     Serious => "The printer flags this as serious. The print is likely to fail or come out wrong.",
                     Minor => "The printer flags this as a warning.",
                 },
@@ -168,7 +172,7 @@ pub fn evaluate_alerts(
                     Printer,
                     "Hotend fan isn't spinning",
                     "The nozzle is hot but the printer reports its hotend fan at 0%.",
-                    "Heat creeps up the hotend: filament jams, and the plastic parts around it can soften.",
+                    "This can severely damage your printer. Without that fan, heat climbs up into the heatbreak: filament melts where it shouldn't and jams the hotend solid, and the plastic parts of the toolhead can soften and warp. A hotend ruined this way has to be replaced.",
                     "Let the nozzle cool, then check the fan for a loose plug or a string of filament.",
                 ));
             }
@@ -260,7 +264,7 @@ pub fn evaluate_alerts(
             &m.title,
             &format!("{when} {}", m.why),
             match level {
-                Critical => "Skipped for this long, it wears parts out and can leave the printer needing repair.",
+                Critical => "This can damage your printer. Running this far past due wears out the parts this job looks after, and can end in a repair.",
                 Serious => "Overdue upkeep shows up as noise, worse prints and faster wear.",
                 Minor => "Nothing yet. It's coming up.",
             },

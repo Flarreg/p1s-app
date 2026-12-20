@@ -106,6 +106,22 @@ final class AlertCenter {
     }
 
     /// The presenter's answer. Safe to call more than once.
+    /// The last time printing went ahead past critical warnings, kept so the
+    /// Device screen can say so afterwards.
+    var lastOverride: String? {
+        get { UserDefaults.standard.string(forKey: "pref.alerts.lastOverride") }
+        set { UserDefaults.standard.set(newValue, forKey: "pref.alerts.lastOverride") }
+    }
+
+    /// Records that a print went ahead past critical warnings.
+    func overrode(_ alerts: [IssueAlert]) {
+        let when = Date().formatted(date: .abbreviated, time: .shortened)
+        let what = alerts.map(\.title).joined(separator: ", ")
+        lastOverride = "You printed past a critical warning on \(when): \(what)."
+        Diagnostics.shared.note("Print started past critical warnings: \(what)")
+        revision += 1
+    }
+
     func answer(_ ok: Bool) {
         guard let g = gate else { return }
         gate = nil

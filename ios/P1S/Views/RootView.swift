@@ -150,6 +150,7 @@ struct RootView: View {
         .background { KeepAwakeController() }
         .background { WatchAlertPresenter() }
         .background { PrintGatePresenter() }
+        .background { CriticalAlertPresenter() }
         // Drop a model file from Files or another app in Split View onto any
         // screen. A sliced 3MF opens on Print a file; anything else is
         // converted and sliced on Explore.
@@ -390,14 +391,15 @@ struct ConnectionFooter: View {
                 // Pulses only while connecting: a steady dot means connected, and a
                 // ring looping all day would keep redrawing the sidebar.
                 PulsingDot(color: color, active: isLive && !model.isConnected, size: 8)
-                Text(Format.connection(model.connection))
+                // On the demo printer the line says so, instead of a badge
+                // squeezed in beside it.
+                Text(model.isDemo && model.isConnected ? "Demo printer" : Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .layoutPriority(1)
                     .contentTransition(.interpolate)
                 Spacer(minLength: 0)
-                if model.isDemo { DemoBadge() }
                 SettingsGear()
             }
             switch model.connection {
