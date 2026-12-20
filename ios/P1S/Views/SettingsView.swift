@@ -703,7 +703,7 @@ private struct AppearanceSettings: View {
         let glass = DS.hasLiquidGlass
             ? "Glass uses Liquid Glass."
             : "Glass uses a frosted material here; Liquid Glass needs iPadOS 26 and a build made with Xcode 26."
-        return "Tinted adds a faint wash of the accent colour at the top of each screen. Surfaces sets the look of controls that float over content: the banner, search and the controls over the camera and 3D view. Content panels are always opaque, as in Apple's own apps. \(glass) Solid is easier to read in bright light. Compact makes rows shorter, so more fits on screen."
+        return "Tinted adds a faint wash of the accent colour at the top of each screen. Surfaces sets the look of controls that float over content: the banner, search and the controls over the camera and 3D view. Panels with content in them stay solid so text is easy to read. \(glass) Solid is easier to read in bright light. Compact makes rows shorter, so more fits on screen."
     }
 }
 
@@ -1421,7 +1421,7 @@ private struct DiagnosticsSettings: View {
             }
             if !reports.isEmpty {
                 Section {
-                    Button("Delete All Reports", role: .destructive) { confirmDelete = true }
+                    Button("Delete all reports", role: .destructive) { confirmDelete = true }
                 }
             }
         }
@@ -1430,7 +1430,7 @@ private struct DiagnosticsSettings: View {
         .navigationTitle("Diagnostics")
         .onAppear { reports = Diagnostics.shared.reports }
         .confirmationDialog("Delete all crash reports?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete \(reports.count) Reports", role: .destructive) {
+            Button("Delete \(reports.count) reports", role: .destructive) {
                 Diagnostics.shared.deleteAll()
                 reports = []
             }

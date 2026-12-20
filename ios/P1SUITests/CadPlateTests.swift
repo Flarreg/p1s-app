@@ -70,7 +70,7 @@ final class CadPlateTests: XCTestCase {
         XCTAssertTrue(summary.hasPrefix("4 lines"), "the rectangle wasn't made: \(summary)")
         XCTAssertTrue(summary.contains("2 dimensions"), "the rectangle has no width and height: \(summary)")
         shot("1-sketch")
-        app.buttons["Finish Sketch"].tap()
+        app.buttons["Finish sketch"].tap()
 
         // 2. Extrude the rectangle, picked by itself since it's the only shape.
         XCTAssertTrue(app.buttons["Extrude"].firstMatch.waitForExistence(timeout: 10))

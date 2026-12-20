@@ -161,20 +161,20 @@ struct SiteBrowserView: View {
             if let tab = browser.selected {
                 if let url = tab.url {
                     Button("Open in Safari", systemImage: "safari") { UIApplication.shared.open(url) }
-                    Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+                    Button("Copy link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
                 }
-                Button(tab.contentMode == .desktop ? "Request Mobile Website" : "Request Desktop Website",
+                Button(tab.contentMode == .desktop ? "Request mobile website" : "Request desktop website",
                        systemImage: tab.contentMode == .desktop ? "iphone" : "desktopcomputer") {
                     tab.toggleDesktop()
                 }
             }
             Toggle(isOn: $browser.blocksTrackers) {
-                Label("Block Ads and Trackers", systemImage: "hand.raised")
+                Label("Block ads and trackers", systemImage: "hand.raised")
             }
             Divider()
-            Menu("Open Site", systemImage: "plus") { siteButtons }
+            Menu("Open site", systemImage: "plus") { siteButtons }
             if let tab = browser.selected {
-                Button("Close Tab", systemImage: "xmark", role: .destructive) { browser.close(tab) }
+                Button("Close tab", systemImage: "xmark", role: .destructive) { browser.close(tab) }
             }
         } label: {
             Image(systemName: "ellipsis.circle")

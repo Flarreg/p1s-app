@@ -21,21 +21,21 @@ struct SkipPartsView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Skip Parts")
+                .navigationTitle("Skip parts")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(picked.count > 1 ? "Skip \(picked.count) Parts" : "Skip Part", role: .destructive) {
+                        Button(picked.count > 1 ? "Skip \(picked.count) Parts" : "Skip part", role: .destructive) {
                             confirming = true
                         }
                         .disabled(!canSkip)
                     }
                 }
                 .confirmationDialog(dialogTitle, isPresented: $confirming, titleVisibility: .visible) {
-                    Button(picked.count > 1 ? "Skip \(picked.count) Parts" : "Skip Part", role: .destructive) { skip() }
+                    Button(picked.count > 1 ? "Skip \(picked.count) Parts" : "Skip part", role: .destructive) { skip() }
                 } message: {
                     Text("The printer stops printing \(picked.count > 1 ? "them" : "it") for the rest of this job. This can't be undone.")
                 }
@@ -64,7 +64,7 @@ struct SkipPartsView: View {
             } description: {
                 Text(message)
             } actions: {
-                Button("Try Again") { Task { await load() } }
+                Button("Try again") { Task { await load() } }
             }
         case .ready(let plates):
             let parts = parts(in: plates)

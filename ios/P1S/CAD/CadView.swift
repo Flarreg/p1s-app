@@ -328,9 +328,9 @@ struct CadView: View {
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
-                Button("Top Plane (XY)") { store.newSketch(on: PlaneRef(base: .xy)) }
-                Button("Front Plane (XZ)") { store.newSketch(on: PlaneRef(base: .xz)) }
-                Button("Right Plane (YZ)") { store.newSketch(on: PlaneRef(base: .yz)) }
+                Button("Top plane (XY)") { store.newSketch(on: PlaneRef(base: .xy)) }
+                Button("Front plane (XZ)") { store.newSketch(on: PlaneRef(base: .xz)) }
+                Button("Right plane (YZ)") { store.newSketch(on: PlaneRef(base: .yz)) }
                 let planes = store.doc.features.prefix(store.doc.activeCount).filter { $0.kind.isPlane }
                 if !planes.isEmpty {
                     Section("Construction planes") {
@@ -340,7 +340,7 @@ struct CadView: View {
                     }
                 }
             } label: {
-                Text("Sketch On")
+                Text("Sketch on")
             }
             .disabled(store.edit != nil)
             .help("Start a sketch on one of the base planes")
@@ -358,7 +358,7 @@ struct CadView: View {
                     Button(sheet.name) { openDrawing = DrawingTarget(id: sheet.id) }
                 }
                 if !store.doc.drawingList.isEmpty { Divider() }
-                Button { newDrawing() } label: { Label("New Drawing", systemImage: "plus") }
+                Button { newDrawing() } label: { Label("New drawing", systemImage: "plus") }
             } label: {
                 Text("Drawing")
             } primaryAction: {
@@ -409,7 +409,7 @@ struct CadView: View {
 
     @ViewBuilder
     private var documentMenu: some View {
-        Button { store.newDocument() } label: { Label("New Design", systemImage: "plus") }
+        Button { store.newDocument() } label: { Label("New design", systemImage: "plus") }
         Button { store.duplicateDocument() } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
         Button { docName = store.doc.name; renamingDoc = true } label: { Label("Rename…", systemImage: "pencil") }
         if store.documents.count > 1 {
@@ -421,7 +421,7 @@ struct CadView: View {
             }
         }
         Divider()
-        Button(role: .destructive) { store.deleteDocument(store.doc.id) } label: { Label("Delete Design", systemImage: "trash") }
+        Button(role: .destructive) { store.deleteDocument(store.doc.id) } label: { Label("Delete design", systemImage: "trash") }
     }
 
     // MARK: Files
@@ -580,12 +580,12 @@ struct CadBrowser: View {
             Button { store.toggleSuppressed(f.id) } label: {
                 Label(f.suppressed ? "Unsuppress" : "Suppress", systemImage: f.suppressed ? "eye" : "eye.slash")
             }
-            Button { store.setRollback(i + 1) } label: { Label("Roll Back to Here", systemImage: "backward.end") }
+            Button { store.setRollback(i + 1) } label: { Label("Roll back to here", systemImage: "backward.end") }
             if i > 0 {
-                Button { store.moveFeature(from: IndexSet(integer: i), to: i - 1) } label: { Label("Move Up", systemImage: "arrow.up") }
+                Button { store.moveFeature(from: IndexSet(integer: i), to: i - 1) } label: { Label("Move up", systemImage: "arrow.up") }
             }
             if i + 1 < store.doc.features.count {
-                Button { store.moveFeature(from: IndexSet(integer: i), to: i + 2) } label: { Label("Move Down", systemImage: "arrow.down") }
+                Button { store.moveFeature(from: IndexSet(integer: i), to: i + 2) } label: { Label("Move down", systemImage: "arrow.down") }
             }
             Divider()
             Button(role: .destructive) { store.deleteFeature(f.id) } label: { Label("Delete", systemImage: "trash") }

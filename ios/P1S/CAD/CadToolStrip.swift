@@ -53,12 +53,12 @@ extension NewFeature {
         case .fillet, .chamfer, .shell, .draft, .pushPull, .split, .combine, .move: "Modify"
         case .pattern, .mirror: "Pattern"
         case .surfaceExtrude, .surfaceRevolve, .surfaceLoft, .patch, .sew, .thicken: "Surface"
-        case .sheetMetal: "Sheet Metal"
+        case .sheetMetal: "Sheet metal"
         case .plane, .joint: "Construct"
         }
     }
 
-    static let groups = ["Create", "Modify", "Pattern", "Primitives", "Surface", "Sheet Metal", "Construct"]
+    static let groups = ["Create", "Modify", "Pattern", "Primitives", "Surface", "Sheet metal", "Construct"]
 }
 
 /// One tool: its symbol with the name under it, a fixed width so the strip
@@ -118,7 +118,7 @@ struct CadToolStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
-                ToolButton(title: sketchPlane == nil ? "Sketch" : "Sketch on Face", symbol: "pencil.and.outline",
+                ToolButton(title: sketchPlane == nil ? "Sketch" : "Sketch on face", symbol: "pencil.and.outline",
                            help: sketchPlane == nil
                                ? "Draw a 2D sketch on the top plane. Select a flat face first to sketch on it."
                                : "Draw a 2D sketch on the selected face or plane.") {
@@ -148,7 +148,7 @@ struct CadToolStrip: View {
                 }
                 .disabled(editing)
                 .accessibilityLabel("More tools")
-                ToolButton(title: "Find Tool", symbol: "magnifyingglass", help: "Find any tool by name") { finding = true }
+                ToolButton(title: "Find tool", symbol: "magnifyingglass", help: "Find any tool by name") { finding = true }
                     .disabled(editing)
                     .popover(isPresented: $finding) { ToolFinder(store: store) }
                 divider
@@ -215,7 +215,7 @@ private struct ToolFinder: View {
                 }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tool name or what it does")
-            .navigationTitle("Find Tool")
+            .navigationTitle("Find tool")
             .navigationBarTitleDisplayMode(.inline)
             .overlay {
                 if matches.isEmpty { ContentUnavailableView.search(text: query) }

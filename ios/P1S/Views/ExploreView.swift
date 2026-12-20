@@ -162,7 +162,7 @@ struct ExploreView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Button("Add Token") { showSettings = true }.primaryActionStyle()
+                    Button("Add token") { showSettings = true }.primaryActionStyle()
                 }
             }
         } else {

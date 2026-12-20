@@ -958,13 +958,13 @@ struct DrawingScreen: View {
                 .pickerStyle(.menu)
             }
             Menu {
-                Button { editor.addStandardViews() } label: { Label("Standard Views", systemImage: "square.grid.2x2") }
+                Button { editor.addStandardViews() } label: { Label("Standard views", systemImage: "square.grid.2x2") }
                 Divider()
                 ForEach(DrawingViewKind.allCases) { k in
                     Button(k.title) { editor.addView(k) }
                 }
                 Divider()
-                Button { editor.addOverallDimensions() } label: { Label("Overall Dimensions", systemImage: "arrow.left.and.right") }
+                Button { editor.addOverallDimensions() } label: { Label("Overall dimensions", systemImage: "arrow.left.and.right") }
                     .disabled(editor.sheet.views.isEmpty)
             } label: {
                 Label("Add", systemImage: "plus")
@@ -985,7 +985,7 @@ struct DrawingScreen: View {
                 }
             }
             if let sel = editor.selection, case .note(let id) = sel {
-                Button { editor.editingNote = id } label: { Label("Edit Note", systemImage: "pencil") }
+                Button { editor.editingNote = id } label: { Label("Edit note", systemImage: "pencil") }
             }
             Button(role: .destructive) { editor.deleteSelection() } label: { Label("Delete", systemImage: "trash") }
                 .disabled(editor.selection == nil)

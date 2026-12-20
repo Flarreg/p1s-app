@@ -428,7 +428,7 @@ struct ParametersView: View {
                         draft.append(p)
                         focus = p.id
                     } label: {
-                        Label("Add Parameter", systemImage: "plus")
+                        Label("Add parameter", systemImage: "plus")
                     }
                 }
             }

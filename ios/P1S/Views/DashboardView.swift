@@ -68,7 +68,7 @@ struct DashboardView: View {
                         }
                         .disabled(model.pending != nil)
                     }
-                    Button("Skip Parts", systemImage: "square.dashed") {
+                    Button("Skip parts", systemImage: "square.dashed") {
                         router.showSkipParts = true
                     }
                     .help("Stop printing some parts of this job")

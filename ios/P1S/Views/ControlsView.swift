@@ -163,7 +163,7 @@ private struct HeatersPanel: View {
                             .accessibilityLabel("Preheat for \(preset.name)")
                         }
                         Button { preheat(.init(name: "Off", nozzle: 0, bed: 0)) } label: {
-                            Label("Heaters Off", systemImage: "snowflake").frame(minHeight: 40)
+                            Label("Heaters off", systemImage: "snowflake").frame(minHeight: 40)
                         }
                         .buttonStyle(.bordered)
                     }
@@ -222,7 +222,7 @@ private struct HeaterRow: View {
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Raise \(title) setpoint")
                 Spacer()
-                Button(setpoint == 0 ? "Turn Off" : "Set") {
+                Button(setpoint == 0 ? "Turn off" : "Set") {
                     if setpoint > warnAbove { confirmHot = true } else { commit() }
                 }
                 .buttonStyle(.borderedProminent)
@@ -278,7 +278,7 @@ private struct MotionPanel: View {
                     Button {
                         if SettingsRegistry.bool(SettingKey.confirmHome) { confirmHome = true } else { home() }
                     } label: {
-                        Label("Home All Axes", systemImage: "house")
+                        Label("Home all axes", systemImage: "house")
                     }
                     .confirmationDialog("Home all axes?", isPresented: $confirmHome, titleVisibility: .visible) {
                         Button("Home") { home() }
@@ -446,7 +446,7 @@ private struct SpeedLightPanel: View {
     let status: StatusSnapshot?
 
     var body: some View {
-        Panel("Speed and Light") {
+        Panel("Speed and light") {
             VStack(alignment: .leading, spacing: 8) {
                 Picker("Print speed", selection: Binding(
                     get: { status?.speed ?? .standard },

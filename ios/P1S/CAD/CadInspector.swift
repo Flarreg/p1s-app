@@ -31,7 +31,7 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .pattern: "Pattern"
         case .mirror: "Mirror"
         case .combine: "Combine"
-        case .split: "Split Body"
+        case .split: "Split body"
         case .move: "Move/Copy"
         case .box: "Box"
         case .cylinder: "Cylinder"
@@ -39,12 +39,12 @@ enum NewFeature: String, CaseIterable, Identifiable {
         case .cone: "Cone"
         case .torus: "Torus"
         case .coil: "Coil"
-        case .plane: "Construction Plane"
+        case .plane: "Construction plane"
         case .joint: "Joint"
-        case .sheetMetal: "Plate and Flanges"
-        case .surfaceExtrude: "Extrude Surface"
-        case .surfaceRevolve: "Revolve Surface"
-        case .surfaceLoft: "Loft Surface"
+        case .sheetMetal: "Plate and flanges"
+        case .surfaceExtrude: "Extrude surface"
+        case .surfaceRevolve: "Revolve surface"
+        case .surfaceLoft: "Loft surface"
         case .patch: "Patch"
         case .sew: "Sew"
         case .thicken: "Thicken"
@@ -1328,7 +1328,7 @@ extension CadInspector {
                     flatError = error.localizedDescription
                 }
             } label: {
-                Label("Export Flat Pattern (DXF)", systemImage: "square.and.arrow.up")
+                Label("Export flat pattern (DXF)", systemImage: "square.and.arrow.up")
             }
             .disabled(store.sheetRegion(v) == nil)
         }

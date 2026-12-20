@@ -48,7 +48,7 @@ struct LibraryView: View {
                     .zoomSource(model.id, in: zoom)
                     .transition(.opacity)
                     .contextMenu {
-                        Button(model.favorite ? "Remove from favorites" : "Add to favorites",
+                        Button(model.favorite ? "Remove from favourites" : "Add to favourites",
                                systemImage: model.favorite ? "star.slash" : "star") {
                             library.toggleFavorite(model)
                         }
@@ -82,7 +82,7 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label("No saved models yet", systemImage: "star.square.on.square")
                     } description: {
-                        Text("Add 3MF, STL, STEP or other model files here to reprint them, keep favorites and queue several prints.")
+                        Text("Add 3MF, STL, STEP or other model files here to reprint them, keep favourites and queue several prints.")
                     } actions: {
                         Button("Add a file") { showImporter = true }.primaryActionStyle()
                     }
@@ -111,7 +111,7 @@ struct LibraryView: View {
                         Label("Sort", systemImage: "arrow.up.arrow.down")
                     }
                     Toggle(isOn: $library.favoritesOnly.animation(.dsSpring)) {
-                        Label("Favorites only", systemImage: library.favoritesOnly ? "star.fill" : "star")
+                        Label("Favourites only", systemImage: library.favoritesOnly ? "star.fill" : "star")
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .toggleStyle(.button)
@@ -457,7 +457,7 @@ private struct ModelDetail: View {
                     library.enqueue(model, request: r, copies: UInt32(copies))
                     dismiss()
                 } label: {
-                    Label(copies > 1 ? "Add \(copies) to Queue" : "Add to Queue", systemImage: "text.badge.plus")
+                    Label(copies > 1 ? "Add \(copies) to Queue" : "Add to queue", systemImage: "text.badge.plus")
                         .frame(maxWidth: .infinity)
                 }
                 .primaryActionStyle()
@@ -469,7 +469,7 @@ private struct ModelDetail: View {
                     }
                     dismiss()
                 } label: {
-                    Label("Print with All Settings…", systemImage: "printer").frame(maxWidth: .infinity)
+                    Label("Print with all settings…", systemImage: "printer").frame(maxWidth: .infinity)
                 }
                 .secondaryActionStyle()
                 .controlSize(.large)

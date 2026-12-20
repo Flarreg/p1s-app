@@ -233,7 +233,7 @@ private struct AMSSection: View {
                 } label: { Label("Load into the Nozzle", systemImage: "arrow.down.to.line") }
                 .disabled(busy)
             }
-            Button { edit(tray) } label: { Label("Set Filament…", systemImage: "slider.horizontal.3") }
+            Button { edit(tray) } label: { Label("Set filament…", systemImage: "slider.horizontal.3") }
         } label: {
             VStack(spacing: 6) {
                 Text("Slot \(tray.index % 4 + 1)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)

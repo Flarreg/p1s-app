@@ -88,12 +88,12 @@ struct P1SApp: App {
                     .keyboardShortcut("p", modifiers: [.command, .shift])
                     .disabled(!(model.status?.jobActive ?? false) || model.pending != nil)
                 }
-                Button("Skip Parts…") { router.showSkipParts = true }
+                Button("Skip parts…") { router.showSkipParts = true }
                     .disabled(!(model.status?.jobActive ?? false))
             }
             // ⌘1 to ⌘9 jump to the sidebar items in the order shown there.
             CommandMenu("Go") {
-                Button("Search Everything…") {
+                Button("Search everything…") {
                     withAnimation(.dsPop) { router.showPalette.toggle() }
                 }
                 .keyboardShortcut("k", modifiers: .command)
@@ -101,7 +101,7 @@ struct P1SApp: App {
                 Button("Settings") { router.section = .settings }
                     .keyboardShortcut(",", modifiers: .command)
                     .disabled(!model.isConfigured)
-                Button("Open a Model File…") { router.showOpenFile = true }
+                Button("Open a model file…") { router.showOpenFile = true }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
                     .disabled(!model.isConfigured)
                 Divider()

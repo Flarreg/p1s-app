@@ -64,7 +64,7 @@ struct SketchEditorView: View {
                 .help("Redo")
             Button { fitRequest += 1 } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 .help("Zoom to fit")
-            Button("Finish Sketch") { store.finishSketch() }
+            Button("Finish sketch") { store.finishSketch() }
                 .primaryActionStyle()
                 .keyboardShortcut(.return, modifiers: .command)
         }
@@ -185,8 +185,8 @@ struct SketchEditorView: View {
                     if hasSelectedEntities {
                         Button { model.toggleConstruction() } label: { Label("Construction", systemImage: "line.diagonal") }
                         Menu {
-                            Button("Linear Pattern") { patternKind = .linear }
-                            Button("Circular Pattern") { patternKind = .circular }
+                            Button("Linear pattern") { patternKind = .linear }
+                            Button("Circular pattern") { patternKind = .circular }
                         } label: { Label("Pattern", systemImage: "square.grid.3x3") }
                     }
                     Spacer()

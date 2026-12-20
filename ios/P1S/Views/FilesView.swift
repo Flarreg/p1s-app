@@ -97,7 +97,7 @@ struct FilesView: View {
                 if let file = toReprint { Task { await reprint(file) } }
             }
         } message: {
-            Text("Uses the file already on the SD card, with AMS trays matched automatically. Make sure the build plate is clear.")
+            Text("Uses the file already on the SD card, with AMS trays matched automatically. Check the build plate is clear first.")
         }
     }
 

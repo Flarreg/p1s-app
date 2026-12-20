@@ -91,7 +91,7 @@ struct PrintView: View {
         .confirmationDialog(confirmTitle, isPresented: $confirm, titleVisibility: .visible) {
             Button("Upload and print") { Task { await startPrint() } }
         } message: {
-            Text("Make sure the build plate is clear and the right plate type is installed.")
+            Text("Check the plate is clear and it's the right plate type for this print.")
         }
     }
 

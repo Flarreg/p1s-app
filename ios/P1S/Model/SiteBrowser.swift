@@ -611,7 +611,7 @@ private final class TabDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         if let url = file.url {
             try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
         }
-        browser?.downloadEnded("Download failed: \(error.localizedDescription)")
+        browser?.downloadEnded("The download stopped: \(error.localizedDescription). Try the Download button again.")
     }
 }
 
