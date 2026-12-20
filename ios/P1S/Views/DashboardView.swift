@@ -593,13 +593,13 @@ private struct PrinterPanel: View {
 
     var body: some View {
         Panel("Printer") {
-            InfoRow(title: "Nozzle", value: status.nozzleDiameter.map { "\($0) mm" })
-            RowDivider()
-            InfoRow(title: "SD card", value: status.sdCard.map { $0 ? "Inserted" : "Missing" })
-            RowDivider()
-            InfoRow(title: "Wi-Fi", value: status.wifiSignal)
-            RowDivider()
-            InfoRow(title: "Timelapse", value: status.timelapse.map { $0 ? "On" : "Off" })
+            InfoRow(title: "Nozzle size", icon: "circle.circle", value: status.nozzleDiameter.map { "\($0) mm" })
+            RowDivider(inset: 48)
+            InfoRow(title: "SD card", icon: "sdcard", value: status.sdCard.map { $0 ? "Inserted" : "Missing" })
+            RowDivider(inset: 48)
+            InfoRow(title: "Wi-Fi", icon: "wifi", value: status.wifiSignal)
+            RowDivider(inset: 48)
+            InfoRow(title: "Timelapse", icon: "film", value: status.timelapse.map { $0 ? "On" : "Off" })
         }
     }
 }

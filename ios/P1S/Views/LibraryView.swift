@@ -23,7 +23,7 @@ struct LibraryView: View {
         let (lo, hi): (CGFloat, CGFloat) = switch tileSize {
         case "small": (140, 180)
         case "large": (240, 320)
-        default: (180, 240)
+        default: (165, 240)
         }
         return [GridItem(.adaptive(minimum: lo, maximum: hi), spacing: 20, alignment: .top)]
     }
@@ -456,6 +456,7 @@ private struct ModelDetail: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 16, for: .scrollContent)
         // Both ways to print stay in view at the bottom, however far the
         // options scroll.
         .safeAreaInset(edge: .bottom) {

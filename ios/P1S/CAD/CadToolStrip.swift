@@ -100,6 +100,9 @@ struct CadToolStrip: View {
     @Binding var sectionOn: Bool
     let sketchPlane: PlaneRef?
     @State private var finding = false
+    /// How wide the strip is, so it shows only the tools that fit whole;
+    /// the rest are a tap away under More.
+    @State private var width: CGFloat = 1200
 
     private var editing: Bool { store.edit != nil }
 
@@ -155,6 +158,16 @@ struct CadToolStrip: View {
         }
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    /// The everyday tools that fit beside Sketch, the selection's tools and
+    /// the fixed buttons on the right (about 66 points each).
+    private var fitting: [NewFeature] {
+        let rest = everyday.filter { !contextual.contains($0) }
+        let fixed: CGFloat = 4 * 66 + 24 + 66 + 20 + (contextual.isEmpty ? 0 : CGFloat(contextual.count) * 66 + 10)
+        let room = Int(max(0, width - fixed) / 66)
+        return Array(rest.prefix(max(room, 2)))
     }
 
     private var scrolling: some View {
@@ -172,7 +185,7 @@ struct CadToolStrip: View {
                     ForEach(contextual) { tool($0) }
                     divider
                 }
-                ForEach(everyday.filter { !contextual.contains($0) }) { tool($0) }
+                ForEach(fitting) { tool($0) }
             }
             .padding(.leading, 8)
             .padding(.trailing, 28)

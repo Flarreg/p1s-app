@@ -10,7 +10,7 @@ struct ExploreView: View {
     @AppStorage(PrefKey.confirmExplorePrint) private var askFirst = false
 
     private let columns = [GridItem(.adaptive(minimum: 210), spacing: 20, alignment: .top)]
-    private let siteColumns = [GridItem(.adaptive(minimum: 250), spacing: 0)]
+    private let siteColumns = [GridItem(.adaptive(minimum: 250), spacing: 0, alignment: .top)]
 
     // The modifiers are split into steps so the compiler can type-check
     // each one quickly.
@@ -23,8 +23,9 @@ struct ExploreView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 activity
-                thingiverse
-                otherSites
+                // Each heading sits close to what it heads.
+                VStack(alignment: .leading, spacing: 10) { thingiverse }
+                VStack(alignment: .leading, spacing: 10) { otherSites }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)

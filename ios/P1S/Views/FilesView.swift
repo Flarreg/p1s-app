@@ -31,7 +31,27 @@ struct FilesView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if working == file.name { ProgressView().transition(.opacity) }
+                    if working == file.name {
+                        ProgressView().transition(.opacity)
+                    } else if !file.isDir {
+                        // The same actions as swiping, in plain sight.
+                        Menu {
+                            if isPrintable(file) {
+                                Button("Print again", systemImage: "printer") { toReprint = file }
+                                Button("Save to library", systemImage: "star.square.on.square") { Task { await save(file) } }
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                if SettingsRegistry.bool(SettingKey.confirmDeleteFiles) {
+                                    toDelete = file
+                                } else {
+                                    Task { await delete(file) }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("Actions for \(file.name)")
+                    }
                 }
                 .swipeActions {
                     if !file.isDir {

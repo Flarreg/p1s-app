@@ -73,6 +73,7 @@ struct RootView: View {
                                 router.showOpenFile = true
                             } label: {
                                 Image(systemName: "doc.badge.plus")
+                                    .foregroundStyle(.primary)
                             }
                             .accessibilityLabel("Open a model file")
                             .help("Open a model file to print it (⇧⌘O)")

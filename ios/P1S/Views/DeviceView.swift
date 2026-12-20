@@ -172,10 +172,10 @@ private struct AMSSection: View {
                     Spacer()
                     if let h = unit.humidityLevel {
                         Text("Humidity \(h) of 5\(h <= 2 ? ", dry the desiccant" : "")")
-                            .foregroundStyle(h <= 2 ? .orange : .secondary)
+                            .foregroundStyle(h <= 2 ? Color.orange : Color(uiColor: .secondaryLabel))
                     }
                     if let t = unit.temperature {
-                        Text(Format.temp(t)).foregroundStyle(.secondary)
+                        Text(Format.temp(t)).foregroundStyle(Color(uiColor: .secondaryLabel))
                     }
                 }
             }

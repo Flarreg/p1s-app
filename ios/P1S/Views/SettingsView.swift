@@ -17,14 +17,16 @@ struct SettingsView: View {
             if search.isEmpty {
                 Section {
                     PrinterHeader()
-                    NavigationLink { SavedPrintersView() } label: {
-                        Label { Text("Saved printers") } icon: { SettingsIcon(systemName: "printer.dotmatrix.filled.and.paper", color: .gray) }
-                    }
                 }
-                ForEach(SettingsPage.Category.allCases, id: \.self) { category in
-                    Section(category.title) {
-                        ForEach(SettingsPage.allCases.filter { $0.category == category }) { row($0) }
+                // A short list of groups, as in iPadOS Settings; each opens
+                // its own list of pages, and search below finds any setting.
+                Section {
+                    ForEach(SettingsGroup.allCases) { group in
+                        NavigationLink(value: group) {
+                            Label { Text(group.title) } icon: { SettingsIcon(systemName: group.icon, color: group.color) }
+                        }
                     }
+                    row(.about)
                 }
             } else {
                 let found = SettingsSearch.run(search)
@@ -57,6 +59,7 @@ struct SettingsView: View {
         .smartSearchable($search, keys: ["in"], values: ["in": SettingsPage.allCases.map(\.title)],
                          prompt: "Search settings")
         .navigationDestination(for: SettingsPage.self) { $0.destination }
+        .navigationDestination(for: SettingsGroup.self) { groupPage($0) }
         .navigationDestination(item: $opened) { $0.destination }
         .sheet(isPresented: $showExplore) { ExploreSettingsView() }
         .onChange(of: router.settingsPage, initial: true) { _, page in
@@ -64,6 +67,29 @@ struct SettingsView: View {
             router.settingsPage = nil
             if page == .explore { showExplore = true } else { opened = page }
         }
+    }
+
+    /// One group's pages, in sections.
+    private func groupPage(_ group: SettingsGroup) -> some View {
+        Form {
+            ForEach(Array(group.sections.enumerated()), id: \.offset) { _, section in
+                Section {
+                    ForEach(section.pages) { row($0) }
+                    if group == .printer && section.title == nil {
+                        NavigationLink { SavedPrintersView() } label: {
+                            Label { Text("Saved printers") } icon: {
+                                SettingsIcon(systemName: "printer.dotmatrix.filled.and.paper", color: .gray)
+                            }
+                        }
+                    }
+                } header: {
+                    if let title = section.title { Text(title) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .screenBackground()
+        .navigationTitle(group.title)
     }
 
     @ViewBuilder
@@ -83,6 +109,57 @@ struct SettingsView: View {
             .buttonStyle(.plain)
         } else {
             NavigationLink(value: page) { SettingsRowLabel(page: page) }
+        }
+    }
+}
+
+/// The groups on the first page of Settings. Every page sits in one.
+enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
+    case printer, printing, appearance, advanced
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .printer: "Printer"
+        case .printing: "Printing and filament"
+        case .appearance: "Appearance and layout"
+        case .advanced: "Advanced"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .printer: "printer.fill"
+        case .printing: "slider.horizontal.3"
+        case .appearance: "paintbrush.fill"
+        case .advanced: "gearshape.2.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .printer: .green
+        case .printing: .blue
+        case .appearance: .indigo
+        case .advanced: .gray
+        }
+    }
+
+    var sections: [(title: String?, pages: [SettingsPage])] {
+        switch self {
+        case .printer:
+            [(nil, [.printer, .demo]),
+             ("On the printer", [.controls, .camera, .detection, .safety])]
+        case .printing:
+            [(nil, [.printing, .filament, .alerts]),
+             ("Models and slicing", [.explore, .pcServer]),
+             ("Records", [.history])]
+        case .appearance:
+            [(nil, [.appearance, .units]),
+             ("Screens", [.sidebar, .dashboard, .library, .cad])]
+        case .advanced:
+            [(nil, [.performance, .shortcuts]),
+             ("Data", [.storage, .diagnostics])]
         }
     }
 }

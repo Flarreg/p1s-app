@@ -69,6 +69,15 @@ struct CameraView: View {
             if tall, let s = model.status, s.hasData {
                 Panel(s.jobActive ? (s.jobName ?? "Printing") : "Printer") {
                     LabeledContent("State", value: s.stateLabel).panelRow()
+                    if s.jobActive {
+                        RowDivider()
+                        LabeledContent("Progress", value: "\(s.percent ?? 0)% · \(Format.duration(minutes: s.remainingMinutes)) left")
+                            .monospacedDigit().panelRow()
+                        if let layer = s.layer, let total = s.totalLayers, total > 0 {
+                            RowDivider()
+                            LabeledContent("Layer", value: "\(layer) of \(total)").monospacedDigit().panelRow()
+                        }
+                    }
                     RowDivider()
                     LabeledContent("Nozzle", value: Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget)).monospacedDigit().panelRow()
                     RowDivider()
@@ -76,6 +85,14 @@ struct CameraView: View {
                     if let chamber = s.chamberTemp {
                         RowDivider()
                         LabeledContent("Chamber", value: Format.temp(chamber)).monospacedDigit().panelRow()
+                    }
+                    if let light = s.chamberLight {
+                        RowDivider()
+                        // The light matters most when you're watching.
+                        Toggle("Chamber light", isOn: Binding(get: { light }, set: { on in
+                            model.perform("Light") { try await $0.setLight(on: on) }
+                        }))
+                        .panelRow()
                     }
                 }
                 .frame(maxWidth: 640)

@@ -155,20 +155,16 @@ private struct HeatersPanel: View {
                     // Nothing to turn off when neither heater has a target.
                     .disabled((status?.nozzleTarget ?? 0) <= 0 && (status?.bedTarget ?? 0) <= 0)
                 }
-                // One even row when it fits, otherwise two even rows, so no
-                // preset sits alone on a line or hides off the edge.
+                // One row of equal chips; on a narrow screen the row scrolls
+                // sideways rather than wrapping unevenly.
                 let presets = ([PreheatPreset.forLoaded(loadedTray)].compactMap { $0 }) + PreheatPreset.all
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { ForEach(presets) { chip($0) } }
-                    // Two full rows: the second row's chips stretch to fill
-                    // it rather than leaving a hole at the end.
-                    let half = (presets.count + 1) / 2
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) { ForEach(presets.prefix(half)) { chip($0) } }
-                        HStack(spacing: 8) { ForEach(presets.dropFirst(half)) { chip($0) } }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) { ForEach(presets) { chip($0).frame(width: 110) } }
                     }
                 }
-                Text(busy ? "The print sets its own temperatures while it runs." : "Bed first, since it takes longest to heat.")
+                Text(busy ? "The print sets its own temperatures while it runs." : "Each preset shows nozzle / bed. The bed heats first, since it takes longest.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .panelRow()
@@ -180,17 +176,14 @@ private struct HeatersPanel: View {
         Button { preheat(preset) } label: {
             VStack(spacing: 1) {
                 Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                Group {
-                    Text("Nozzle \(Format.temp(Float(preset.nozzle)))")
-                    Text("Bed \(Format.temp(Float(preset.bed)))")
-                }
-                .font(.caption2.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.62))
-                .lineLimit(1)
+                Text("\(Int(Format.display(Float(preset.nozzle)).rounded())) / \(Format.temp(Float(preset.bed)))")
+                    .font(.caption.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.62))
+                    .lineLimit(1)
             }
-            .frame(minWidth: 96, maxWidth: .infinity, minHeight: 52)
+            .frame(minWidth: 96, maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.bordered)
-        .accessibilityLabel("Preheat for \(preset.name)")
+        .accessibilityLabel("Preheat for \(preset.name): nozzle \(Format.temp(Float(preset.nozzle))), bed \(Format.temp(Float(preset.bed)))")
     }
 
     private func preheat(_ p: PreheatPreset) {
