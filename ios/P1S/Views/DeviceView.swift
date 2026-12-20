@@ -171,7 +171,7 @@ private struct AMSSection: View {
                     Text("AMS \(unit.index + 1)")
                     Spacer()
                     if let h = unit.humidityLevel {
-                        Text("Humidity \(h) of 5\(h <= 2 ? ", dry the desiccant" : "")")
+                        Text("\(Format.humidity(h))\(h <= 2 ? ", dry the desiccant" : "")")
                             .foregroundStyle(h <= 2 ? Color.orange : Color(uiColor: .secondaryLabel))
                     }
                     if let t = unit.temperature {
@@ -366,7 +366,7 @@ private struct FilamentEditor: View {
                             Text(p.name).tag(p)
                         }
                     }
-                    ColorPicker("Colour", selection: $color, supportsOpacity: false)
+                    ColorPicker("Color", selection: $color, supportsOpacity: false)
                 }
                 Section {
                     Stepper("Lowest \(Format.temp(Float(low)))", value: $low, in: 150...high, step: 5)
@@ -530,7 +530,7 @@ private struct NozzleSection: View {
         } header: {
             Text("Nozzle")
         } footer: {
-            Text("Set this after you swap the nozzle. Hardened steel is for abrasive filaments like carbon fibre and glow-in-the-dark.")
+            Text("Set this after you swap the nozzle. Hardened steel is for abrasive filaments like carbon fiber and glow-in-the-dark.")
         }
         .onAppear(perform: syncFromPrinter)
         .onChange(of: status?.nozzleDiameter) { _, _ in syncFromPrinter() }

@@ -20,7 +20,7 @@ final class PrintHistory {
                 switch self {
                 case .finished: "Finished"
                 case .failed: "Failed"
-                case .cancelled: "Cancelled"
+                case .cancelled: "Canceled"
                 }
             }
         }

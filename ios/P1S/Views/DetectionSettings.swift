@@ -60,7 +60,7 @@ struct FailureDetectionSettings: View {
                 }
 
                 Section {
-                    Text("It measures the picture; it isn't a trained model. It needs the chamber light on, can miss filament the same colour as the plate and very small or flat parts, and takes 10 to 30 seconds to be sure. Blobs on the nozzle and clogs only show indirectly, through temperature and stalled layers. A real camera's lighting can cause false alarms: lower the sensitivity or ignore a finding for the print.")
+                    Text("It measures the picture; it isn't a trained model. It needs the chamber light on, can miss filament the same color as the plate and very small or flat parts, and takes 10 to 30 seconds to be sure. Blobs on the nozzle and clogs only show indirectly, through temperature and stalled layers. A real camera's lighting can cause false alarms: lower the sensitivity or ignore a finding for the print.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } header: {

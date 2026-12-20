@@ -48,7 +48,7 @@ struct LibraryView: View {
                     .zoomSource(model.id, in: zoom)
                     .transition(.opacity)
                     .contextMenu {
-                        Button(model.favorite ? "Remove from favourites" : "Add to favourites",
+                        Button(model.favorite ? "Remove from favorites" : "Add to favorites",
                                systemImage: model.favorite ? "star.slash" : "star") {
                             library.toggleFavorite(model)
                         }
@@ -82,9 +82,9 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label("No saved models yet", systemImage: "star.square.on.square")
                     } description: {
-                        Text("Add 3MF, STL, STEP or other model files here to reprint them, keep favourites and queue several prints.")
+                        Text("Add 3MF, STL, STEP or other model files here to reprint them, keep favorites and queue several prints.")
                     } actions: {
-                        Button("Add a file") { showImporter = true }.primaryActionStyle()
+                        Button("Add a file") { showImporter = true }.primaryActionStyle().controlSize(.large)
                     }
                 }
             }
@@ -110,11 +110,13 @@ struct LibraryView: View {
                     } label: {
                         Label("Sort", systemImage: "arrow.up.arrow.down")
                     }
+                    .disabled(library.models.count < 2)
                     Toggle(isOn: $library.favoritesOnly.animation(.dsSpring)) {
-                        Label("Favourites only", systemImage: library.favoritesOnly ? "star.fill" : "star")
+                        Label("Favorites only", systemImage: library.favoritesOnly ? "star.fill" : "star")
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .toggleStyle(.button)
+                    .disabled(library.models.isEmpty)
                     Button("Select") { withAnimation(.dsSpring) { selecting = true } }
                         .disabled(library.models.isEmpty)
                     Button { showImporter = true } label: { Label("Import a model file", systemImage: "square.and.arrow.down") }
@@ -456,39 +458,55 @@ private struct ModelDetail: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 16, for: .scrollContent)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         // Both ways to print stay in view at the bottom, however far the
         // options scroll.
         .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 12) {
-                Button {
-                    var r = request
-                    r.plate = plate
-                    r.trays = []
-                    library.enqueue(model, request: r, copies: UInt32(copies))
-                    dismiss()
-                } label: {
-                    Label(copies > 1 ? "Add \(copies) to Queue" : "Add to queue", systemImage: "text.badge.plus")
-                        .frame(maxWidth: .infinity)
-                }
-                .primaryActionStyle()
-                .controlSize(.large)
-                Button {
-                    if let data = library.data(for: model) {
-                        router.incomingData = .init(data: data, name: model.name + ".gcode.3mf")
-                        router.section = .print
-                    }
-                    dismiss()
-                } label: {
-                    Label("Print with all settings…", systemImage: "printer").frame(maxWidth: .infinity)
-                }
-                .secondaryActionStyle()
-                .controlSize(.large)
+            // Side by side when both labels fit on one line, stacked when
+            // the column is narrow (the options column in landscape).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { queueButton; printButton }
+                VStack(spacing: 10) { printButton; queueButton }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(.bar)
-            .overlay(alignment: .top) { Divider() }
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .background(Color(uiColor: .systemGroupedBackground))
         }
+    }
+
+    private var queueButton: some View {
+        Button {
+            var r = request
+            r.plate = plate
+            r.trays = []
+            library.enqueue(model, request: r, copies: UInt32(copies))
+            dismiss()
+        } label: {
+            Label(copies > 1 ? "Add \(copies) to queue" : "Add to queue", systemImage: "text.badge.plus")
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 30)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+    }
+
+    /// Opens the print page with this file, where filaments, plate and
+    /// options are set before it goes to the printer.
+    private var printButton: some View {
+        Button {
+            if let data = library.data(for: model) {
+                router.incomingData = .init(data: data, name: model.name + ".gcode.3mf")
+                router.section = .print
+            }
+            dismiss()
+        } label: {
+            Label("Print…", systemImage: "printer")
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 30)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .accessibilityHint("Opens the print page with every setting.")
     }
 }

@@ -39,26 +39,45 @@ struct FilamentHelpersView: View {
                 Text("100 mm").tag(100)
             }
             .pickerStyle(.segmented)
-            Button("Purge \(purgeLength) mm") {
-                let total = purgeLength
-                model.perform("Purge \(total) mm", key: "purge") { s in
-                    // The printer takes at most 50 mm per extrude command.
-                    var left = Float(total)
-                    var last: CommandResult = .sent
-                    while left > 0 {
-                        let chunk = min(left, 50)
-                        last = try await s.extrude(millimetres: chunk)
-                        left -= chunk
+                    .controlSize(.large)
+            if hot {
+                Button {
+                    let total = purgeLength
+                    model.perform("Purge \(total) mm", key: "purge") { s in
+                        // The printer takes at most 50 mm per extrude command.
+                        var left = Float(total)
+                        var last: CommandResult = .sent
+                        while left > 0 {
+                            let chunk = min(left, 50)
+                            last = try await s.extrude(millimetres: chunk)
+                            left -= chunk
+                        }
+                        return last
                     }
-                    return last
+                } label: {
+                    Label("Purge \(purgeLength) mm", systemImage: "arrow.down.to.line")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(model.commandStates["purge"] == .sending)
+            } else {
+                // Cold, the next step is heating, so that's the button.
+                Button {
+                    model.perform("Heat for a purge", key: "purge") { try await $0.setNozzleTemp(celsius: 220) }
+                } label: {
+                    Label("Heat the nozzle to \(Format.temp(220))", systemImage: "flame")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(model.commandStates["purge"] == .sending)
             }
-            .disabled(!hot || model.commandStates["purge"] == .sending)
-            CommandStatus(key: "purge", idle: hot ? nil : "Heat the nozzle to the filament's temperature first (at least \(Format.temp(190))).")
+            CommandStatus(key: "purge", idle: hot ? nil : "Purging needs the filament fully melted, so the nozzle has to be at \(Format.temp(190)) or more. Feed on the Controls page works from \(Format.temp(170)), the printer's own limit, for small moves.")
         } header: {
             Text("Purge")
         } footer: {
-            Text("Pushes filament through to clear the last colour. Catch it with tweezers at the back of the toolhead; it comes out of the nozzle, not the chute.")
+            Text("Pushes filament through to clear the last color. Catch it with tweezers at the back of the toolhead; it comes out of the nozzle, not the chute.")
         }
     }
 
@@ -112,10 +131,15 @@ private struct ColdPullStep: View {
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 0)
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .multilineTextAlignment(.leading)
         .disabled(current < n - 1)
     }
 }

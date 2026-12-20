@@ -588,17 +588,21 @@ struct InfoRow: View {
     let title: String
     var icon: String?
     let value: String?
+    /// Colours the value when it needs attention (a missing SD card).
+    var tint: Color? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             if let icon {
                 Image(systemName: icon)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(tint ?? .secondary)
                     .frame(width: 22)
             }
             Text(title)
             Spacer(minLength: 12)
-            Text(value ?? "–").foregroundStyle(.secondary)
+            Text(value ?? "–")
+                .foregroundStyle(tint ?? .secondary)
+                .fontWeight(tint == nil ? nil : .medium)
         }
         .panelRow()
         .accessibilityElement(children: .combine)

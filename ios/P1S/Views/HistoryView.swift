@@ -7,7 +7,7 @@ struct HistoryView: View {
     @State private var filter = Filter.all
     @State private var query = SmartSearchState()
     private static let keys = ["result", "date"]
-    private static let values = ["result": ["Finished", "Failed", "Cancelled"],
+    private static let values = ["result": ["Finished", "Failed", "Canceled"],
                                  "date": ["today", "this week", "this month", "this year"]]
     @State private var confirmClear = false
     @State private var sort = [KeyPathComparator(\PrintHistory.Entry.ended, order: .reverse)]
@@ -84,7 +84,7 @@ struct HistoryView: View {
             ContentUnavailableView {
                 Label("No prints yet", systemImage: "clock.arrow.circlepath")
             } description: {
-                Text("Prints show up here when they finish, fail or are cancelled while the app is connected.")
+                Text("Prints show up here when they finish, fail or are canceled while the app is connected.")
             }
         }
         .overlay {
@@ -103,6 +103,7 @@ struct HistoryView: View {
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 420)
+                .disabled(history.entries.isEmpty)
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -113,6 +114,7 @@ struct HistoryView: View {
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
+                .disabled(history.entries.isEmpty)
             }
         }
         .confirmationDialog("Clear print history?", isPresented: $confirmClear, titleVisibility: .visible) {

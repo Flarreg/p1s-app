@@ -60,11 +60,11 @@ private struct CriticalAlertSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 10) {
+                    // Only Emergency stop is red; fixing it is the calm way out.
                     Button { showFix() } label: {
                         Text("Show me how to fix it").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .buttonStyle(.bordered)
                     Button("I understand") { dismiss() }
                         .frame(minHeight: 44)
                 }
@@ -85,7 +85,7 @@ struct CriticalDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(alert.title).font(.headline)
             row("What's wrong", alert.why, color: .primary)
-            row("What it can damage", alert.risk, color: .red)
+            row("What it can damage", alert.risk, color: .dangerText)
             row("How to fix it", alert.fix, color: .primary)
         }
         .padding(16)
@@ -117,8 +117,7 @@ struct CriticalAlertCard: View {
                         .font(.headline).foregroundStyle(.red)
                     Spacer()
                     Button("How to fix it") { router.section = .device }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
+                        .buttonStyle(.bordered)
                 }
                 ForEach(critical, id: \.id) { CriticalDetail(alert: $0) }
                 EmergencyStopPanel()
@@ -227,12 +226,14 @@ struct EmergencyStopPanel: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .confirmationDialog("Emergency stop?", isPresented: $confirm, titleVisibility: .visible) {
+        // A solid alert, not a popover: this is the one step that ends a print.
+        .alert("Emergency stop?", isPresented: $confirm) {
+            Button("Cancel", role: .cancel) {}
             Button("Stop everything", role: .destructive) { stop.run(model) }
         } message: {
             Text(model.status?.jobActive == true
-                 ? "The print stops for good and can't be resumed. Both heaters go off and the fans run at full."
-                 : "Both heaters go off and the fans run at full.")
+                 ? "Stops the print for good and turns both heaters off. The fans run at full to cool the printer."
+                 : "Turns both heaters off and runs the fans at full to cool the printer.")
         }
     }
 
@@ -253,4 +254,14 @@ struct EmergencyStopPanel: View {
         case .failed(let why): why
         }
     }
+}
+
+extension Color {
+    /// Red for warning text on light red: darker than system red in light
+    /// mode so it reads at 4.5:1, system red in dark mode.
+    static let dangerText = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? .systemRed
+            : UIColor(red: 0.70, green: 0.07, blue: 0.08, alpha: 1)
+    })
 }

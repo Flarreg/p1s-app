@@ -539,10 +539,10 @@ private struct MusicTool: View {
                 }
                 Section {
                     StartRoutine(title: "Play on the motors",
-                                 detail: "The toolhead moves to the centre and hums the tune by moving left and right, at most 60 mm either way, for up to \(Format.number(Double(maxMs) / 60_000, digits: 0)) min.",
+                                 detail: "The toolhead moves to the center and hums the tune by moving left and right, at most 60 mm either way, for up to \(Format.number(Double(maxMs) / 60_000, digits: 0)) min.",
                                  enabled: true) { steps() }
                 } footer: {
-                    Text("The toolhead hums the tune by moving left and right around the centre of the bed, at most 60 mm either way. Pitch is an estimate: the P1S doesn't publish its motor steps, so notes can sound a little off.")
+                    Text("The toolhead hums the tune by moving left and right around the center of the bed, at most 60 mm either way. Pitch is an estimate: the P1S doesn't publish its motor steps, so notes can sound a little off.")
                 }
             }
         }

@@ -133,7 +133,8 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
 
     var icon: String {
         switch self {
-        case .printer: "printer.fill"
+        // Not the printer picture: the header above already uses it.
+        case .printer: "antenna.radiowaves.left.and.right"
         case .printing: "slider.horizontal.3"
         case .appearance: "paintbrush.fill"
         case .advanced: "gearshape.2.fill"
@@ -282,22 +283,22 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .printer: "ip address host serial access code lan certificate ports"
         case .demo: "demo simulated pretend fake test try without printer runout fault offline pace"
-        case .appearance: "theme dark light accent colour color background glass liquid solid density compact motion animation haptics vibration"
+        case .appearance: "theme dark light accent color color background glass liquid solid density compact motion animation haptics vibration"
         case .performance: "battery low power mode speed fast smooth glass transparency frame rate memory"
         case .sidebar: "start screen order hide show sections customize"
         case .dashboard: "conditions fans ams filament camera details keep screen awake on sleep"
         case .units: "celsius fahrenheit temperature degrees"
         case .shortcuts: "keys keyboard command hotkeys undo redo search palette"
-        case .filament: "spool roll grams left remaining cost price money electricity purge flush waste multicolour multicolor"
+        case .filament: "spool roll grams left remaining cost price money electricity purge flush waste multicolor multicolor"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
         case .controls: "jog move nozzle toolhead speed step heater temperature warn extrude gcode console keyboard arrows"
         case .safety: "warning confirm ask alert maintenance critical hold block delete stop"
-        case .library: "tiles grid size file type favourites favorites order"
+        case .library: "tiles grid size file type favorites favorites order"
         case .cad: "history tree sketch dimensions edges lines width"
         case .camera: "video live stream start automatically frame rate fps battery"
         case .detection: "failure spaghetti detached part pause alert watch sensitivity ai camera"
         case .pcServer: "pc computer arch linux server pair qr code offload slicing detection"
-        case .history: "past prints log finished failed cancelled success rate keep clear"
+        case .history: "past prints log finished failed canceled success rate keep clear"
         case .alerts: "banner notification notify reminder finish done duration confirmation messages"
         case .explore: "thingiverse token slicer orca bambu studio server"
         case .storage: "cache thumbnails temporary files clear reset"
@@ -731,7 +732,7 @@ private struct AppearanceSettings: View {
             Section {
                 AccentPicker(selection: $accent)
             } header: {
-                Text("Accent colour")
+                Text("Accent color")
             } footer: {
                 Text("Used for buttons, progress, the sidebar selection and the background tint.")
             }
@@ -792,7 +793,7 @@ private struct AppearanceSettings: View {
         let glass = DS.hasLiquidGlass
             ? "Glass uses Liquid Glass."
             : "Glass uses a frosted material here; Liquid Glass needs iPadOS 26 and a build made with Xcode 26."
-        return "Tinted adds a faint wash of the accent colour at the top of each screen. Surfaces sets the look of controls that float over content: the banner, search and the controls over the camera and 3D view. Panels with content in them stay solid so text is easy to read. \(glass) Solid is easier to read in bright light. Compact makes rows shorter, so more fits on screen."
+        return "Tinted adds a faint wash of the accent color at the top of each screen. Surfaces sets the look of controls that float over content: the banner, search and the controls over the camera and 3D view. Panels with content in them stay solid so text is easy to read. \(glass) Solid is easier to read in bright light. Compact makes rows shorter, so more fits on screen."
     }
 }
 
@@ -1055,7 +1056,7 @@ private struct PrintingSettings: View {
                 Picker("Sliced files open on", selection: $startMode) {
                     ForEach(ViewerStartMode.allCases) { Text($0.title).tag($0) }
                 }
-                Picker("Colour the print path by", selection: $coloring) {
+                Picker("Color the print path by", selection: $coloring) {
                     ForEach(PathColoring.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Show only the current layer", isOn: $singleLayer)
@@ -1141,7 +1142,7 @@ private struct AlertSettings: View {
             } footer: {
                 Text(notificationsBlocked
                      ? "Notifications for P1S are turned off in iPadOS Settings › Notifications › P1S."
-                     : "iPadOS doesn't let the app watch the printer while it's closed, so this reminds you at the finish time the printer reported when you left. It's an estimate, and it's cancelled when you come back to the app.")
+                     : "iPadOS doesn't let the app watch the printer while it's closed, so this reminds you at the finish time the printer reported when you left. It's an estimate, and it's canceled when you come back to the app.")
             }
 
             Section {
@@ -1406,7 +1407,7 @@ struct ShortcutsSettings: View {
             Key(keys: "⌘K", action: "Search everything"),
             Key(keys: "⌘1 – ⌘9", action: "Go to a sidebar screen"),
             Key(keys: "⌘,", action: "Settings"),
-            Key(keys: "⌘Z", action: "Undo a favourite, rename, removal or queue change"),
+            Key(keys: "⌘Z", action: "Undo a favorite, rename, removal or queue change"),
             Key(keys: "⇧⌘Z", action: "Redo"),
         ]),
         ("Printer", [
@@ -1432,8 +1433,8 @@ struct ShortcutsSettings: View {
             Key(keys: "Space", action: "Play or pause"),
             Key(keys: "↑ ↓", action: "Next or previous layer"),
             Key(keys: "Home  End", action: "First or last layer"),
-            Key(keys: "1  2  3", action: "Colour by line type, filament or speed"),
-            Key(keys: "K", action: "Show or hide the colour key"),
+            Key(keys: "1  2  3", action: "Color by line type, filament or speed"),
+            Key(keys: "K", action: "Show or hide the color key"),
             Key(keys: "O", action: "Only this layer"),
             Key(keys: "⌥⌘H", action: "Show every line type again"),
         ]),

@@ -19,6 +19,19 @@ enum Format {
         UInt32(clamping: max(0, whole(seconds / 60)))
     }
     /// A printer temperature (always Celsius) in the unit chosen in Settings.
+    /// The AMS humidity level in words. The AMS counts 1 as the wettest
+    /// and 5 as the driest, which reads backwards as a bare number.
+    static func humidity(_ level: UInt8) -> String {
+        let word: String
+        switch level {
+        case ...1: word = "Wet"
+        case 2: word = "Damp"
+        case 3: word = "Fair"
+        default: word = "Dry"
+        }
+        return "\(word) · \(level) of 5"
+    }
+
     static func temp(_ value: Float?) -> String {
         guard let value else { return "–" }
         return "\(whole(display(value)))\(unitSymbol)"
@@ -166,7 +179,7 @@ struct FilamentSwatch: View {
     var body: some View {
         Circle()
             .fill(Color(hex: hex) ?? Color.gray.opacity(0.25))
-            .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 1))
+            .overlay(Circle().strokeBorder(Color.primary.opacity(0.32), lineWidth: 1))
             .frame(width: size, height: size)
     }
 }

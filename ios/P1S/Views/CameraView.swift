@@ -90,7 +90,7 @@ struct CameraView: View {
                         RowDivider()
                         // The light matters most when you're watching.
                         Toggle("Chamber light", isOn: Binding(get: { light }, set: { on in
-                            model.perform("Light") { try await $0.setLight(on: on) }
+                            model.perform("Chamber light") { try await $0.setLight(on: on) }
                         }))
                         .panelRow()
                     }
@@ -117,7 +117,7 @@ struct CameraView: View {
             }
             Button {
                 let on = !(model.status?.chamberLight ?? false)
-                model.perform("Light") { try await $0.setLight(on: on) }
+                model.perform("Chamber light") { try await $0.setLight(on: on) }
             } label: {
                 Image(systemName: model.status?.chamberLight == true ? "lightbulb.fill" : "lightbulb")
             }

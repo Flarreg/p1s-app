@@ -46,7 +46,7 @@ struct CadViewport: UIViewRepresentable {
         c.highlight(selection)
         let solids = scene.bodies.filter { !$0.hidden }
         let volume = solids.compactMap { $0.properties?.volume }.reduce(0, +)
-        view.accessibilityValue = "\(solids.count) \(solids.count == 1 ? "body" : "bodies"), \(Format.number(volume, digits: 0)) cubic millimetres"
+        view.accessibilityValue = "\(solids.count) \(solids.count == 1 ? "body" : "bodies"), \(Format.number(volume, digits: 0)) cubic millimeters"
         c.setSection(section)
         if command != c.lastCommand {
             c.lastCommand = command

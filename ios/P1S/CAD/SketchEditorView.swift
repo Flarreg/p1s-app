@@ -360,7 +360,7 @@ struct SketchEditorView: View {
         return NavigationStack {
             Form {
                 Section {
-                    TextField(isAngle ? "Degrees" : "Millimetres", text: $dimensionText)
+                    TextField(isAngle ? "Degrees" : "Millimeters", text: $dimensionText)
                         .keyboardType(.numbersAndPunctuation)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)

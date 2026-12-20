@@ -732,7 +732,7 @@ struct CadInspector: View {
             Section {
                 pickRow("Curve", v.sketch.flatMap { store.doc.feature($0)?.name } ?? "Tap a sketch line", .path, e)
                 NumberField(title: "Thickness", value: x.thickness, key: "thickness")
-            } footer: { Text("Draw an open line or curve on a plane through the part, with its ends on the body. The rib fills the gap under it, centred on the sketch plane.") }
+            } footer: { Text("Draw an open line or curve on a plane through the part, with its ends on the body. The rib fills the gap under it, centerd on the sketch plane.") }
         case .thread(let v):
             let x = bind(v, { .thread($0) }, { guard case .thread(let y) = $0 else { return nil }; return y })
             Section {

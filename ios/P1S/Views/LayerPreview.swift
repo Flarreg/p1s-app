@@ -141,7 +141,7 @@ struct LayerPreview: View {
                     Image(systemName: showKey ? "list.bullet.circle.fill" : "list.bullet.circle")
                         .frame(width: 44, height: 44)
                 }
-                .accessibilityLabel(showKey ? "Hide the colour key" : "Show the colour key")
+                .accessibilityLabel(showKey ? "Hide the color key" : "Show the color key")
             }
             .font(.body.weight(.medium))
             HStack(spacing: 10) {
@@ -315,7 +315,7 @@ struct LayerPreview: View {
             }
             Button("First layer") { jump(to: 0) }.keyboardShortcut(.home, modifiers: [])
             Button("Last layer") { jump(to: lastLayer) }.keyboardShortcut(.end, modifiers: [])
-            Button("Colour key") { withAnimation(.dsSpring) { showKey.toggle() } }
+            Button("Color key") { withAnimation(.dsSpring) { showKey.toggle() } }
                 .keyboardShortcut("k", modifiers: [])
             Button("Only this layer") { singleLayer.toggle() }.keyboardShortcut("o", modifiers: [])
             Button("Show all line types") { hidden = [] }.keyboardShortcut("h", modifiers: [.command, .option])
@@ -339,7 +339,7 @@ struct LayerPreview: View {
 
     private var key: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Colour by", selection: $coloring) {
+            Picker("Color by", selection: $coloring) {
                 ForEach(PathColoring.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -492,7 +492,7 @@ struct LayerPreview: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Speed from \(Format.whole(low)) to \(Format.whole(high)) millimetres a second")
+        .accessibilityLabel("Speed from \(Format.whole(low)) to \(Format.whole(high)) millimeters a second")
     }
 
     /// "1h 12m", "45m", "40s".

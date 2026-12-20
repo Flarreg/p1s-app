@@ -31,8 +31,10 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: density.sectionGap) {
                     CriticalAlertCard()
                     JobHeader(status: s, following: $following)
-                    if !s.alerts.isEmpty || s.errorCode != nil {
-                        AlertsPanel(status: s)
+                    let _ = AlertCenter.shared.revision
+                    let lesser = AlertCenter.shared.alerts.filter { $0.level != .critical }
+                    if !lesser.isEmpty || s.errorCode != nil {
+                        AlertsPanel(status: s, alerts: lesser)
                             .transition(.opacity)
                     }
                     columns(s)
@@ -97,7 +99,7 @@ struct DashboardView: View {
                 model.perform("Stop", success: "Print stopped") { try await $0.stop() }
             }
         } message: {
-            Text("The job is cancelled and can't be resumed.")
+            Text("The job is canceled and can't be resumed.")
         }
     }
 
@@ -105,8 +107,7 @@ struct DashboardView: View {
     /// column has nothing to show.
     @ViewBuilder
     private func columns(_ s: StatusSnapshot) -> some View {
-        let hasWide = showCamera || showAMS
-        if sizeClass == .compact || !hasWide || width < 780 {
+        if !twoColumns {
             VStack(spacing: density.sectionGap) {
                 wide(s)
                 narrow(s)
@@ -121,17 +122,26 @@ struct DashboardView: View {
         }
     }
 
+    /// With the camera off its panel is one short row, so the printer
+    /// details move under the filament to keep the two columns even.
+    private var detailsOnLeft: Bool { !(showCamera && model.cameraRunning) }
+
     @ViewBuilder
     private func wide(_ s: StatusSnapshot) -> some View {
         if showCamera { CameraPanel() }
         if showAMS { FilamentPanel(status: s) }
+        if showDetails && detailsOnLeft && twoColumns { PrinterPanel(status: s) }
     }
 
     @ViewBuilder
     private func narrow(_ s: StatusSnapshot) -> some View {
         if s.jobActive { WatchPanel() }
         ConditionsPanel(status: s, showFans: showFans)
-        if showDetails { PrinterPanel(status: s) }
+        if showDetails && !(detailsOnLeft && twoColumns) { PrinterPanel(status: s) }
+    }
+
+    private var twoColumns: Bool {
+        !(sizeClass == .compact || !(showCamera || showAMS) || width < 780)
     }
 }
 
@@ -147,7 +157,7 @@ private struct WaitingView: View {
                 } description: {
                     Text("See the sidebar for how to fix it.")
                 } actions: {
-                    Button("Try again") { model.reconnect() }.primaryActionStyle()
+                    Button("Try again") { model.reconnect() }.primaryActionStyle().controlSize(.large)
                 }
             default:
                 ContentUnavailableView {
@@ -200,8 +210,17 @@ private struct JobHeader: View {
                 Spacer(minLength: 0)
                 if !status.jobActive && status.jobName == nil {
                     // An idle printer: the next thing to do is start one.
-                    Button("Start a print", systemImage: "play.fill") { router.section = .print }
-                        .primaryActionStyle()
+                    // Held while a critical problem stands; the card above says why.
+                    let held = AlertCenter.shared.alerts.contains { $0.level == .critical }
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Button("Start a print", systemImage: "play.fill") { router.section = .print }
+                            .primaryActionStyle()
+                            .disabled(held)
+                        if held {
+                            Text("Held until the problem above is fixed")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 if status.jobActive, let percent = status.percent {
                     Text("\(percent)%")
@@ -323,7 +342,7 @@ private struct ConditionsPanel: View {
             RowDivider(inset: 48)
             Toggle(isOn: Binding(
                 get: { status.chamberLight ?? false },
-                set: { on in model.perform("Light") { try await $0.setLight(on: on) } }
+                set: { on in model.perform("Chamber light") { try await $0.setLight(on: on) } }
             )) {
                 Label {
                     Text("Light")
@@ -400,70 +419,50 @@ private struct RowLabelStyle: LabelStyle {
     }
 }
 
+/// Serious and minor problems in plain words, each tinted by how much it
+/// matters, with the way to the fix. Critical ones are on the card above.
 private struct AlertsPanel: View {
+    @Environment(Router.self) private var router
     let status: StatusSnapshot
+    let alerts: [IssueAlert]
 
     var body: some View {
         Panel("Needs attention") {
             if let code = status.errorCode {
-                row(text: "Print error \(code)", detail: module(code), color: .red, url: status.errorHelpUrl)
-                if !status.alerts.isEmpty { RowDivider() }
+                row(icon: "xmark.octagon.fill", title: "The print stopped with an error",
+                    detail: "The printer reports error \(code).", color: .dangerText)
+                if !alerts.isEmpty { RowDivider(inset: 48) }
             }
-            // The printer can report the same code twice (two AMS units).
-            ForEach(Array(status.alerts.enumerated()), id: \.offset) { i, alert in
-                if i > 0 { RowDivider() }
-                row(text: "\(label(alert.severity)) \(alert.code)", detail: module(alert.code), color: color(alert.severity), url: alert.helpUrl)
+            ForEach(Array(alerts.enumerated()), id: \.element.id) { i, alert in
+                if i > 0 { RowDivider(inset: 48) }
+                row(icon: alert.level == .serious ? "exclamationmark.triangle.fill" : "info.circle.fill",
+                    title: alert.title, detail: alert.why,
+                    color: alert.level == .serious ? .orange : .secondary)
             }
         }
     }
 
-    private func row(text: String, detail: String?, color: Color, url: String?) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(text).font(.body.monospacedDigit())
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+    private func row(icon: String, title: String, detail: String, color: Color) -> some View {
+        Button { router.section = .device } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .foregroundStyle(color)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Text("How to fix").font(.subheadline).foregroundStyle(.tint)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            Spacer()
-            if let url, let link = URL(string: url) {
-                Link("What this means", destination: link).font(.subheadline)
-            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .panelRow()
-    }
-
-    /// The part of the printer a code is about, from its first byte, as in
-    /// Bambu's code list: 03 motion and heating, 05 mainboard, 07 AMS (the
-    /// next byte is the unit), 08 toolhead, 0C camera.
-    private func module(_ code: String) -> String? {
-        let hex = code.replacingOccurrences(of: "_", with: "")
-        guard hex.count >= 4, let first = UInt8(hex.prefix(2), radix: 16),
-              let second = UInt8(hex.dropFirst(2).prefix(2), radix: 16) else { return nil }
-        switch first {
-        case 0x03: return "Motion and heating"
-        case 0x05: return "Mainboard"
-        case 0x07: return "AMS \(Int(second) + 1)"
-        case 0x08: return "Toolhead"
-        case 0x0C: return "Camera"
-        default: return nil
-        }
-    }
-
-    private func label(_ s: AlertSeverity) -> String {
-        switch s {
-        case .fatal: "Fatal"
-        case .serious: "Serious"
-        case .common: "Warning"
-        case .info: "Info"
-        }
-    }
-
-    private func color(_ s: AlertSeverity) -> Color {
-        switch s {
-        case .fatal, .serious: .red
-        case .common: .orange
-        case .info: .secondary
-        }
+        .accessibilityHint("Opens the device page with the fix.")
     }
 }
 
@@ -482,7 +481,8 @@ struct FilamentPanel: View {
                         Text("AMS \(unit.index + 1)").font(.subheadline.weight(.semibold))
                         Spacer()
                         if let h = unit.humidityLevel {
-                            Label("Humidity \(h) of 5", systemImage: "humidity")
+                            Label(Format.humidity(h), systemImage: "humidity")
+                                .accessibilityLabel("Humidity: \(Format.humidity(h))")
                                 .font(.subheadline)
                                 .foregroundStyle(h <= 2 ? Color.orange : Color.secondary)
                         }
@@ -550,6 +550,8 @@ private struct CameraPanel: View {
                 model.cameraRunning ? model.stopCamera(byPerson: true) : model.startCamera(owner: id)
             }
             .buttonStyle(.borderless)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         } content: {
             if model.cameraRunning {
                 ZStack(alignment: .topLeading) {
@@ -595,7 +597,8 @@ private struct PrinterPanel: View {
         Panel("Printer") {
             InfoRow(title: "Nozzle size", icon: "circle.circle", value: status.nozzleDiameter.map { "\($0) mm" })
             RowDivider(inset: 48)
-            InfoRow(title: "SD card", icon: "sdcard", value: status.sdCard.map { $0 ? "Inserted" : "Missing" })
+            InfoRow(title: "SD card", icon: "sdcard", value: status.sdCard.map { $0 ? "Inserted" : "Missing" },
+                    tint: status.sdCard == false ? .orange : nil)
             RowDivider(inset: 48)
             InfoRow(title: "Wi-Fi", icon: "wifi", value: status.wifiSignal)
             RowDivider(inset: 48)

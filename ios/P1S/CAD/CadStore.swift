@@ -608,7 +608,7 @@ final class CadStore {
     }
 
     func setBodyColor(_ i: Int, _ hex: String?) {
-        mutate("Body colour") { $0.bodyColors[i] = hex }
+        mutate("Body color") { $0.bodyColors[i] = hex }
     }
 
     /// Starts a new feature in the inspector.

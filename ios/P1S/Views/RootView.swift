@@ -84,7 +84,9 @@ struct RootView: View {
                     // show through its text.
                     .safeAreaInset(edge: .bottom) {
                         ConnectionFooter()
-                            .padding()
+                            .padding(.leading, 16)
+                            .padding(.trailing, 8)
+                            .padding(.vertical, 4)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(.bar)
                             .overlay(alignment: .top) { Divider() }
@@ -453,7 +455,7 @@ private struct SettingsGear: View {
         } label: {
             Image(systemName: open ? "gearshape.fill" : "gearshape")
                 .font(.body.weight(.medium))
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

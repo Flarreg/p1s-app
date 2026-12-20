@@ -305,7 +305,7 @@ fn size_notes_for_tiny_and_huge_models() {
     let tiny = "OFF\n3 1 0\n0 0 0\n0.05 0 0\n0 0.05 0\n3 0 1 2\n";
     let c = convert("t.off", tiny.as_bytes(), &none).unwrap();
     assert!(
-        c.warnings.iter().any(|n| n.contains("metres or inches")),
+        c.warnings.iter().any(|n| n.contains("meters or inches")),
         "{:?}",
         c.warnings
     );
@@ -444,7 +444,7 @@ fn gltf_written_in_millimetres_is_not_scaled_a_thousand_times() {
     let c = convert("print.gltf", json.as_bytes(), &|_| None).unwrap();
     let largest = c.size_mm.iter().cloned().fold(0.0f32, f32::max);
     assert!((largest - 30.0).abs() < 0.01, "{:?}", c.size_mm);
-    assert!(c.notes[0].contains("look like millimetres"), "{:?}", c.notes);
+    assert!(c.notes[0].contains("look like millimeters"), "{:?}", c.notes);
     assert!(c.warnings.is_empty(), "{:?}", c.warnings);
 }
 

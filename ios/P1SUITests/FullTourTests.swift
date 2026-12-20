@@ -208,14 +208,14 @@ final class FullTourTests: XCTestCase {
 
     // MARK: Alerts
 
-    /// Library model, Print with all settings, then Print: the print gate.
+    /// Library model, Print…, then Print: the print gate.
     private func startAPrint() -> Bool {
         guard sidebar("Library") else { return false }
         let tile = app.descendants(matching: .any)["model.Calibration cube"]
         guard tile.waitForExistence(timeout: 5) else { note("tile"); return false }
         tile.tap()
         Thread.sleep(forTimeInterval: 2)
-        guard tap(["Print with all settings…"]) else { return false }
+        guard tap(["Print…"]) else { return false }
         Thread.sleep(forTimeInterval: 3)
         guard tapID("print.start", wait: 8) else { return false }
         return tap(["Upload and print"], wait: 4)

@@ -202,8 +202,8 @@ struct ExploreView: View {
         // so one query covers every site; the sites themselves do the search.
         SectionHeading(q.isEmpty ? "More sites" : "Search \u{201C}\(q)\u{201D} on more sites",
                        subtitle: q.isEmpty
-                           ? "These sites don't let apps download for you. Open one, tap its Download button, and the file goes straight to the printer."
-                           : "Each site's results open in the browser. Tap Download on a model there and the file goes straight to the printer.")
+                           ? "These sites don't let apps download for you. Open one and tap its Download button: the file opens on the Print page, ready to check and print."
+                           : "Each site's results open in the browser. Tap Download on a model there and it opens on the Print page.")
         // One grouped surface of plain rows, not twelve separate tiles.
         LazyVGrid(columns: siteColumns, spacing: 0) {
             ForEach(explore.browserSources, id: \.id) { source in
@@ -239,7 +239,7 @@ private struct SiteRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(source.name).foregroundStyle(.primary)
+                Text(source.name).fontWeight(.medium).foregroundStyle(.tint)
                 Text(source.usualFiles).font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }

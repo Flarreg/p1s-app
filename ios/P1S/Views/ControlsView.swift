@@ -177,7 +177,7 @@ private struct HeatersPanel: View {
         Button { preheat(preset) } label: {
             VStack(spacing: 1) {
                 Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
-                Text("\(Int(Format.display(Float(preset.nozzle)).rounded())) / \(Format.temp(Float(preset.bed)))")
+                Text("\(Format.temp(Float(preset.nozzle))) / \(Format.temp(Float(preset.bed)))")
                     .font(.caption.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.62))
                     .lineLimit(1)
             }
@@ -317,6 +317,7 @@ private struct MotionPanel: View {
                         Text("50 mm").tag(Float(50))
                     }
                     .pickerStyle(.segmented)
+                    .controlSize(.large)
                     .frame(maxWidth: 290)
                 }
                 CommandStatus(key: "home", idle: busy ? "Moves are off while a print is loaded." : (model.homed ? nil : "Home first, so the printer knows where the toolhead is."))
@@ -336,7 +337,9 @@ private struct MotionPanel: View {
                 .disabled(!canMove)
                 CommandStatus(key: "move")
                 HStack {
-                    Text("Z moves at most 10 mm at a time. Y+ moves the toolhead to the back, Z+ lowers the bed.")
+                    Text(step > 10
+                         ? "Z still moves 10 mm per tap at this step, so the bed can't hit the nozzle hard. Z+ lowers the bed."
+                         : "Y+ moves the toolhead to the back. Z+ lowers the bed.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
                     Button("Jog pad", systemImage: "dpad") { showRemote = true }
@@ -361,7 +364,7 @@ private struct MotionPanel: View {
         }
         .buttonStyle(.bordered)
         .disabled(model.commandStates["move"] == .sending)
-        .accessibilityLabel("\(name), \(axis), \(Format.number(Double(step), digits: 1)) millimetres")
+        .accessibilityLabel("\(name), \(axis), \(Format.number(Double(step), digits: 1)) millimeters")
     }
 }
 
@@ -444,7 +447,14 @@ private struct FanRow: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text(value.map { "Printer reports \($0)%" } ?? "Not reported").monospacedDigit().foregroundStyle(.secondary)
+                // Only when the printer's speed differs from the slider, so
+                // the same figure doesn't show twice.
+                if let value, dragging || Int(value) != Int(slider) {
+                    Text("Running at \(value)%").monospacedDigit().foregroundStyle(.secondary)
+                        .transition(.opacity)
+                } else if value == nil {
+                    Text("Not reported").foregroundStyle(.secondary)
+                }
             }
             HStack {
                 Slider(value: $slider, in: 0...100, step: 10) { editing in
@@ -477,6 +487,7 @@ private struct SpeedLightPanel: View {
                     ForEach([PrintSpeed.silent, .standard, .sport, .ludicrous], id: \.self) { Text(Format.speed($0)).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                    .controlSize(.large)
                 .disabled(!(status?.jobActive ?? false))
                 CommandStatus(key: "speed", idle: (status?.jobActive ?? false) ? nil : "Speed can be changed while printing.")
             }

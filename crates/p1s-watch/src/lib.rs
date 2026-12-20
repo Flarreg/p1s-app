@@ -607,7 +607,7 @@ impl Watch {
                     Level::Watch,
                     0.45,
                     "Nothing seems to be building",
-                    format!("The plate looks the same as at the start with the job {}% done. Very flat parts and filament the colour of the plate are hard to see.", status.percent),
+                    format!("The plate looks the same as at the start with the job {}% done. Very flat parts and filament the color of the plate are hard to see.", status.percent),
                 ));
             }
         }

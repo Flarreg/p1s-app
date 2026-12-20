@@ -118,7 +118,7 @@ private struct PurgePreviewSection: View {
         if enabled {
             Section {
                 if colors.count < 2 {
-                    Text("Load two or more colours in the AMS to see what it plans.")
+                    Text("Load two or more colors in the AMS to see what it plans.")
                         .foregroundStyle(.secondary)
                 } else {
                     let plan = purgePlan(colors: colors, layers: 100, aggressiveness: Double(lean) ?? 0.5, defaultMm3: 0)
@@ -131,18 +131,18 @@ private struct PurgePreviewSection: View {
                     if let lo = perChange.min(), let hi = perChange.max() {
                         LabeledContent("Each change", value: "\(Int(lo)) to \(Int(hi)) mm³")
                     }
-                    LabeledContent("Per 100 layers, all colours",
+                    LabeledContent("Per 100 layers, all colors",
                                    value: "about \(Format.number(plan.perLayerPlannedMm3 * 100 / 1000 * 1.24, digits: 0)) g")
                     if plan.bleedRisk {
-                        Label("Lean enough that a faint tint of the previous colour can show after a change, most on light colours.",
+                        Label("Lean enough that a faint tint of the previous color can show after a change, most on light colors.",
                               systemImage: "exclamationmark.triangle")
                             .font(.footnote).foregroundStyle(.orange)
                     }
                 }
             } header: {
-                Text("What it plans for your loaded colours")
+                Text("What it plans for your loaded colors")
             } footer: {
-                Text("This app's own estimate from how light and how strong each colour is. It only changes prints your PC slices with its own profiles. Files that arrive already sliced, like most MakerWorld projects, keep the purges they were sliced with.")
+                Text("This app's own estimate from how light and how strong each color is. It only changes prints your PC slices with its own profiles. Files that arrive already sliced, like most MakerWorld projects, keep the purges they were sliced with.")
             }
         }
     }

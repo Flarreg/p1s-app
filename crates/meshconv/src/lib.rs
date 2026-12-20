@@ -277,7 +277,7 @@ pub fn convert(name: &str, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8
     let mut warnings = Vec::new();
     if largest < 2.0 {
         warnings.push(format!(
-            "The model is only {} across. Its file may be in metres or inches; scale it up in the slicer if so.",
+            "The model is only {} across. Its file may be in meters or inches; scale it up in the slicer if so.",
             mm(largest)
         ));
     } else if largest > BUILD_VOLUME_MM {
@@ -308,7 +308,7 @@ fn read(format: Format, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8>>)
         Format::Amf => {
             let (mesh, unit) = amf::read(bytes)?;
             if let Some(plural) = amf::unit_plural(&unit) {
-                notes.push(format!("Converted from {plural} to millimetres."));
+                notes.push(format!("Converted from {plural} to millimeters."));
             }
             mesh
         }
@@ -321,11 +321,11 @@ fn read(format: Format, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8>>)
             if mesh.size().iter().cloned().fold(0.0f32, f32::max) > GLTF_MM_GUESS_ABOVE_MM {
                 mesh.scale(0.001);
                 notes.push(
-                    "The glTF's numbers look like millimetres, not the metres glTF uses, so it wasn't scaled. It was turned Z up."
+                    "The glTF's numbers look like millimeters, not the meters glTF uses, so it wasn't scaled. It was turned Z up."
                         .into(),
                 );
             } else {
-                notes.push("glTF is in metres with Y up; scaled to millimetres and turned Z up.".into());
+                notes.push("glTF is in meters with Y up; scaled to millimeters and turned Z up.".into());
             }
             mesh
         }

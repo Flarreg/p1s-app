@@ -129,9 +129,12 @@ struct CadView: View {
         .ignoresSafeArea(edges: .bottom)
         .background(Color(uiColor: .systemGroupedBackground))
         // Low in the view, so the axes and grid stay in sight above it.
-        .overlay(alignment: .bottom) {
+        // At the same share of the height in both orientations.
+        .overlay {
             if store.scene.bodies.isEmpty && store.scene.sketches.isEmpty && store.sketch == nil && store.edit == nil {
-                emptyHint.padding(.bottom, 96)
+                GeometryReader { g in
+                    emptyHint.position(x: g.size.width / 2, y: g.size.height * 0.74)
+                }
             }
         }
     }
@@ -293,7 +296,7 @@ struct CadView: View {
     private func viewIcon(_ symbol: String, _ title: String) -> some View {
         VStack(spacing: 2) {
             Image(systemName: symbol).font(.system(size: 15)).frame(height: 20)
-            Text(title).font(.caption2)
+            Text(title).font(.caption).minimumScaleFactor(0.85).lineLimit(1)
         }
         .frame(width: 48, height: 42)
         .contentShape(Rectangle())
@@ -417,10 +420,12 @@ struct CadView: View {
             .help("Sketch planes, parameters, interference and drawings")
 
             Menu {
-                Button { export(.threeMF) } label: { Label("3MF", systemImage: "cube") }
-                Button { export(.stl) } label: { Label("STL", systemImage: "triangle") }
-                Button { export(.step) } label: { Label("STEP", systemImage: "gearshape.2") }
-                Divider()
+                Section(store.scene.bodies.isEmpty ? "Nothing to export yet" : "Export") {
+                    Button { export(.threeMF) } label: { Label("3MF", systemImage: "cube") }
+                    Button { export(.stl) } label: { Label("STL", systemImage: "triangle") }
+                    Button { export(.step) } label: { Label("STEP", systemImage: "gearshape.2") }
+                }
+                .disabled(store.scene.bodies.isEmpty)
                 Button { importing = true } label: { Label("Import STEP…", systemImage: "square.and.arrow.down") }
             } label: {
                 Image(systemName: "square.and.arrow.up")
@@ -674,7 +679,7 @@ struct CadBrowser: View {
         .listRowBackground(selected ? Color.appAccent.opacity(0.12) : nil)
         .contextMenu {
             Button { bodyName = b.name; renamingBody = i } label: { Label("Rename", systemImage: "pencil") }
-            Menu("Colour") {
+            Menu("Color") {
                 ForEach(CadBrowser.palette.indices, id: \.self) { k in
                     Button(CadBrowser.palette[k].0) { store.setBodyColor(i, CadBrowser.palette[k].1) }
                 }

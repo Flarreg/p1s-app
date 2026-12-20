@@ -91,7 +91,7 @@ struct WatchAlertSheet: View {
                 dismiss()
             }
         } message: {
-            Text("The job is cancelled and can't be resumed.")
+            Text("The job is canceled and can't be resumed.")
         }
     }
 }

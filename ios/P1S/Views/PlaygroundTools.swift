@@ -502,7 +502,7 @@ struct ShakeTool: View {
     var body: some View {
         Form {
             Section {
-                PlaygroundStart(title: "Start the sweep", detail: "The toolhead shakes left and right by half a millimetre at the centre of the bed, from 10 to 100 shakes a second, two seconds each.") {
+                PlaygroundStart(title: "Start the sweep", detail: "The toolhead shakes left and right by half a millimeter at the center of the bed, from 10 to 100 shakes a second, two seconds each.") {
                     Self.frequencies.map { f -> PlaygroundRunner.Step in
                         let a: Float = 0.5
                         let v = Double(4 * a) * Double(f)
@@ -840,7 +840,7 @@ struct LithophaneTool: View {
                     Image(uiImage: picture.preview)
                         .resizable().scaledToFit()
                         .frame(maxHeight: 280)
-                        .accessibilityLabel("The photo in grey, as it will show in the light")
+                        .accessibilityLabel("The photo in gray, as it will show in the light")
                 }
             } footer: {
                 Text("A flat panel that's thin where the photo is light and thick where it's dark. It looks plain until you hold it up to a window or a lamp. White filament works best.")
@@ -903,7 +903,7 @@ struct ImagePrintTool: View {
                     Image(uiImage: picture.preview)
                         .resizable().scaledToFit()
                         .frame(maxHeight: 280)
-                        .accessibilityLabel("The picture in grey")
+                        .accessibilityLabel("The picture in gray")
                 }
             } footer: {
                 Text("Turns any picture into a quick relief: white is left out and darker parts stand taller. Logos, drawings and high-contrast pictures come out best. It's built for speed, not fine detail.")

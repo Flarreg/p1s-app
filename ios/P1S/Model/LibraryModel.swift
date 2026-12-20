@@ -217,7 +217,7 @@ final class LibraryModel {
     func toggleFavorite(_ model: SavedModel) {
         let id = model.id, now = !model.favorite
         guard run({ try $0.setFavorite(id: id, favorite: now) }) else { return }
-        history.record(now ? "Add to favourites" : "Remove from favourites",
+        history.record(now ? "Add to favorites" : "Remove from favorites",
                        undo: { [weak self] in _ = self?.run { try $0.setFavorite(id: id, favorite: !now) } },
                        redo: { [weak self] in _ = self?.run { try $0.setFavorite(id: id, favorite: now) } })
     }
@@ -304,7 +304,7 @@ final class LibraryModel {
             _ = self?.run { lib in for id in changed { try lib.setFavorite(id: id, favorite: value) } }
         }
         apply(favorite)
-        history.record(favorite ? "Add to favourites" : "Remove from favourites",
+        history.record(favorite ? "Add to favorites" : "Remove from favorites",
                        undo: { apply(!favorite) }, redo: { apply(favorite) })
     }
 

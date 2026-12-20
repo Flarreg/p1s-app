@@ -47,6 +47,7 @@ struct QueueView: View {
                 } actions: {
                     Button("Open the library") { router.section = .library }
                         .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                 }
             }
         }

@@ -225,7 +225,7 @@ struct CommandPalette: View {
             out.append(PaletteItem(id: "light", title: light ? "Turn light off" : "Turn light on",
                                    subtitle: "Chamber light", icon: light ? "lightbulb.slash" : "lightbulb",
                                    shortcut: "⌘L", kind: .action, enabled: connected) {
-                model.perform("Light") { try await $0.setLight(on: !light) }
+                model.perform("Chamber light") { try await $0.setLight(on: !light) }
             })
         }
         if model.status?.jobActive == true {

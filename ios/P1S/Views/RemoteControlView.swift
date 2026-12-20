@@ -37,7 +37,7 @@ struct RemoteControlView: View {
                 .frame(maxWidth: .infinity)
             }
             .screenBackground()
-            .navigationTitle("Remote control")
+            .navigationTitle("Jog pad")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -94,7 +94,9 @@ struct RemoteControlView: View {
             }
             .font(.title3.monospacedDigit())
             Text(model.toolhead == .unknown
-                 ? "Position unknown. Use a Go to button and it's counted from there."
+                 ? (model.homed && !busy
+                    ? "Position unknown. Use a Go to button and it's counted from there."
+                    : "Position unknown until the printer is homed.")
                  : "Estimated from your moves. The printer doesn't report its position.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -119,6 +121,7 @@ struct RemoteControlView: View {
                 Text("50 mm").tag(Float(50))
             }
             .pickerStyle(.segmented)
+                    .controlSize(.large)
             .frame(maxWidth: 360)
             Text(speedLine).font(.footnote).foregroundStyle(.secondary)
         }
@@ -137,7 +140,7 @@ struct RemoteControlView: View {
             let w = Double(travel.xMax), d = Double(travel.yMax)
             let margin = 20.0
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
-                goButton("Centre", x: w / 2, y: d / 2)
+                goButton("Center", x: w / 2, y: d / 2)
                 goButton("Front left", x: margin, y: margin)
                 goButton("Front right", x: w - margin, y: margin)
                 goButton("Back left", x: margin, y: d - margin)

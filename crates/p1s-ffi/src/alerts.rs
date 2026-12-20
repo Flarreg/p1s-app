@@ -122,6 +122,25 @@ fn alert(
     }
 }
 
+/// A plain name and the part at risk for an HMS code such as
+/// `0300_0100_0001_0001`, from its module (the first word) and, for the
+/// motion controller, its group (the second word). Codes this doesn't know
+/// get a general name rather than a guess.
+fn hms_part(code: &str) -> (&'static str, &'static str) {
+    let mut words = code.split('_');
+    let module = words.next().unwrap_or("");
+    let group = words.next().unwrap_or("");
+    match (module, group.get(..2).unwrap_or("")) {
+        ("0300", "01") => ("Heatbed heater fault", "the heatbed and its heater"),
+        ("0300", _) => ("Heating or motion fault", "the heaters, fans or motors"),
+        ("0500", _) => ("Mainboard fault", "the printer's mainboard"),
+        ("0800", _) => ("Toolhead fault", "the toolhead"),
+        ("0C00", _) => ("Camera or sensor fault", "the camera and its sensors"),
+        (m, _) if m.starts_with("07") => ("AMS fault", "the AMS"),
+        _ => ("Printer fault", "the part that's failing"),
+    }
+}
+
 /// Everything that needs attention now, most urgent first.
 #[uniffi::export]
 pub fn evaluate_alerts(
@@ -142,22 +161,27 @@ pub fn evaluate_alerts(
                 AlertSeverity::Common => Minor,
                 AlertSeverity::Info => continue,
             };
+            let (name, part) = hms_part(&a.code);
             out.push(alert(
                 &format!("hms:{}", a.code),
                 level,
                 Printer,
-                &if level == Critical {
-                    format!("Fatal printer fault {}", a.code)
-                } else {
-                    format!("Printer error {}", a.code)
+                name,
+                &format!(
+                    "The printer reports fault {} with {part}. This clears once the printer stops reporting it.",
+                    a.code
+                ),
+                &match level {
+                    Critical => {
+                        format!("This can severely damage your printer. Printing now can damage {part} further.")
+                    }
+                    Serious => format!("The print is likely to fail or come out wrong. The printer points at {part}."),
+                    Minor => format!("A warning about {part}. Printing is usually fine."),
                 },
-                "The printer is reporting this right now. It goes away as soon as the printer stops reporting it.",
-                match level {
-                    Critical => "This can severely damage your printer. It only marks a fault as fatal when carrying on puts its own hardware at risk, so printing now can break the part that's failing.",
-                    Serious => "The printer flags this as serious. The print is likely to fail or come out wrong.",
-                    Minor => "The printer flags this as a warning.",
-                },
-                "Check the error on the printer's screen or open its help page.",
+                &format!(
+                    "Look up fault {} on the printer's screen or its help page, and follow the steps there.",
+                    a.code
+                ),
             ));
         }
 

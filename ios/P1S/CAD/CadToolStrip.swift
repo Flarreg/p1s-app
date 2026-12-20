@@ -77,7 +77,7 @@ private struct ToolButton: View {
                     .font(.system(size: 17, weight: .regular))
                     .frame(height: 22)
                 Text(title)
-                    .font(.caption2)
+                    .font(.caption)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -136,7 +136,7 @@ struct CadToolStrip: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: "ellipsis.circle").font(.system(size: 17)).frame(height: 22)
-                        Text("More").font(.caption2)
+                        Text("More").font(.caption).minimumScaleFactor(0.85).lineLimit(1)
                     }
                     .frame(width: 64, height: 46)
                     .foregroundStyle(Color.primary)

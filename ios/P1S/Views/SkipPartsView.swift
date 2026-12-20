@@ -65,6 +65,7 @@ struct SkipPartsView: View {
                 Text(message)
             } actions: {
                 Button("Try again") { Task { await load() } }
+                    .controlSize(.large)
             }
         case .ready(let plates):
             let parts = parts(in: plates)
