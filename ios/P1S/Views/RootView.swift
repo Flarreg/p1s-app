@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 
 struct RootView: View {
@@ -96,8 +97,13 @@ struct RootView: View {
                             .onAppear {
                                 // The next turn of the run loop is after the
                                 // first layout, close to the first frame.
+                                guard Perf.enabled else { return }
                                 let key = "screen.\((router.section ?? .dashboard).rawValue)"
-                                Task { @MainActor in Perf.shared.end(key) }
+                                let since = router.sectionChangedAt
+                                Task { @MainActor in
+                                    let ms = (CACurrentMediaTime() - since) * 1000
+                                    if since > 0, ms < 5000 { Perf.shared.add(key, ms) }
+                                }
                             }
                     }
                     // A quick fade between screens, so a tap in the sidebar
@@ -119,6 +125,7 @@ struct RootView: View {
             guard Perf.enabled else { return }
             Task { @MainActor in if let ms = Perf.sinceProcessStart() { Perf.shared.add("launch", ms) } }
         }
+        .task { await applyTestConditions() }
         .overlay(alignment: .top) {
             if router.showPalette && model.isConfigured {
                 ZStack(alignment: .top) {
@@ -227,6 +234,30 @@ struct RootView: View {
                 router.printsTab = .history
                 router.section = .queue
             }
+        }
+    }
+
+    /// UI tests only (-UITestDemoConditions noSdCard,fatalError): once the
+    /// demo printer is up, put it in the named states so the alert screens
+    /// can be photographed.
+    private func applyTestConditions() async {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-UITestDemoConditions"), i + 1 < args.count else { return }
+        let names = args[i + 1].split(separator: ",").map(String.init)
+        for _ in 0..<60 {
+            if model.isConnected, model.isDemo { break }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        for name in names {
+            let condition: DemoCondition? = switch name {
+            case "noSdCard": .noSdCard
+            case "amsWet": .amsWet
+            case "amsDamp": .amsDamp
+            case "hotendFanStopped": .hotendFanStopped
+            case "fatalError": .fatalError
+            default: nil
+            }
+            if let condition { try? setDemoCondition(condition: condition, on: true) }
         }
     }
 

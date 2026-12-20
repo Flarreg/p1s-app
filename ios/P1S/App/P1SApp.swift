@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 
 @main
@@ -138,8 +139,10 @@ struct P1SApp: App {
 final class Router {
     /// Opens on the start screen chosen in Settings › Sidebar.
     var section: Section? = Prefs.startScreen {
-        didSet { if section != oldValue, let section { Perf.shared.begin("screen.\(section.rawValue)") } }
+        didSet { if section != oldValue, Perf.enabled { sectionChangedAt = CACurrentMediaTime() } }
     }
+    /// When the screen last changed, for the speed tests' screen timings.
+    @ObservationIgnored var sectionChangedAt: CFTimeInterval = 0
     var incomingFile: URL?
     /// A file handed over from the library to print with full settings.
     var incomingData: PendingPrint?

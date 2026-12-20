@@ -124,9 +124,8 @@ fn parse(bytes: &[u8], file_len: u64, file_modified: u64) -> Option<ModelShape> 
         return None;
     }
     // A bad corner number would make the GPU read past the buffer.
-    if indices
-        .chunks_exact(4)
-        .any(|i| u32::from_le_bytes([i[0], i[1], i[2], i[3]]) >= vertex_count)
+    let (corners, _) = indices.as_chunks::<4>();
+    if corners.iter().any(|i| u32::from_le_bytes(*i) >= vertex_count)
     {
         return None;
     }
