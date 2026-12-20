@@ -318,34 +318,40 @@ struct ModelPreview: View {
         pathState = .idle
         let source = source
         let lib = library.printLibrary
-        // Reading the zip's directory is quick; ask before the shape so the
-        // mode picker is right from the start.
-        hasPath = await Task.detached(priority: .userInitiated) { () -> Bool in
+        // Whether the file has a print path and its 3D shape are read at the
+        // same time, off the main thread: the shape no longer waits for the
+        // first read to finish.
+        let cached = ShapeCache.shared.shape(for: key)
+        let pathTask = Task.detached(priority: .userInitiated) { () -> Bool in
             switch source {
             case .library(let id, let plate): return lib?.hasPrintPath(id: id, plate: plate) ?? false
             case .file(let name, let data, let plate): return modelHasPrintPath(fileName: name, bytes: data, plate: plate)
             }
-        }.value
-        guard !Task.isCancelled else { return }
-        mode = hasPath ? (initialMode ?? startMode) : .model
-        if mode == .layers { Task { await loadPath() } }
-
-        if let hit = ShapeCache.shared.shape(for: key) {
-            state = .shape(hit)
-            startHint()
-            return
         }
-        state = .loading
-        Diagnostics.shared.note("Preview: reading shape for \(Self.describeKey(key))")
-        // Big files take a moment to read; keep it off the main thread.
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<ModelShape?, Error> in
+        let shapeTask: Task<Result<ModelShape?, Error>, Never>? = cached != nil ? nil : Task.detached(priority: .userInitiated) {
             Result {
                 switch source {
                 case .library(let id, let plate): return try lib?.shape(id: id, plate: plate)
                 case .file(let name, let data, let plate): return try modelShape(fileName: name, bytes: data, plate: plate)
                 }
             }
-        }.value
+        }
+        if cached == nil {
+            state = .loading
+            Diagnostics.shared.note("Preview: reading shape for \(Self.describeKey(key))")
+        }
+        hasPath = await pathTask.value
+        guard !Task.isCancelled else { shapeTask?.cancel(); return }
+        mode = hasPath ? (initialMode ?? startMode) : .model
+        if mode == .layers { Task { await loadPath() } }
+
+        if let hit = cached {
+            state = .shape(hit)
+            startHint()
+            return
+        }
+        guard let shapeTask else { return }
+        let result = await shapeTask.value
         guard !Task.isCancelled else { return }
         switch result {
         case .success(let shape?):

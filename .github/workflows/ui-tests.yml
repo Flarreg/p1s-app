@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Run only this test class, e.g. P1SUITests/ScreenTourTests"
+        required: false
+        default: ""
 permissions:
   contents: write
   actions: read
@@ -33,6 +38,8 @@ jobs:
           gh run download "$run" --name occt-iossim --dir ios/Frameworks/occt
           ls ios/Frameworks/occt ios/Frameworks/occt/lib
       - run: scripts/test-ios.sh
+        env:
+          ONLY: ${{ inputs.only }}
       - name: Publish the screenshots and log to a results branch
         if: always()
         env:

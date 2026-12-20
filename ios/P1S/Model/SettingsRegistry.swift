@@ -95,7 +95,11 @@ enum SettingKey {
 enum SettingsRegistry {
     static let all: [SettingDef] = controls + safety + library + cad + general + playground + filament + appearance
 
-    static func def(_ key: String) -> SettingDef? { all.first { $0.key == key } }
+    /// Looked up by key on every read, many times a frame on busy screens,
+    /// so it's a dictionary rather than a search through the list.
+    private static let byKey: [String: SettingDef] = Dictionary(all.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+
+    static func def(_ key: String) -> SettingDef? { byKey[key] }
 
     static func on(_ page: SettingsPage) -> [SettingDef] { all.filter { $0.page == page } }
 
