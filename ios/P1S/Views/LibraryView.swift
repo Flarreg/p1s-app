@@ -314,7 +314,9 @@ private struct ModelTile: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if showFileType {
+                // Only worth a badge when the library mixes types; a row
+                // of identical "3MF" labels says nothing.
+                if showFileType, library.models.contains(where: { LibraryModel.fileType($0.name) != LibraryModel.fileType(model.name) }) {
                     Text(LibraryModel.fileType(model.name))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)

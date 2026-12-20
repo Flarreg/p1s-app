@@ -55,7 +55,7 @@ struct SettingsView: View {
         .screenBackground()
         .navigationTitle("Settings")
         .smartSearchable($search, keys: ["in"], values: ["in": SettingsPage.allCases.map(\.title)],
-                         prompt: "Search settings, or type in: and a page")
+                         prompt: "Search settings")
         .navigationDestination(for: SettingsPage.self) { $0.destination }
         .navigationDestination(item: $opened) { $0.destination }
         .sheet(isPresented: $showExplore) { ExploreSettingsView() }
@@ -920,7 +920,7 @@ private struct UnitsSettings: View {
                 Text("Temperature")
             } footer: {
                 // Format reads the same setting, so this sample follows the choice.
-                Text("A 220° nozzle shows as \(Format.temp(220)). The printer itself always works in Celsius; targets you set are converted.")
+                Text("A 220°C nozzle shows as \(Format.temp(220)). The printer itself always works in Celsius; targets you set are converted.")
                     .id(unit)
             }
         }

@@ -148,7 +148,8 @@ struct ExploreView: View {
 
     @ViewBuilder private var thingiverse: some View {
         SectionHeading(title: "Thingiverse",
-                       subtitle: explore.lastQuery.isEmpty ? "Popular right now" : "Results for \u{201C}\(explore.lastQuery)\u{201D}") {
+                       subtitle: explore.needsKey ? nil
+                           : explore.lastQuery.isEmpty ? "Popular right now" : "Results for \u{201C}\(explore.lastQuery)\u{201D}") {
             if explore.searching && !explore.results.isEmpty {
                 ProgressView().controlSize(.small)
             }

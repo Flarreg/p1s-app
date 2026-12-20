@@ -47,7 +47,7 @@ struct RootView: View {
                                 // Collapsible, as in Files and Mail; a collapsed
                                 // group stays open while one of its screens shows.
                                 Section(isExpanded: expanded(group)) {
-                                    ForEach(rows) { SidebarRow(section: $0) }
+                                    ForEach(rows) { SidebarRow(section: $0).tag($0) }
                                 } header: {
                                     Text(group.title)
                                 }
@@ -237,17 +237,16 @@ private struct PrintsView: View {
             case .history: HistoryView()
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Picker("Show", selection: $router.printsTab) {
-                ForEach(Router.PrintsTab.allCases) { Text($0.title).tag($0) }
+        // In the toolbar, so it doesn't sit over the page title.
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Show", selection: $router.printsTab) {
+                    ForEach(Router.PrintsTab.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 260)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 320)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(.bar)
         }
     }
 }
@@ -260,7 +259,10 @@ private struct SidebarRow: View {
     let section: Router.Section
     @Environment(PrinterModel.self) private var model
     @Environment(LibraryModel.self) private var library
+    @Environment(Router.self) private var router
     @AppStorage(SettingKey.sidebarBadges) private var showBadges = true
+
+    private var current: Bool { router.section == section }
 
     var body: some View {
         NavigationLink(value: section) {
@@ -271,9 +273,19 @@ private struct SidebarRow: View {
                 }
             } icon: {
                 Image(systemName: section.icon)
+                    .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             }
+            .fontWeight(current ? .semibold : .regular)
         }
         .badge(showBadges ? badge : nil)
+        // The screen you're on is always marked, whatever the system's own
+        // sidebar highlight does.
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(current ? Color.appAccent.opacity(0.16) : .clear)
+                .padding(.horizontal, 8)
+        )
+        .animation(.easeOut(duration: 0.15), value: current)
     }
 
     private var badge: Text? {

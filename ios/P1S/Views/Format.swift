@@ -21,12 +21,12 @@ enum Format {
     /// A printer temperature (always Celsius) in the unit chosen in Settings.
     static func temp(_ value: Float?) -> String {
         guard let value else { return "–" }
-        return "\(whole(display(value)))°"
+        return "\(whole(display(value)))\(unitSymbol)"
     }
 
     static func tempWithTarget(_ value: Float?, _ target: Float?) -> String {
         guard let target, target > 0 else { return temp(value) }
-        return "\(temp(value)) / \(whole(display(target)))°"
+        return "\(temp(value)) / \(whole(display(target)))\(unitSymbol)"
     }
 
     /// Celsius → the chosen unit, as a number (for rolling digits).
@@ -52,6 +52,36 @@ enum Format {
             ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
+
+    /// The printer's file listing gives "Dec 14 10:02" (24-hour, this year)
+    /// or "Dec 14 2025" (older). Show it in the iPad's own date and time style.
+    static func listingDate(_ raw: String) -> String {
+        if let cached = listingCache[raw] { return cached }
+        let posix = Locale(identifier: "en_US_POSIX")
+        let parts = raw.split(separator: " ").map(String.init)
+        var out = raw
+        if parts.count == 3 {
+            let f = DateFormatter()
+            f.locale = posix
+            if parts[2].contains(":") {
+                f.dateFormat = "MMM d HH:mm yyyy"
+                let year = Calendar.current.component(.year, from: Date())
+                if var d = f.date(from: "\(raw) \(year)") {
+                    // A listing from late December read in January is last year's.
+                    if d > Date().addingTimeInterval(86_400) {
+                        d = Calendar.current.date(byAdding: .year, value: -1, to: d) ?? d
+                    }
+                    out = d.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+                }
+            } else {
+                f.dateFormat = "MMM d yyyy"
+                if let d = f.date(from: raw) { out = d.formatted(date: .abbreviated, time: .omitted) }
+            }
+        }
+        listingCache[raw] = out
+        return out
+    }
+    nonisolated(unsafe) private static var listingCache: [String: String] = [:]
 
     static func bytes(_ value: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .file)

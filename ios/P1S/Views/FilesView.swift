@@ -26,7 +26,7 @@ struct FilesView: View {
                         .frame(width: 30)
                     VStack(alignment: .leading) {
                         Text(file.name).lineLimit(1)
-                        Text(file.isDir ? file.modified : "\(Format.bytes(file.size)) · \(file.modified)")
+                        Text(file.isDir ? Format.listingDate(file.modified) : "\(Format.bytes(file.size)) · \(Format.listingDate(file.modified))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

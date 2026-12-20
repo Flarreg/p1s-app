@@ -222,7 +222,7 @@ class PlateStage: NSObject {
         // A key light that follows the camera, a fill from below the far
         // side, and soft ambient light so shadowed sides keep their shape.
         let key = SCNNode()
-        key.light = Self.light(.directional, intensity: 780)
+        key.light = Self.light(.directional, intensity: 900)
         key.eulerAngles = SCNVector3(Float(-0.35), Float(-0.45), Float(0))
         camera.addChildNode(key)
         let fill = SCNNode()
@@ -230,7 +230,7 @@ class PlateStage: NSObject {
         fill.eulerAngles = SCNVector3(Float(0.5), Float.pi * 0.8, Float(0))
         scene.rootNode.addChildNode(fill)
         let ambient = SCNNode()
-        ambient.light = Self.light(.ambient, intensity: 330)
+        ambient.light = Self.light(.ambient, intensity: 250)
         scene.rootNode.addChildNode(ambient)
 
         view.allowsCameraControl = true
@@ -254,8 +254,14 @@ class PlateStage: NSObject {
         // A broken file can give NaN or infinite sizes; frame the plate instead.
         if !radius.isFinite { radius = 180 }
         if !target.x.isFinite || !target.y.isFinite || !target.z.isFinite { target = SCNVector3(Float(128), Float(20), Float(-128)) }
-        let fov = Float(camera.camera?.fieldOfView ?? 30)
-        distance = max(radius, 5) / sin(fov / 2 * Float.pi / 180) * 1.12
+        // The lens angle is vertical; in a tall view the side-to-side angle
+        // is the narrower one, so fit to whichever is smaller.
+        let fov = Float(camera.camera?.fieldOfView ?? 30) * Float.pi / 180
+        var half = fov / 2
+        if let b = view?.bounds, b.width > 0, b.height > 0, b.width < b.height {
+            half = atan(tan(half) * Float(b.width / b.height))
+        }
+        distance = max(radius, 5) / sin(half) * 1.22
         move(to: .standard, animated: false)
     }
 

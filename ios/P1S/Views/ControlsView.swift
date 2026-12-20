@@ -155,17 +155,20 @@ private struct HeatersPanel: View {
                 }
                 // Wraps onto a second row on a narrow screen, so no preset
                 // hides off the edge.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], alignment: .leading, spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], alignment: .leading, spacing: 8) {
                     let loaded = PreheatPreset.forLoaded(loadedTray)
                     ForEach(([loaded].compactMap { $0 }) + PreheatPreset.all) { preset in
                         Button { preheat(preset) } label: {
                             VStack(spacing: 1) {
                                 Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                                Text("\(Format.temp(Float(preset.nozzle))) · \(Format.temp(Float(preset.bed)))")
-                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                Group {
+                                    Text("Nozzle \(Format.temp(Float(preset.nozzle)))")
+                                    Text("Bed \(Format.temp(Float(preset.bed)))")
+                                }
+                                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .frame(maxWidth: .infinity, minHeight: 52)
                         }
                         .buttonStyle(.bordered)
                         .accessibilityLabel("Preheat for \(preset.name)")
@@ -225,11 +228,16 @@ private struct HeaterRow: View {
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Raise \(title) setpoint")
                 Spacer()
-                Button(setpoint == 0 ? "Turn off" : "Set") {
-                    if setpoint > warnAbove { confirmHot = true } else { commit() }
+                // Nothing to send when the heater is already off and the
+                // setpoint says off, so the button goes rather than greys out.
+                if !(setpoint == 0 && (reportedTarget ?? 0) == 0) {
+                    Button(setpoint == 0 ? "Turn off" : "Set") {
+                        if setpoint > warnAbove { confirmHot = true } else { commit() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.commandStates[key] == .sending || setpoint == reportedTarget)
+                    .transition(.opacity)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.commandStates[key] == .sending || setpoint == reportedTarget)
             }
             CommandStatus(key: key)
             if let requested, model.commandStates[key] != .sending, reportedTarget != requested {
@@ -255,7 +263,7 @@ private struct HeaterRow: View {
 
     private var targetText: String {
         guard let t = reportedTarget else { return "" }
-        return t == 0 ? "off" : "→ \(Format.temp(Float(t)))"
+        return t == 0 ? "Heater off" : "Target \(Format.temp(Float(t)))"
     }
 }
 

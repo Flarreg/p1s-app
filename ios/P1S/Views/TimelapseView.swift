@@ -21,7 +21,7 @@ struct TimelapseListView: View {
                     NavigationLink { TimelapsePlayerView(file: file) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(file.name).lineLimit(1)
-                            Text("\(file.modified) · \(ByteCountFormatter.string(fromByteCount: Int64(clamping: file.size), countStyle: .file))")
+                            Text("\(Format.listingDate(file.modified)) · \(ByteCountFormatter.string(fromByteCount: Int64(clamping: file.size), countStyle: .file))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }

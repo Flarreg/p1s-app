@@ -126,6 +126,38 @@ struct CadView: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .background(Color(uiColor: .systemGroupedBackground))
+        .overlay {
+            if store.scene.bodies.isEmpty && store.scene.sketches.isEmpty && store.sketch == nil && store.edit == nil {
+                emptyHint.allowsHitTesting(true)
+            }
+        }
+    }
+
+    /// A blank part says what to do first instead of showing an empty grid.
+    private var emptyHint: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "cube.transparent")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(.secondary)
+            Text("Empty part")
+                .font(.headline)
+            Text("Draw a sketch on the ground plane, then extrude it into a solid.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
+            Button {
+                store.newSketch(on: PlaneRef(base: .xy))
+            } label: {
+                Label("Start a sketch", systemImage: "pencil.and.outline")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.appAccent)
+            .padding(.top, 4)
+        }
+        .padding(24)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .transition(.opacity)
     }
 
     private var section: SectionPlane? {

@@ -164,6 +164,7 @@ private struct WaitingView: View {
 /// figure on the right, a thin progress bar and the time left below.
 private struct JobHeader: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
     let status: StatusSnapshot
     @Binding var following: PrinterModel.SentJob?
 
@@ -193,6 +194,11 @@ private struct JobHeader: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if !status.jobActive && status.jobName == nil {
+                    // An idle printer: the next thing to do is start one.
+                    Button("Start a print", systemImage: "play.fill") { router.section = .print }
+                        .primaryActionStyle()
+                }
                 if status.jobActive, let percent = status.percent {
                     Text("\(percent)%")
                         .font(.largeTitle.weight(.semibold).monospacedDigit())
@@ -516,6 +522,8 @@ struct TrayView: View {
             Text(tray.loaded ? (tray.material ?? "?") : "Empty")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(tray.loaded ? Color.primary : Color.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Text(tray.remainingPercent.map { "\($0)%" } ?? (tray.name ?? " "))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)

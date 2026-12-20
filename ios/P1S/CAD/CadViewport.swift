@@ -325,10 +325,10 @@ struct CadViewport: UIViewRepresentable {
                 pts += [v, Float(-half), 0, v, Float(half), 0, Float(-half), v, 0, Float(half), v, 0]
                 idx += [base, base + 1, base + 2, base + 3]
             }
-            let g = Self.lines(pts, idx)
-            let m = SCNMaterial()
-            m.lightingModel = .constant
-            m.diffuse.contents = UIColor.label.withAlphaComponent(0.08)
+            // Drawn with the same screen-width lines as edges: Metal's own
+            // lines are one pixel wide and all but vanish on a Retina screen.
+            let g = Self.wideLines(pts, idx)
+            let m = Self.lineMaterial(UIColor(white: 0.5, alpha: 0.28), width: 1)
             m.writesToDepthBuffer = false
             g.materials = [m]
             let grid = SCNNode(geometry: g)
@@ -338,11 +338,8 @@ struct CadViewport: UIViewRepresentable {
             let len = Float(half)
             for (end, color) in [(SIMD3<Float>(len, 0, 0), UIColor.systemRed), (SIMD3<Float>(0, len, 0), UIColor.systemGreen),
                                  (SIMD3<Float>(0, 0, len * 0.5), UIColor.systemBlue)] {
-                let ag = Self.lines([0, 0, 0, end.x, end.y, end.z], [0, 1])
-                let am = SCNMaterial()
-                am.lightingModel = .constant
-                am.diffuse.contents = color.withAlphaComponent(0.6)
-                ag.materials = [am]
+                let ag = Self.wideLines([0, 0, 0, end.x, end.y, end.z], [0, 1])
+                ag.materials = [Self.lineMaterial(color.withAlphaComponent(0.85), width: 2)]
                 gridNode.addChildNode(SCNNode(geometry: ag))
             }
         }

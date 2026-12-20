@@ -159,16 +159,38 @@ struct CadToolStrip: View {
                     sectionOn.toggle()
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.leading, 8)
+            .padding(.trailing, 28)
             .padding(.vertical, 4)
+        }
+        .scrollIndicators(.hidden)
+        .mask {
+            HStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+            }
         }
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
     }
 
     private func tool(_ f: NewFeature) -> some View {
-        ToolButton(title: f.title, symbol: f.symbol, help: f.summary) { store.start(f) }
-            .disabled(editing)
+        let missing = missingInput(f)
+        return ToolButton(title: f.title, symbol: f.symbol, help: missing ?? f.summary) { store.start(f) }
+            .disabled(editing || missing != nil)
+    }
+
+    /// Why a tool can't start yet, or nil when it can. Fillet on an empty
+    /// part only leads to an inspector with nothing to pick.
+    private func missingInput(_ f: NewFeature) -> String? {
+        switch f {
+        case .extrude, .revolve, .sweep, .loft:
+            store.scene.sketches.isEmpty ? "Draw a sketch first, then \(f.title.lowercased()) it." : nil
+        case .hole, .thread, .fillet, .chamfer, .shell, .draft, .pushPull, .pattern, .mirror, .combine, .move:
+            store.scene.bodies.isEmpty ? "Make a body first. Start with Sketch, then Extrude." : nil
+        default:
+            nil
+        }
     }
 
     private var divider: some View {
