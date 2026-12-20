@@ -621,3 +621,42 @@ struct Metric: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - Empty states
+
+/// Shows `empty` in place of the screen's content when there's nothing to
+/// list, inside its own scroll view, so pulling down moves the message with
+/// the title like any other page instead of leaving it pinned in place.
+struct EmptyStateModifier<Empty: View>: ViewModifier {
+    let isEmpty: Bool
+    let empty: Empty
+
+    func body(content: Content) -> some View {
+        if isEmpty {
+            ScrollView {
+                empty
+                    .frame(maxWidth: .infinity)
+                    .containerRelativeFrame(.vertical)
+            }
+            .scrollBounceBehavior(.always)
+            .screenBackground()
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func emptyState<Empty: View>(_ isEmpty: Bool, @ViewBuilder _ empty: () -> Empty) -> some View {
+        modifier(EmptyStateModifier(isEmpty: isEmpty, empty: empty()))
+    }
+
+    /// A centred block (a picker or a waiting message) that still scrolls
+    /// and bounces with the page when pulled.
+    func scrollsAsPage() -> some View {
+        ScrollView {
+            self.frame(maxWidth: .infinity).containerRelativeFrame(.vertical)
+        }
+        .scrollBounceBehavior(.always)
+    }
+}

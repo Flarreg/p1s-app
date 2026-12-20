@@ -41,6 +41,12 @@ struct RootView: View {
             if model.isConfigured {
                 NavigationSplitView(columnVisibility: $columns) {
                     List(selection: $router.section) {
+                        // At the top of the list, like a chat app's search
+                        // field, and part of it, so a pull moves it with the rows.
+                        SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
+                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 6, trailing: 12))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                         ForEach(Router.Section.Group.allCases, id: \.self) { group in
                             let rows = sections.filter { $0.group == group }
                             if !rows.isEmpty {
@@ -71,13 +77,6 @@ struct RootView: View {
                             .accessibilityLabel("Open a model file")
                             .help("Open a model file to print it (⇧⌘O)")
                         }
-                    }
-                    // Always in view at the top of the sidebar, like the
-                    // search field at the top of a chat app's list.
-                    .safeAreaInset(edge: .top) {
-                        SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
-                            .padding(.horizontal, 12)
-                            .padding(.bottom, 6)
                     }
                     // A solid bar, so rows scrolling under the footer don't
                     // show through its text.

@@ -38,7 +38,7 @@ struct QueueView: View {
         .animation(.dsSpring, value: library.queue.map(\.id))
         .animation(.dsSpring, value: library.queue.map(\.state))
         .screenBackground()
-        .overlay {
+        .emptyState(library.queue.isEmpty) {
             if library.queue.isEmpty {
                 ContentUnavailableView {
                     Label("The queue is empty", systemImage: "list.number")

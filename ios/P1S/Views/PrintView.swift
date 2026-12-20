@@ -113,7 +113,7 @@ struct PrintView: View {
             }
         }
         .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scrollsAsPage()
     }
 
     private func takeIncomingFile() {

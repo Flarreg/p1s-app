@@ -80,20 +80,21 @@ struct HistoryView: View {
                 groupedList(list)
             }
         }
-        .screenBackground()
-        .animation(.dsSpring, value: list.map(\.id))
-        .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints, or type result:, date:")
+        .emptyState(history.entries.isEmpty) {
+            ContentUnavailableView {
+                Label("No prints yet", systemImage: "clock.arrow.circlepath")
+            } description: {
+                Text("Prints show up here when they finish, fail or are cancelled while the app is connected.")
+            }
+        }
         .overlay {
-            if history.entries.isEmpty {
-                ContentUnavailableView {
-                    Label("No prints yet", systemImage: "clock.arrow.circlepath")
-                } description: {
-                    Text("Prints show up here when they finish, fail or are cancelled while the app is connected.")
-                }
-            } else if list.isEmpty {
+            if !history.entries.isEmpty && list.isEmpty {
                 ContentUnavailableView.search(text: query.text)
             }
         }
+        .screenBackground()
+        .animation(.dsSpring, value: list.map(\.id))
+        .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints, or type result:, date:")
         .navigationTitle("History")
         .toolbar {
             ToolbarItem(placement: .principal) {

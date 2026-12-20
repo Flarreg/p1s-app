@@ -83,6 +83,7 @@ struct CameraView: View {
             Spacer()
         }
         .padding()
+        .scrollsAsPage()
         .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width * 1.1 } action: { tall = $0 }
         .screenBackground()
         .navigationTitle("Camera")

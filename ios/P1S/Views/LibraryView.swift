@@ -74,7 +74,7 @@ struct LibraryView: View {
             .animation(.dsSpring, value: library.models.map(\.favorite))
         }
         .screenBackground()
-        .overlay {
+        .emptyState(library.models.isEmpty) {
             if library.models.isEmpty {
                 if library.favoritesOnly || !library.query.isEmpty {
                     ContentUnavailableView.search(text: library.search)

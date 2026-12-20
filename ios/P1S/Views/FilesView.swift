@@ -61,7 +61,7 @@ struct FilesView: View {
         .animation(.dsSpring, value: files.map(\.name))
         .animation(.dsSpring, value: working)
         .screenBackground()
-        .overlay {
+        .emptyState(files.isEmpty && error == nil) {
             if loading && files.isEmpty {
                 ProgressView("Reading the SD card…")
             } else if !loading && files.isEmpty && error == nil {
