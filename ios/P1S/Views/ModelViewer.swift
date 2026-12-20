@@ -388,6 +388,8 @@ enum ViewerWarmup {
         view.prepare([scene]) { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { finish() }
         }
+        // In case preparing never reports back, take the view away anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { finish() }
     }
 
     private static func finish() {
