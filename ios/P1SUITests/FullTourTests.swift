@@ -61,7 +61,16 @@ final class FullTourTests: XCTestCase {
     @discardableResult
     private func tapID(_ id: String, wait: TimeInterval = 4) -> Bool {
         let e = app.descendants(matching: .any)[id].firstMatch
-        guard e.waitForExistence(timeout: wait) else { note(id); return false }
+        // A form or list builds rows only near the screen, so an element
+        // further down doesn't exist until it's scrolled to.
+        var found = e.waitForExistence(timeout: wait)
+        var scrolls = 0
+        while !found && scrolls < 4 && !id.hasPrefix("sidebar.") {
+            app.swipeUp()
+            scrolls += 1
+            found = e.waitForExistence(timeout: 1)
+        }
+        guard found else { note(id); return false }
         var tries = 0
         while !e.isHittable && tries < 4 && !id.hasPrefix("sidebar.") {
             app.swipeUp()
@@ -84,10 +93,19 @@ final class FullTourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
     }
 
+    private func showSidebar() {
+        for label in ["Show Sidebar", "ToggleSidebar", "Sidebar"] {
+            let b = app.buttons[label]
+            if b.exists, b.isHittable { b.tap(); Thread.sleep(forTimeInterval: 1); return }
+        }
+    }
+
     private func sidebar(_ title: String) -> Bool {
         let id = "sidebar." + ([("Dashboard", "dashboard"), ("Camera", "camera"), ("Controls", "controls"), ("Device", "device"),
                                ("Explore", "explore"), ("Library", "library"), ("CAD", "cad"), ("Print queue", "queue"),
                                ("SD card", "files")].first { $0.0 == title }?.1 ?? title)
+        // CAD hides the sidebar for room; bring it back first.
+        if !app.descendants(matching: .any)["settings.gear"].exists { showSidebar() }
         if title == "Settings" { return tapID("settings.gear") || tap(["Settings"]) }
         if tapID(id, wait: 3) { return true }
         return legacySidebar(title)
@@ -226,21 +244,17 @@ final class FullTourTests: XCTestCase {
     func testDashboardTaps() {
         launch()
         Thread.sleep(forTimeInterval: 2)
-        for (prefix, name) in [("Nozzle", "dashboard-nozzle-menu"), ("Part fan", "dashboard-fan-menu")] {
-            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
-            if row.waitForExistence(timeout: 3), row.isHittable {
-                row.tap()
+        for (id, name) in [("dash.nozzle", "dashboard-nozzle-menu"), ("dash.fan.part", "dashboard-fan-menu")] {
+            if tapID(id) {
                 Thread.sleep(forTimeInterval: 1)
                 shoot(name, portrait: false)
                 escape()
             }
         }
-        let slot = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Slot 1")).firstMatch
-        if slot.waitForExistence(timeout: 3), slot.isHittable {
-            slot.tap()
+        if tapID("dash.slot.0") {
             Thread.sleep(forTimeInterval: 1.5)
             shoot("dashboard-slot-editor", portrait: false)
-            escape()
+            tap(["Cancel", "Done"])
         }
     }
 

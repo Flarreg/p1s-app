@@ -406,6 +406,7 @@ private struct ConditionsPanel: View {
                         nozzle ? status.nozzleTemp : status.bedTemp, target: target, tappable: true)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(nozzle ? "dash.nozzle" : "dash.bed")
         .accessibilityHint("Shows temperatures to set.")
     }
 
@@ -444,6 +445,7 @@ private struct ConditionsPanel: View {
         }
         .buttonStyle(.plain)
         .disabled(value == nil)
+        .accessibilityIdentifier("dash.fan.\(which)")
         .accessibilityHint("Shows fan speeds to set.")
     }
 
@@ -586,6 +588,7 @@ struct FilamentPanel: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.pressable)
+                            .accessibilityIdentifier("dash.slot.\(tray.index)")
                             .accessibilityHint("Opens this slot to set its filament.")
                         }
                     }

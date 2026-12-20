@@ -57,3 +57,43 @@ fn open_large_model_from_the_library_twice() {
         );
     }
 }
+
+/// CPU the Rust side uses with the demo printer connected and idle: the
+/// mock printer, TLS, MQTT parsing and the status hand-off together.
+/// Linux only (reads /proc). Run with --ignored --nocapture.
+#[test]
+#[ignore]
+fn idle_demo_cpu() {
+    use p1s_ffi::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct Count(AtomicUsize);
+    impl PrinterObserver for Count {
+        fn on_status(&self, _s: StatusSnapshot) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+        fn on_connection(&self, _c: ConnectionState) {}
+    }
+    fn cpu_ms() -> f64 {
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+        let after = &stat[stat.rfind(')').unwrap() + 2..];
+        let f: Vec<&str> = after.split(' ').collect();
+        let ticks: f64 = f[11].parse::<f64>().unwrap() + f[12].parse::<f64>().unwrap();
+        ticks * 10.0
+    }
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let settings = rt.block_on(start_demo_printer(DemoPace::Quick)).unwrap();
+    let session = PrinterSession::new(settings).unwrap();
+    let count = Arc::new(Count(AtomicUsize::new(0)));
+    session.set_observer(count.clone());
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let (a, n0) = (cpu_ms(), count.0.load(Ordering::Relaxed));
+    std::thread::sleep(std::time::Duration::from_secs(20));
+    let (b, n1) = (cpu_ms(), count.0.load(Ordering::Relaxed));
+    println!(
+        "idle demo: {:.1}% of a core, {} status reports in 20 s",
+        (b - a) / 20_000.0 * 100.0,
+        n1 - n0
+    );
+}

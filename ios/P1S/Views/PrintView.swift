@@ -259,8 +259,11 @@ struct PrintView: View {
                 Toggle("First layer inspection", isOn: $options.layerInspect)
                 Toggle("Timelapse", isOn: $options.timelapse)
             }
-
-            Section {
+        }
+        // Print stays in view at the bottom, however far the options
+        // scroll, as on the model sheet.
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
                 if let uploadProgress {
                     HStack(spacing: 16) {
                         ProgressRing(fraction: uploadProgress, tint: Color.appAccent, lineWidth: 6)
@@ -295,7 +298,11 @@ struct PrintView: View {
                     InlineError(message: error)
                 }
             }
-            .listRowBackground(Color.clear)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background(Color(uiColor: .systemGroupedBackground))
             .animation(.dsSpring, value: uploadProgress == nil)
         }
         .sheet(isPresented: $show3D) {
