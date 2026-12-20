@@ -118,6 +118,61 @@ struct WriteTextTool: View {
     }
 }
 
+/// One glyph's outline as polylines, curves flattened, moved by `offset`.
+private func glyphStrokes(_ path: CGPath, offset: CGPoint) -> [[CGPoint]] {
+    var strokes: [[CGPoint]] = []
+    var current: [CGPoint] = []
+    var last = CGPoint.zero
+    func add(_ p: CGPoint) { current.append(CGPoint(x: p.x + offset.x, y: p.y + offset.y)) }
+    path.applyWithBlock { (el: UnsafePointer<CGPathElement>) in
+        let e: CGPathElement = el.pointee
+        let pts: UnsafeMutablePointer<CGPoint> = e.points
+        switch e.type {
+        case .moveToPoint:
+            if current.count > 1 { strokes.append(current) }
+            current = []
+            add(pts[0])
+            last = pts[0]
+        case .addLineToPoint:
+            add(pts[0])
+            last = pts[0]
+        case .addQuadCurveToPoint:
+            for k in 1...6 { add(quadPoint(last, pts[0], pts[1], CGFloat(k) / 6)) }
+            last = pts[1]
+        case .addCurveToPoint:
+            for k in 1...8 { add(cubicPoint(last, pts[0], pts[1], pts[2], CGFloat(k) / 8)) }
+            last = pts[2]
+        case .closeSubpath:
+            if let f = current.first { current.append(f) }
+        @unknown default:
+            break
+        }
+    }
+    if current.count > 1 { strokes.append(current) }
+    return strokes
+}
+
+private func quadPoint(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ t: CGFloat) -> CGPoint {
+    let u: CGFloat = 1 - t
+    let a: CGFloat = u * u
+    let b: CGFloat = 2 * u * t
+    let c: CGFloat = t * t
+    let x: CGFloat = a * p0.x + b * p1.x + c * p2.x
+    let y: CGFloat = a * p0.y + b * p1.y + c * p2.y
+    return CGPoint(x: x, y: y)
+}
+
+private func cubicPoint(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint, _ t: CGFloat) -> CGPoint {
+    let u: CGFloat = 1 - t
+    let a: CGFloat = u * u * u
+    let b: CGFloat = 3 * u * u * t
+    let c: CGFloat = 3 * u * t * t
+    let d: CGFloat = t * t * t
+    let x: CGFloat = a * p0.x + b * p1.x + c * p2.x + d * p3.x
+    let y: CGFloat = a * p0.y + b * p1.y + c * p2.y + d * p3.y
+    return CGPoint(x: x, y: y)
+}
+
 /// Glyph outlines from the system font, flattened and fitted to `widthMM`
 /// at the bed centre, at most 500 points.
 func textPath(_ text: String, widthMM: Double) -> [BedPoint] {
@@ -136,41 +191,7 @@ func textPath(_ text: String, widthMM: Double) -> [BedPoint] {
         CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
         for (g, pos) in zip(glyphs, positions) {
             guard let path = CTFontCreatePathForGlyph(font, g, nil) else { continue }
-            var current: [CGPoint] = []
-            var last = CGPoint.zero
-            path.applyWithBlock { el in
-                let e = el.pointee
-                let pts = e.points
-                func add(_ p: CGPoint) { current.append(CGPoint(x: p.x + pos.x, y: p.y + pos.y)) }
-                switch e.type {
-                case .moveToPoint:
-                    if current.count > 1 { strokes.append(current) }
-                    current = []
-                    add(pts[0]); last = pts[0]
-                case .addLineToPoint:
-                    add(pts[0]); last = pts[0]
-                case .addQuadCurveToPoint:
-                    for k in 1...6 {
-                        let t = CGFloat(k) / 6, u = 1 - t
-                        add(CGPoint(x: u * u * last.x + 2 * u * t * pts[0].x + t * t * pts[1].x,
-                                    y: u * u * last.y + 2 * u * t * pts[0].y + t * t * pts[1].y))
-                    }
-                    last = pts[1]
-                case .addCurveToPoint:
-                    for k in 1...8 {
-                        let t = CGFloat(k) / 8, u = 1 - t
-                        let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
-                        add(CGPoint(x: a * last.x + b * pts[0].x + c * pts[1].x + d * pts[2].x,
-                                    y: a * last.y + b * pts[0].y + c * pts[1].y + d * pts[2].y))
-                    }
-                    last = pts[2]
-                case .closeSubpath:
-                    if let f = current.first { current.append(f) }
-                @unknown default:
-                    break
-                }
-            }
-            if current.count > 1 { strokes.append(current) }
+            strokes += glyphStrokes(path, offset: pos)
         }
     }
     let all = strokes.flatMap { $0 }
