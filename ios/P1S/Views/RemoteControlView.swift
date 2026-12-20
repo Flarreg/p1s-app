@@ -87,16 +87,22 @@ struct RemoteControlView: View {
                 Label("Home first, so the printer knows where the toolhead is.", systemImage: "house")
                     .foregroundStyle(.orange)
             }
-            HStack(spacing: 18) {
-                coordinate("X", model.toolhead.x)
-                coordinate("Y", model.toolhead.y)
-                coordinate("Z", model.toolhead.z)
+            // With nothing known, one plain line instead of three dashes
+            // that read as minus signs.
+            if model.toolhead == .unknown {
+                Text("Position unknown").font(.title3).foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 18) {
+                    coordinate("X", model.toolhead.x)
+                    coordinate("Y", model.toolhead.y)
+                    coordinate("Z", model.toolhead.z)
+                }
+                .font(.title3.monospacedDigit())
             }
-            .font(.title3.monospacedDigit())
             Text(model.toolhead == .unknown
                  ? (model.homed && !busy
-                    ? "Position unknown. Use a Go to button and it's counted from there."
-                    : "Position unknown until the printer is homed.")
+                    ? "Use a Go to button and it's counted from there."
+                    : "It's known once the printer is homed.")
                  : "Estimated from your moves. The printer doesn't report its position.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

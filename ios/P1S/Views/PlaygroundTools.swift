@@ -530,7 +530,7 @@ struct SpeedRunTool: View {
                 LabeledContent("Laps", value: "\(Int(laps))")
                 Slider(value: $laps, in: 1...10, step: 1)
             } footer: {
-                Text("An hourglass pattern at the speed you pick, up to 200 mm/s, the most the app sends. The printer limits acceleration itself, so short moves won't reach full speed. The app can't read the printer's actual speed; the number is what it asks for.")
+                Text("An hourglass pattern at the speed you pick, up to 200 mm/s, the most the app sends. The printer limits acceleration itself, so short moves won't reach full speed. The printer doesn't report its real speed, so this is the speed the app asks for.")
             }
         } preview: {
             PathPreview(path: path)
@@ -611,7 +611,7 @@ struct MakeFilament {
             let slot = tray.index == 254 ? "the external spool" : "AMS slot \(tray.index % 4 + 1)"
             source = "\(tray.material ?? "Unknown"), from \(slot)"
         } else {
-            source = "PLA (the printer hasn't said what's loaded)"
+            source = "PLA, assumed: the printer hasn't reported what's loaded"
         }
         problem = kind.hasPrefix("PLA") || petg ? nil
             : "These quick prints are set up for PLA or PETG, and \(tray?.material ?? "this filament") is loaded. Load PLA or PETG first."

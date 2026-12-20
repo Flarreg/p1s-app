@@ -8,7 +8,6 @@ struct SettingsView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
     @State private var search = SmartSearchState()
-    @State private var showExplore = false
     /// A page opened from the command palette.
     @State private var opened: SettingsPage?
 
@@ -63,11 +62,10 @@ struct SettingsView: View {
         .navigationDestination(for: SettingsPage.self) { $0.destination }
         .navigationDestination(for: SettingsGroup.self) { groupPage($0) }
         .navigationDestination(item: $opened) { $0.destination }
-        .sheet(isPresented: $showExplore) { ExploreSettingsView() }
         .onChange(of: router.settingsPage, initial: true) { _, page in
             guard let page else { return }
             router.settingsPage = nil
-            if page == .explore { showExplore = true } else { opened = page }
+            opened = page
         }
     }
 
@@ -96,26 +94,9 @@ struct SettingsView: View {
         .navigationTitle(group.title)
     }
 
-    @ViewBuilder
     private func row(_ page: SettingsPage) -> some View {
-        if page == .explore {
-            // Explore's settings save through their own sheet.
-            Button { showExplore = true } label: {
-                HStack {
-                    SettingsRowLabel(page: page)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+        NavigationLink(value: page) { SettingsRowLabel(page: page) }
             .accessibilityIdentifier("settings.page.\(page.rawValue)")
-        } else {
-            NavigationLink(value: page) { SettingsRowLabel(page: page) }
-                .accessibilityIdentifier("settings.page.\(page.rawValue)")
-        }
     }
 }
 
@@ -334,7 +315,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .pcServer: PCServerSettings()
         case .alerts: AlertSettings()
         case .history: HistorySettings()
-        case .explore: EmptyView()
+        case .explore: ExploreSettingsView(embedded: true)
         case .storage: StorageSettings()
         case .diagnostics: DiagnosticsSettings()
         case .about: AboutSettings()
@@ -927,7 +908,7 @@ private struct SidebarSettings: View {
             }
 
             Section {
-                Button("Restore sidebar defaults") {
+                Button("Reset the sidebar") {
                     orderRaw = ""
                     hiddenRaw = ""
                     start = .dashboard
@@ -1079,7 +1060,7 @@ private struct PrintingSettings: View {
             }
 
             Section {
-                Button("Restore the printer's defaults") {
+                Button("Reset print defaults") {
                     for key in [PrefKey.printUseAMS, PrefKey.printBedLeveling, PrefKey.printFlowCalibration,
                                 PrefKey.printVibration, PrefKey.printTimelapse, PrefKey.printLayerInspect] {
                         UserDefaults.standard.removeObject(forKey: key)

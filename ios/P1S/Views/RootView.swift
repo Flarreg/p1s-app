@@ -57,6 +57,15 @@ struct RootView: View {
                                 // group stays open while one of its screens shows.
                                 Section(isExpanded: expanded(group)) {
                                     ForEach(rows) { SidebarRow(section: $0) }
+                                    // The Playground opens over the app, so it's a
+                                    // button rather than a screen of its own.
+                                    if group == .printer {
+                                        Button { router.showPlayground = true } label: {
+                                            Label("Playground", systemImage: "sparkles")
+                                                .foregroundStyle(.primary)
+                                        }
+                                        .accessibilityIdentifier("sidebar.playground")
+                                    }
                                 } header: {
                                     Text(group.title)
                                 }

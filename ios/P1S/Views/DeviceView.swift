@@ -96,6 +96,14 @@ private struct AttentionRow: View {
     // Critical ones start open: what it can damage should be in view.
     @State private var expanded: Bool
 
+    private func labeled(_ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
+    }
+
     init(alert: IssueAlert) {
         self.alert = alert
         _expanded = State(initialValue: alert.level == .critical)
@@ -103,9 +111,10 @@ private struct AttentionRow: View {
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
-            Text(alert.why).font(.callout).foregroundStyle(.secondary)
-            Text("What it can damage: \(alert.risk)").font(.callout)
-            Text("Fix: \(alert.fix)").font(.callout)
+            // The same three labeled parts as the critical popup and card.
+            labeled("What's wrong", alert.why)
+            labeled("What it can damage", alert.risk)
+            labeled("How to fix it", alert.fix)
             if alert.origin == .maintenanceLog, alert.id.hasPrefix("maint:") {
                 Button("I've done it") {
                     MaintenanceStore.shared.markDone(String(alert.id.dropFirst("maint:".count)))
@@ -173,10 +182,11 @@ private struct AMSSection: View {
                     Text("AMS \(unit.index + 1)")
                     Spacer()
                     if let h = unit.humidityLevel {
-                        Text("\(Format.humidity(h))\(h <= 2 ? ", dry the desiccant" : "")")
+                        Text("Humidity: \(Format.humidity(h))\(h <= 2 ? ". Dry the desiccant." : "")")
                             .foregroundStyle(h <= 2 ? Color.orange : Color(uiColor: .secondaryLabel))
                     }
                     if let t = unit.temperature {
+                        Text("·").foregroundStyle(Color(uiColor: .tertiaryLabel))
                         Text(Format.temp(t)).foregroundStyle(Color(uiColor: .secondaryLabel))
                     }
                 }

@@ -173,7 +173,7 @@ pub fn evaluate_alerts(
                 ),
                 &match level {
                     Critical => {
-                        format!("This can severely damage your printer. Printing now can damage {part} further.")
+                        format!("Printing now can damage {part} further.")
                     }
                     Serious => format!("The print is likely to fail or come out wrong. The printer points at {part}."),
                     Minor => format!("A warning about {part}. Printing is usually fine."),
@@ -196,7 +196,7 @@ pub fn evaluate_alerts(
                     Printer,
                     "Hotend fan isn't spinning",
                     "The nozzle is hot but the printer reports its hotend fan at 0%.",
-                    "This can severely damage your printer. Without that fan, heat climbs up into the heatbreak: filament melts where it shouldn't and jams the hotend solid, and the plastic parts of the toolhead can soften and warp. A hotend ruined this way has to be replaced.",
+                    "Without that fan, heat climbs up into the heatbreak: filament melts where it shouldn't and jams the hotend solid, and the plastic parts of the toolhead can soften and warp. A hotend ruined this way has to be replaced.",
                     "Let the nozzle cool, then check the fan for a loose plug or a string of filament.",
                 ));
             }

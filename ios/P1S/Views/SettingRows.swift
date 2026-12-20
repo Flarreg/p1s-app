@@ -30,12 +30,9 @@ struct RegistrySettingsPage<Extra: View>: View {
                     }
                 }
             }
-            Section {
-                // Nothing to reset reads as a plain line, not a dead button.
-                if defs.allSatisfy(SettingsRegistry.isDefault) {
-                    Text("Everything on this page is at its default.")
-                        .foregroundStyle(.secondary)
-                } else {
+            // Only offered once something on the page has been changed.
+            if !defs.allSatisfy(SettingsRegistry.isDefault) {
+                Section {
                     Button("Reset \(page.title) settings", role: .destructive) { confirmReset = true }
                 }
             }
@@ -162,6 +159,7 @@ struct SettingRow: View {
     /// "1,000 g", "$20 per kg", "428°F".
     private static func shown(_ value: Double, step: Double, unit: String) -> String {
         if unit == "°C" { return Format.temp(Float(value)) }
+        if unit == "× interval" { return "\(Int((value * 100).rounded()))% of its interval" }
         let n = value.formatted(.number.precision(.fractionLength(0...(step < 1 ? 2 : 0))))
         if unit.hasPrefix("$ ") { return "$\(n) \(unit.dropFirst(2))" }
         return "\(n) \(unit)"

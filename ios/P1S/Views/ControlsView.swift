@@ -362,6 +362,7 @@ private struct MotionPanel: View {
                          ? "Z still moves 10 mm per tap at this step, so the bed can't hit the nozzle hard. Z+ lowers the bed."
                          : "Y+ moves the toolhead to the back. Z+ lowers the bed.")
                         .font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Jog pad", systemImage: "dpad") { showRemote = true }
                         .help("Bigger jog pad you can hold, go-to points and arrow keys")

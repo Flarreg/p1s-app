@@ -117,7 +117,8 @@ struct PrintGateSheet: View {
                     .font(.system(size: 44))
                     .foregroundStyle(.red)
                     .accessibilityHidden(true)
-                Text("This can severely damage your printer").font(.title2.weight(.semibold))
+                Text(request.alerts.count == 1 ? "\(request.alerts[0].title): this can severely damage your printer" : "These problems can severely damage your printer")
+                    .font(.title2.weight(.semibold))
                 Text("Printing is held until this is fixed. Here's what's wrong and how to fix it.")
                     .foregroundStyle(.secondary)
                 ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
@@ -182,9 +183,10 @@ struct PrintGateSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
+                if secondsLeft > 0 { WaitBar(secondsLeft: secondsLeft, total: Self.wait) }
                 dontPrintButton
                 Button(role: .destructive) { step = 3 } label: {
-                    Text(secondsLeft > 0 ? "I understand the risk (\(secondsLeft))" : "I understand the risk")
+                    Text("I understand the risk")
                         .monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered)
@@ -251,6 +253,24 @@ struct PrintGateSheet: View {
                         .accessibilityLabel("Type print anyway to continue")
                         .accessibilityIdentifier("gate.type")
                 }
+                // Right under the field, so the hold stays in sight above
+                // the keyboard.
+                VStack(spacing: 10) {
+                    HoldToOverride(label: overrideLabel,
+                                   waiting: secondsLeft,
+                                   locked: !typedOK) {
+                        AlertCenter.shared.overrode(request.alerts)
+                        AlertCenter.shared.answer(true)
+                    }
+                    Button { AlertCenter.shared.answer(false) } label: {
+                        Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.white)
+                    .keyboardShortcut(.cancelAction)
+                    .foregroundStyle(Color(red: 0.62, green: 0.05, blue: 0.06))
+                }
+                .padding(.top, 4)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 24)
@@ -262,25 +282,6 @@ struct PrintGateSheet: View {
         .toolbar(.hidden, for: .navigationBar)
         .background(Color(red: 0.62, green: 0.05, blue: 0.06).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button { AlertCenter.shared.answer(false) } label: {
-                    Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.white)
-                .keyboardShortcut(.cancelAction)
-                .foregroundStyle(Color(red: 0.62, green: 0.05, blue: 0.06))
-                HoldToOverride(label: overrideLabel,
-                               waiting: secondsLeft,
-                               locked: !typedOK) {
-                    AlertCenter.shared.overrode(request.alerts)
-                    AlertCenter.shared.answer(true)
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-        }
     }
 
     private var dontPrintButton: some View {
@@ -400,5 +401,27 @@ private struct HoldToOverride: View {
             .accessibilityLabel(shown)
             .accessibilityHint(ready ? "Press and hold for two seconds." : "")
             .accessibilityAction { if ready { done() } }
+    }
+}
+
+/// The wait before a step's button works, shown big enough to read: the
+/// seconds left and a bar that fills.
+private struct WaitBar: View {
+    let secondsLeft: Int
+    let total: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Read this first. You can go on in \(secondsLeft) s.", systemImage: "timer")
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.dangerText)
+                .contentTransition(.numericText(countsDown: true))
+            ProgressView(value: Double(total - secondsLeft), total: Double(total))
+                .tint(.red)
+                .animation(.linear(duration: 1), value: secondsLeft)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

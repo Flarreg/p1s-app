@@ -20,7 +20,8 @@ enum Format {
     }
     /// A printer temperature (always Celsius) in the unit chosen in Settings.
     /// The AMS humidity level in words. The AMS counts 1 as the wettest
-    /// and 5 as the driest, which reads backwards as a bare number.
+    /// and 5 as the driest, which reads backwards as a bare number, so
+    /// only the word is shown.
     static func humidity(_ level: UInt8) -> String {
         let word: String
         switch level {
@@ -29,7 +30,7 @@ enum Format {
         case 3: word = "Fair"
         default: word = "Dry"
         }
-        return "\(word) · \(level) of 5"
+        return word
     }
 
     /// The printer's "-48dBm" as "Strong · −48 dBm".
@@ -185,10 +186,15 @@ struct FilamentSwatch: View {
     var hex: String?
     var size: CGFloat = 22
 
+    /// Strong enough in dark mode that a black spool's dot stays visible.
+    private static let ring = Color(uiColor: UIColor { t in
+        t.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0, alpha: 0.22)
+    })
+
     var body: some View {
         Circle()
             .fill(Color(hex: hex) ?? Color.gray.opacity(0.25))
-            .overlay(Circle().strokeBorder(Color.primary.opacity(0.32), lineWidth: 1))
+            .overlay(Circle().strokeBorder(Self.ring, lineWidth: 1))
             .frame(width: size, height: size)
     }
 }

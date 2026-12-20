@@ -47,7 +47,8 @@ private struct CriticalAlertSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Label(alerts.count == 1 ? "This can severely damage your printer" : "\(alerts.count) problems can severely damage your printer",
+                    // The blunt line, naming what's wrong.
+                    Label(alerts.count == 1 ? "\(alerts[0].title): this can severely damage your printer" : "\(alerts.count) problems can severely damage your printer",
                           systemImage: "exclamationmark.octagon.fill")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.red)
@@ -140,6 +141,9 @@ struct CriticalAlertCard: View {
 final class EmergencyStop {
     static let shared = EmergencyStop()
 
+    /// What it does, in the one place it's described.
+    static let summary = "Stops the print for good, turns both heaters off, runs every fan at full to cool the printer and turns the light on. Power stays on."
+
     struct Step: Identifiable {
         let id: String
         let title: String
@@ -191,18 +195,12 @@ final class EmergencyStop {
 /// The emergency stop button, its one confirmation and what it did.
 struct EmergencyStopPanel: View {
     @Environment(PrinterModel.self) private var model
-    @State private var confirm = false
     private var stop: EmergencyStop { .shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button(role: .destructive) { confirm = true } label: {
-                Label("Emergency stop", systemImage: "stop.circle.fill")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .disabled(stop.running)
+            // One deliberate gesture, no extra popup: hold for a second.
+            HoldToStop(disabled: stop.running) { stop.run(model) }
             if stop.started {
                 ForEach(stop.steps) { step in
                     HStack(spacing: 8) {
@@ -222,18 +220,9 @@ struct EmergencyStopPanel: View {
                 Text("The printer can't be switched off from the app. To cut the power, use the switch on the back of the printer.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
-                Text("Stops the print, turns both heaters off, runs every fan at full to cool it, and turns the light on. Power stays on.")
+                Text(EmergencyStop.summary)
                     .font(.footnote).foregroundStyle(.secondary)
             }
-        }
-        // A solid alert, not a popover: this is the one step that ends a print.
-        .alert("Emergency stop?", isPresented: $confirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Stop everything", role: .destructive) { stop.run(model) }
-        } message: {
-            Text(model.status?.jobActive == true
-                 ? "Stops the print for good and turns both heaters off. The fans run at full to cool the printer."
-                 : "Turns both heaters off and runs the fans at full to cool the printer.")
         }
     }
 
@@ -264,4 +253,49 @@ extension Color {
             ? .systemRed
             : UIColor(red: 0.70, green: 0.07, blue: 0.08, alpha: 1)
     })
+}
+
+/// Emergency stop as a press-and-hold: a second's hold, with the bar
+/// filling, so it can't go off by a brush of the hand but needs no popup.
+private struct HoldToStop: View {
+    let disabled: Bool
+    let action: () -> Void
+    @State private var progress: CGFloat = 0
+    @State private var holding = false
+    private static let seconds = 1.0
+
+    var body: some View {
+        Label(holding ? "Keep holding…" : "Hold for emergency stop", systemImage: "stop.circle.fill")
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.red)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.3))
+                            .frame(width: geo.size.width * progress)
+                    }
+                }
+            }
+            .opacity(disabled ? 0.5 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .onLongPressGesture(minimumDuration: Self.seconds, maximumDistance: 40) {
+                guard !disabled else { return }
+                progress = 0
+                holding = false
+                action()
+            } onPressingChanged: { pressing in
+                guard !disabled else { return }
+                holding = pressing
+                withAnimation(pressing ? .linear(duration: Self.seconds) : .easeOut(duration: 0.2)) {
+                    progress = pressing ? 1 : 0
+                }
+            }
+            .sensoryFeedback(.warning, trigger: holding) { _, new in new }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Emergency stop")
+            .accessibilityHint(EmergencyStop.summary + " Press and hold for one second.")
+            .accessibilityAction { if !disabled { action() } }
+    }
 }

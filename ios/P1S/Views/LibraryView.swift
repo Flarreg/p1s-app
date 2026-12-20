@@ -490,6 +490,8 @@ private struct ModelDetail: View {
                 .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.bordered)
+        // Gray rather than blue on blue, so it reads in dark mode.
+        .tint(.primary)
         .controlSize(.large)
     }
 

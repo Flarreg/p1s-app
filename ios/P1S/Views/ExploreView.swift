@@ -338,56 +338,75 @@ struct ExploreSettingsView: View {
     @State private var testing = false
     @State private var addressError: String?
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SecureField("App token", text: $thingiverseToken)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if let help = explore.apiSources.first?.keyHelp {
-                        Text(help).font(.caption).foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Thingiverse")
-                } footer: {
-                    Text("The token stays in this iPad's Keychain and is only sent to api.thingiverse.com.")
-                }
+    /// In Settings it's a page that saves as you go; from Explore it's a
+    /// sheet with Cancel and Save.
+    var embedded = false
 
-                Section {
-                    TextField("Computer address, e.g. 192.168.1.20", text: $slicerAddress)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Slicer token", text: $slicerToken)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if let addressError { Text(addressError).foregroundStyle(.red) }
-                    Button {
-                        Task { await test() }
-                    } label: {
-                        HStack {
-                            Text("Test connection")
-                            if testing { Spacer(); ProgressView() }
+    var body: some View {
+        if embedded {
+            form
+                .formStyle(.grouped)
+                .listSectionSpacing(28)
+                .screenBackground()
+                .navigationTitle("Explore and slicer")
+                .onAppear(perform: load)
+                .onDisappear { save() }
+        } else {
+            NavigationStack {
+                form
+                    .scrollContentBackground(.hidden)
+                    .background { AmbientBackground() }
+                    .navigationTitle("Explore and slicer")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") { if save() { dismiss() } }
                         }
                     }
-                    .disabled(slicerAddress.isEmpty || testing)
-                    if let testResult { Text(testResult).font(.callout) }
-                } header: {
-                    Text("P1S slicer on your computer")
-                } footer: {
-                    Text("Most models are STL or unsliced 3MF files. Run p1s-slicer on your PC or Steam Deck and the app sends those to it to slice. Already-sliced files skip this.")
-                }
+                    .onAppear(perform: load)
             }
-            .scrollContentBackground(.hidden)
-            .background { AmbientBackground() }
-            .navigationTitle("Explore settings")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { if save() { dismiss() } }
+        }
+    }
+
+    private func load() {
+        thingiverseToken = explore.settings.thingiverseToken ?? ""
+        slicerAddress = explore.settings.slicerUrl ?? ""
+        slicerToken = explore.settings.slicerToken ?? ""
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                SecureField("App token", text: $thingiverseToken)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if let help = explore.apiSources.first?.keyHelp {
+                    Text(help).font(.caption).foregroundStyle(.secondary)
                 }
+            } header: {
+                Text("Thingiverse")
+            } footer: {
+                Text("The token stays in this iPad's Keychain and is only sent to api.thingiverse.com.")
             }
-            .onAppear {
-                thingiverseToken = explore.settings.thingiverseToken ?? ""
-                slicerAddress = explore.settings.slicerUrl ?? ""
-                slicerToken = explore.settings.slicerToken ?? ""
+
+            Section {
+                TextField("Computer address, e.g. 192.168.1.20", text: $slicerAddress)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Slicer token", text: $slicerToken)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if let addressError { Text(addressError).foregroundStyle(.red) }
+                HStack {
+                    Button("Test connection") { Task { await test() } }
+                        .buttonStyle(.bordered)
+                        .tint(Color.appAccent)
+                        .disabled(slicerAddress.isEmpty || testing)
+                    if testing { ProgressView().padding(.leading, 8) }
+                }
+                if let testResult { Text(testResult).font(.callout) }
+            } header: {
+                Text("P1S slicer on your computer")
+            } footer: {
+                Text("Most models are STL or unsliced 3MF files. Run p1s-slicer on your PC or Steam Deck and the app sends those to it to slice. Already-sliced files skip this.")
             }
         }
     }

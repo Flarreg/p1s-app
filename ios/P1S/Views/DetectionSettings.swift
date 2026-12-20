@@ -152,9 +152,9 @@ struct PCServerSettings: View {
                     Text("Optional. A PC running p1s-server takes on slicing and the image work of failure detection. The app does everything on its own without one.")
                 }
                 Section("Set up the PC") {
-                    step(1, "Install p1s-server from the p1s-server-arch download: makepkg -si, or sh install.sh.")
-                    step(2, "Start it: systemctl --user enable --now p1s-server")
-                    step(3, "Run p1s-server pair and scan the QR code it shows.")
+                    step(1, "Install p1s-server from the p1s-server-arch download:", command: "makepkg -si")
+                    step(2, "Start it:", command: "systemctl --user enable --now p1s-server")
+                    step(3, "Pair it, then scan the QR code it shows:", command: "p1s-server pair")
                 }
                 Section {
                     Text("The connection is encrypted with a certificate made on your PC. The pairing code proves it's your PC before anything is sent, and after pairing this iPad accepts no other certificate.")
@@ -186,10 +186,33 @@ struct PCServerSettings: View {
         return health.meshProfiles ? "\(health.slicer), all files" : "\(health.slicer), 3MF projects"
     }
 
-    private func step(_ n: Int, _ text: String) -> some View {
+    private func step(_ n: Int, _ text: String, command: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(n)").font(.callout.weight(.semibold)).foregroundStyle(.secondary).frame(width: 16)
-            Text(text).font(.callout).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(text).font(.callout)
+                if let command {
+                    // Monospaced on one line, with a copy button.
+                    HStack(spacing: 8) {
+                        Text(command)
+                            .font(.callout.monospaced())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 0)
+                        Button {
+                            UIPasteboard.general.string = command
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Copy \(command)")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
         }
     }
 

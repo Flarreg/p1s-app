@@ -85,7 +85,11 @@ struct CommandPalette: View {
             results
         }
         .frame(maxWidth: 600)
-        .glassSurface(in: DS.card)
+        // Thick enough that the screen behind doesn't show through the
+        // search text, like Spotlight.
+        .background(.thickMaterial, in: DS.card)
+        .overlay { DS.card.stroke(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
         .padding(.horizontal, 24)
         .onAppear { focused = true }
         .onChange(of: query) { _, _ in selection = 0 }
@@ -149,7 +153,7 @@ struct CommandPalette: View {
         .foregroundStyle(selected ? Color.white : Color.primary)
         .opacity(item.enabled ? 1 : 0.45)
         .padding(.horizontal, 10)
-        .frame(minHeight: 44)
+        .frame(minHeight: 48)
         .background(DS.inner.fill(selected ? Color.appAccent : Color.clear))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

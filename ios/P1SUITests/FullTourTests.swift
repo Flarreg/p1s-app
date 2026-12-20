@@ -275,10 +275,6 @@ final class FullTourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         shoot("critical-popup")
         if tap(["I understand"]) { shoot("critical-dashboard-card") }
-        if tap(["Emergency stop"]) {
-            shoot("emergency-stop-confirm", portrait: false)
-            escape()
-        }
         if sidebar("Device") { shoot("critical-device-attention") }
         if startAPrint() {
             Thread.sleep(forTimeInterval: 1)

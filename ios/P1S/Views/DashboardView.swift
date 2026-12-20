@@ -436,9 +436,11 @@ private struct ConditionsPanel: View {
 
     private func fan(_ title: String, icon: String, _ which: FanKind, _ value: UInt8?) -> some View {
         Menu {
-            ForEach([(UInt8(0), "Off"), (50, "50%"), (100, "Full")], id: \.0) { pct, label in
-                Button(label) {
-                    model.perform(title, key: "fan.\(which)") { try await $0.setFan(fan: which, percent: pct) }
+            Section("Set speed") {
+                ForEach([(UInt8(0), "Off"), (50, "50%"), (100, "Full")], id: \.0) { pct, label in
+                    Button(label) {
+                        model.perform(title, key: "fan.\(which)") { try await $0.setFan(fan: which, percent: pct) }
+                    }
                 }
             }
             Divider()
@@ -580,7 +582,7 @@ struct FilamentPanel: View {
                         Text("AMS \(unit.index + 1)").font(.subheadline.weight(.semibold))
                         Spacer()
                         if let h = unit.humidityLevel {
-                            Label(Format.humidity(h), systemImage: "humidity")
+                            Label("Humidity: \(Format.humidity(h))", systemImage: "humidity")
                                 .accessibilityLabel("Humidity: \(Format.humidity(h))")
                                 .font(.subheadline)
                                 .foregroundStyle(h <= 2 ? Color.orange : Color.secondary)

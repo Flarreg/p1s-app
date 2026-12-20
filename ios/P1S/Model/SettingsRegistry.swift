@@ -171,7 +171,7 @@ enum SettingsRegistry {
     ]
 
     static let safety: [SettingDef] = [
-        SettingDef(key: PrefKey.alertMinorHours, title: "Badge maintenance before it's due", info: "How many print hours ahead a coming maintenance job shows on the badge.",
+        SettingDef(key: PrefKey.alertMinorHours, title: "Show maintenance this early", info: "How many print hours before it's due a maintenance job starts to show on the Device badge.",
                    page: .safety, group: "Maintenance alerts", kind: .number(0...200, step: 5, unit: "h", 20),
                    keywords: ["reminder", "due", "upkeep"]),
         SettingDef(key: PrefKey.alertCriticalShare, title: "Hold printing when overdue by", info: "Once a job is overdue by this much of its interval, printing needs three confirmations, the last with “print anyway” typed.",
