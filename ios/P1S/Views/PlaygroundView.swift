@@ -24,7 +24,7 @@ struct PlaygroundView: View {
             case .outline: "Trace an outline"
             case .draw: "Draw in the air"
             case .text: "Write text"
-            case .etch: "Etch A Sketch"
+            case .etch: "Two-dial sketch"
             case .tilt: "Tilt to steer"
             case .spiro: "Spirograph"
             case .ghost: "Ghost replay"
@@ -165,6 +165,8 @@ private struct ToolScreen: View {
             case .imagePrint: ImagePrintTool()
             }
         }
+        // Fill the page, so the background is one surface top to bottom.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .screenBackground()
         .navigationTitle(tool.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -314,7 +316,10 @@ private struct PlaygroundReadiness: View {
                 HStack {
                     Label("Home the printer first.", systemImage: "house")
                     Spacer()
-                    Button("Home now") { model.perform("Home all axes", key: "home") { try await $0.home() } }
+                    Button("Home now", systemImage: "house") { model.perform("Home all axes", key: "home") { try await $0.home() } }
+                        .buttonStyle(.bordered)
+                        .tint(Color.appAccent)
+                        .disabled(model.commandStates["home"] == .sending)
                 }
             }
         }
@@ -366,6 +371,7 @@ struct BedCanvas: View {
             ctx.draw(Text("Front").font(.caption2).foregroundColor(.secondary), at: CGPoint(x: bed.midX, y: bed.maxY - 10))
         }
         .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: .infinity)
         .accessibilityLabel("Bed, seen from above")
     }
 }
@@ -408,8 +414,20 @@ private struct OutlineTool: View {
             }
             Section {
                 BedCanvas(path: outline).frame(maxHeight: 360)
-                Button("Trace the outline") { confirm = true }
-                    .disabled(!model.playgroundReady || outline.isEmpty || model.commandStates["trace"] == .sending)
+                    .overlay {
+                        if outline.isEmpty {
+                            Text(modelID == nil ? "Choose a sliced model to see its outline here." : "No outline for this plate.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(24)
+                        }
+                    }
+                Button { confirm = true } label: {
+                    Text("Trace the outline").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!model.playgroundReady || outline.isEmpty || model.commandStates["trace"] == .sending)
                 CommandStatus(key: "trace")
             }
         }
@@ -479,7 +497,10 @@ private struct DrawTool: View {
                             live = []
                         })
             }
+            // Square, so the bed fills it and a touch maps to the spot drawn.
+            .aspectRatio(1, contentMode: .fit)
             .frame(maxHeight: 460)
+            .frame(maxWidth: .infinity)
             HStack {
                 Button("Undo stroke", systemImage: "arrow.uturn.backward") { _ = strokes.popLast() }
                     .disabled(strokes.isEmpty)

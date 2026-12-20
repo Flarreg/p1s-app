@@ -76,6 +76,7 @@ struct FailureDetectionSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Failure detection")
         .onChange(of: sensitivity) { _, new in model.setWatchSensitivity(new) }
@@ -162,6 +163,7 @@ struct PCServerSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("PC server")
         .task(id: pairing?.url) { await check() }
@@ -282,6 +284,7 @@ struct PairSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .listSectionSpacing(28)
             .navigationTitle("Pair with your PC")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

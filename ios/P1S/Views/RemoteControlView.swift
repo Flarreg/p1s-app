@@ -109,7 +109,7 @@ struct RemoteControlView: View {
             Text(v.map { Format.number($0, digits: 1) } ?? "–")
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(axis) \(v.map { "\(Format.number($0, digits: 1)) millimetres" } ?? "unknown")")
+        .accessibilityLabel("\(axis) \(v.map { "\(Format.number($0, digits: 1)) millimeters" } ?? "unknown")")
     }
 
     private var stepPicker: some View {

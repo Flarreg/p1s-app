@@ -55,6 +55,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Settings")
         .smartSearchable($search, keys: ["in"], values: ["in": SettingsPage.allCases.map(\.title)],
@@ -90,6 +91,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle(group.title)
     }
@@ -495,6 +497,7 @@ private struct SavedPrintersView: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Saved printers")
         .onAppear { printers = SettingsStore.savedPrinters() }
@@ -595,6 +598,7 @@ private struct DemoPrinterSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Demo printer")
         .onChange(of: pace) { _, _ in setDemoPace(pace: Prefs.demoPace) }
@@ -603,8 +607,8 @@ private struct DemoPrinterSettings: View {
     private func event(_ title: String, _ detail: String, _ event: DemoEvent) -> some View {
         Button { model.trigger(event) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(title).foregroundStyle(Color(uiColor: .label))
+                Text(detail).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
             }
         }
     }
@@ -664,6 +668,7 @@ private struct DemoAlertsView: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Try the alerts")
         // The switches show what the demo printer really has set, so
@@ -782,6 +787,7 @@ private struct AppearanceSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Appearance")
         .animation(.dsSpring, value: accent)
@@ -791,8 +797,8 @@ private struct AppearanceSettings: View {
 
     private var surfaceFooter: String {
         let glass = DS.hasLiquidGlass
-            ? "Glass uses Liquid Glass."
-            : "Glass uses a frosted material here; Liquid Glass needs iPadOS 26 and a build made with Xcode 26."
+            ? "Glass uses the iPad's glass look."
+            : "Glass uses a frosted look on this version of iPadOS."
         return "Tinted adds a faint wash of the accent color at the top of each screen. Surfaces sets the look of controls that float over content: the banner, search and the controls over the camera and 3D view. Panels with content in them stay solid so text is easy to read. \(glass) Solid is easier to read in bright light. Compact makes rows shorter, so more fits on screen."
     }
 }
@@ -929,6 +935,7 @@ private struct SidebarSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .environment(\.editMode, .constant(.active))
         .screenBackground()
         .navigationTitle("Sidebar")
@@ -979,6 +986,7 @@ private struct DashboardSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Dashboard")
     }
@@ -1006,6 +1014,7 @@ private struct UnitsSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Units")
     }
@@ -1032,7 +1041,7 @@ private struct PrintingSettings: View {
         Form {
             Section {
                 Toggle("Use the AMS", isOn: $useAMS)
-                Toggle("Bed levelling", isOn: $bedLeveling)
+                Toggle("Auto bed leveling", isOn: $bedLeveling)
                 Toggle("Flow calibration", isOn: $flow)
                 Toggle("Vibration calibration", isOn: $vibration)
                 Toggle("Timelapse", isOn: $timelapse)
@@ -1079,6 +1088,7 @@ private struct PrintingSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Print defaults")
     }
@@ -1108,6 +1118,7 @@ private struct CameraSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Camera")
     }
@@ -1155,6 +1166,7 @@ private struct AlertSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Alerts and banners")
         .onChange(of: notifyWhenDue) { _, on in
@@ -1199,15 +1211,9 @@ private struct PerformanceSettings: View {
             } footer: {
                 Text("When Reduce Transparency is on in iPadOS Settings › Accessibility › Display & Text Size, floating controls always use solid fills.")
             }
-            Section("What the app does to stay fast") {
-                Text("Camera frames are decoded off the main thread at 1280 px and dropped if the last one is still being drawn.")
-                Text("Model pictures are decoded at the size they are shown and kept in a memory cache that iOS can empty when memory runs low.")
-                Text("Printer reports that repeat the last one are ignored, so screens only redraw when something changes.")
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Performance")
     }
@@ -1232,6 +1238,7 @@ private struct HistorySettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Print history")
         .confirmationDialog("Clear print history?", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -1289,6 +1296,7 @@ private struct StorageSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Storage")
         .task { measure() }
@@ -1354,7 +1362,7 @@ private struct AboutSettings: View {
                     SettingsIcon(systemName: "printer.fill", color: Color.appAccent)
                         .scaleEffect(2)
                         .frame(width: 64, height: 64)
-                    Text("P1S").font(.title2.weight(.bold))
+                    Text("PrintDeck").font(.title2.weight(.bold))
                     Text("Control and print for the Bambu Lab P1S, over your own network.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -1370,13 +1378,9 @@ private struct AboutSettings: View {
                 LabeledContent("iPadOS", value: UIDevice.current.systemVersion)
             }
 
-            Section {
-                LabeledContent("Liquid Glass", value: glassStatus)
-            } footer: {
-                Text("Liquid Glass needs iPadOS 26 and a build made with Xcode 26. Otherwise the app uses a frosted material that looks close to it.")
-            }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("About")
     }
@@ -1463,6 +1467,7 @@ struct ShortcutsSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Keyboard shortcuts")
     }
@@ -1516,6 +1521,7 @@ private struct DiagnosticsSettings: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle("Diagnostics")
         .onAppear { reports = Diagnostics.shared.reports }

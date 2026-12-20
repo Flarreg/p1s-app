@@ -130,8 +130,8 @@ private struct ColdPullStep: View {
                     .foregroundStyle(current >= n ? .green : .secondary)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(title).foregroundStyle(Color(uiColor: .label))
+                    Text(detail).font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)

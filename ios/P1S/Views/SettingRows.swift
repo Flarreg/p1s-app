@@ -31,12 +31,18 @@ struct RegistrySettingsPage<Extra: View>: View {
                 }
             }
             Section {
-                Button("Reset \(page.title) settings", role: .destructive) { confirmReset = true }
-                    .disabled(defs.allSatisfy(SettingsRegistry.isDefault))
+                // Nothing to reset reads as a plain line, not a dead button.
+                if defs.allSatisfy(SettingsRegistry.isDefault) {
+                    Text("Everything on this page is at its default.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Button("Reset \(page.title) settings", role: .destructive) { confirmReset = true }
+                }
             }
         }
         .id(revision)
         .formStyle(.grouped)
+        .listSectionSpacing(28)
         .screenBackground()
         .navigationTitle(page.title)
         .confirmationDialog("Put every \(page.title) setting back to its default?", isPresented: $confirmReset, titleVisibility: .visible) {
@@ -144,13 +150,21 @@ struct SettingRow: View {
                 HStack {
                     label
                     Spacer()
-                    Text(unit == "°C" ? Format.temp(Float(value)) : "\(Format.number(value, digits: step < 1 ? 2 : 0)) \(unit)")
+                    Text(Self.shown(value, step: step, unit: unit))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .contentTransition(.numericText(value: value))
                 }
             }
         }
+    }
+
+    /// "1,000 g", "$20 per kg", "428°F".
+    private static func shown(_ value: Double, step: Double, unit: String) -> String {
+        if unit == "°C" { return Format.temp(Float(value)) }
+        let n = value.formatted(.number.precision(.fractionLength(0...(step < 1 ? 2 : 0))))
+        if unit.hasPrefix("$ ") { return "$\(n) \(unit.dropFirst(2))" }
+        return "\(n) \(unit)"
     }
 
     private var label: some View {

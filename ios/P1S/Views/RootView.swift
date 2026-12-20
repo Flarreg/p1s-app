@@ -93,6 +93,9 @@ struct RootView: View {
                             .background(.bar)
                             .overlay(alignment: .top) { Divider() }
                     }
+                    // The keyboard covers the footer rather than lifting it
+                    // over the list.
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
                 } detail: {
                     NavigationStack {
                         detail(for: router.section ?? .dashboard)
@@ -408,6 +411,15 @@ struct AlertBadge: View {
         case .minor: return safe ? .blue : .yellow
         case .serious: return .orange
         case .critical: return safe ? .purple : .red
+        }
+    }
+
+    /// The same mark for a level everywhere it's listed.
+    static func icon(_ level: AlertLevel) -> String {
+        switch level {
+        case .minor: "info.circle.fill"
+        case .serious: "exclamationmark.triangle.fill"
+        case .critical: "exclamationmark.octagon.fill"
         }
     }
 

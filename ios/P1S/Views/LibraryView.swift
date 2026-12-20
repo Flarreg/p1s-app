@@ -91,7 +91,7 @@ struct LibraryView: View {
         }
         .navigationTitle("Library")
         .smartSearchable($library.query, keys: LibraryModel.searchKeys, values: library.searchValues,
-                         prompt: "Search models, or type type:, site:, date:")
+                         prompt: "Search models")
         .toolbar {
             ToolbarItemGroup {
                 if selecting {
@@ -485,6 +485,8 @@ private struct ModelDetail: View {
         } label: {
             Label(copies > 1 ? "Add \(copies) to queue" : "Add to queue", systemImage: "text.badge.plus")
                 .lineLimit(1)
+                // Full width when measured, so the bar stacks instead of cutting the label.
+                .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.bordered)
@@ -503,6 +505,7 @@ private struct ModelDetail: View {
         } label: {
             Label("Print…", systemImage: "printer")
                 .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.borderedProminent)

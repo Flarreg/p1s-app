@@ -530,9 +530,9 @@ private struct AlertsPanel: View {
             }
             ForEach(Array(alerts.enumerated()), id: \.element.id) { i, alert in
                 if i > 0 { RowDivider(inset: 48) }
-                row(icon: alert.level == .serious ? "exclamationmark.triangle.fill" : "info.circle.fill",
+                row(icon: AlertBadge.icon(alert.level),
                     title: alert.title, detail: alert.why,
-                    color: alert.level == .serious ? .orange : .secondary)
+                    color: AlertBadge.color(alert.level))
             }
         }
     }
@@ -720,7 +720,7 @@ private struct PrinterPanel: View {
             InfoRow(title: "SD card", icon: "sdcard", value: status.sdCard.map { $0 ? "Inserted" : "Missing" },
                     tint: status.sdCard == false ? .orange : nil)
             RowDivider(inset: 48)
-            InfoRow(title: "Wi-Fi", icon: "wifi", value: status.wifiSignal)
+            InfoRow(title: "Wi-Fi", icon: "wifi", value: Format.wifi(status.wifiSignal))
             RowDivider(inset: 48)
             Toggle(isOn: Binding(
                 get: { status.timelapse ?? false },

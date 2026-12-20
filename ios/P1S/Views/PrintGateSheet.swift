@@ -54,10 +54,6 @@ struct PrintGateSheet: View {
             .animation(.dsSpring, value: step)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Don't print") { AlertCenter.shared.answer(false) }
-                        .tint(step == 3 ? .white : nil)
-                }
                 if request.critical {
                     ToolbarItem(placement: .principal) {
                         Text("Step \(step) of 3")
@@ -104,6 +100,7 @@ struct PrintGateSheet: View {
                 Button("Don't print") { AlertCenter.shared.answer(false) }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
@@ -120,7 +117,7 @@ struct PrintGateSheet: View {
                     .font(.system(size: 44))
                     .foregroundStyle(.red)
                     .accessibilityHidden(true)
-                Text("Something could damage your printer").font(.title2.weight(.semibold))
+                Text("This can severely damage your printer").font(.title2.weight(.semibold))
                 Text("Printing is held until this is fixed. Here's what's wrong and how to fix it.")
                     .foregroundStyle(.secondary)
                 ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
@@ -175,7 +172,7 @@ struct PrintGateSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("What a repair means").font(.headline)
-                    consequence("A damaged heater, toolhead or board has to be repaired or replaced before you can print again.")
+                    consequence("The damaged part has to be repaired or replaced before you can print again.")
                     consequence("Parts can take days to arrive, and the printer can't be used until then.")
                     consequence("The print itself is likely to fail and waste the filament.")
                 }
@@ -272,6 +269,7 @@ struct PrintGateSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.white)
+                .keyboardShortcut(.cancelAction)
                 .foregroundStyle(Color(red: 0.62, green: 0.05, blue: 0.06))
                 HoldToOverride(label: overrideLabel,
                                waiting: secondsLeft,
@@ -290,13 +288,14 @@ struct PrintGateSheet: View {
             Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
         }
         .buttonStyle(.borderedProminent)
+        .keyboardShortcut(.cancelAction)
     }
 
     /// Names what's at risk, so the last press says what it costs.
     private var overrideLabel: String {
         let names = request.alerts.map(\.title)
-        if names.count == 1 { return "Hold to print anyway, despite: \(names[0].lowercased())" }
-        return "Hold to print anyway, despite \(names.count) critical problems"
+        if names.count == 1 { return "Hold to print with the \(names[0].lowercased())" }
+        return "Hold to print with \(names.count) critical problems"
     }
 }
 

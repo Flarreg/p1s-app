@@ -47,7 +47,7 @@ private struct CriticalAlertSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Label(alerts.count == 1 ? "Something could damage the printer" : "\(alerts.count) things could damage the printer",
+                    Label(alerts.count == 1 ? "This can severely damage your printer" : "\(alerts.count) problems can severely damage your printer",
                           systemImage: "exclamationmark.octagon.fill")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.red)

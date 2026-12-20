@@ -98,7 +98,7 @@ struct SetupView: View {
             } header: {
                 Text("Advanced")
             } footer: {
-                Text("Only needed for the p1s-mock printer simulator. A real P1S always uses the standard ports.")
+                Text("Only needed for a printer simulator on a computer. A real P1S always uses the standard ports.")
             }
 
             if let error {

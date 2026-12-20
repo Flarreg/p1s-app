@@ -104,7 +104,7 @@ private struct AttentionRow: View {
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             Text(alert.why).font(.callout).foregroundStyle(.secondary)
-            Text("If you print anyway: \(alert.risk)").font(.callout)
+            Text("What it can damage: \(alert.risk)").font(.callout)
             Text("Fix: \(alert.fix)").font(.callout)
             if alert.origin == .maintenanceLog, alert.id.hasPrefix("maint:") {
                 Button("I've done it") {
@@ -116,7 +116,9 @@ private struct AttentionRow: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Circle().fill(AlertBadge.color(alert.level)).frame(width: 10, height: 10)
+                Image(systemName: AlertBadge.icon(alert.level))
+                    .foregroundStyle(AlertBadge.color(alert.level))
+                    .frame(width: 24)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(alert.title)

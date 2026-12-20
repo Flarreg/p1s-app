@@ -32,6 +32,15 @@ enum Format {
         return "\(word) · \(level) of 5"
     }
 
+    /// The printer's "-48dBm" as "Strong · −48 dBm".
+    static func wifi(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let digits = raw.replacingOccurrences(of: "dBm", with: "").trimmingCharacters(in: .whitespaces)
+        guard let dbm = Int(digits) else { return raw }
+        let word = dbm >= -55 ? "Strong" : dbm >= -70 ? "Good" : dbm >= -80 ? "Weak" : "Very weak"
+        return "\(word) · \(dbm < 0 ? "−" : "")\(abs(dbm)) dBm"
+    }
+
     static func temp(_ value: Float?) -> String {
         guard let value else { return "–" }
         return "\(whole(display(value)))\(unitSymbol)"

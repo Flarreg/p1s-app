@@ -94,7 +94,7 @@ struct HistoryView: View {
         }
         .screenBackground()
         .animation(.dsSpring, value: list.map(\.id))
-        .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints, or type result:, date:")
+        .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints")
         .navigationTitle("History")
         .toolbar {
             ToolbarItem(placement: .principal) {
