@@ -176,7 +176,7 @@ private struct JobHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .lastTextBaseline, spacing: 16) {
+            HStack(alignment: status.jobActive ? .lastTextBaseline : .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(status.jobName ?? "No job")
                         .font(.title2.weight(.semibold))

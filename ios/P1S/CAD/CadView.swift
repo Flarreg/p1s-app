@@ -35,7 +35,9 @@ struct CadView: View {
     /// The history panel hides while a feature is being edited, so the
     /// viewport keeps the room, unless the feature needs picks from it.
     private var browserShown: Bool {
-        guard showBrowser else { return false }
+        // An empty part has no history to show; the canvas card says how
+        // to start, so the panel would only repeat it.
+        guard showBrowser, !store.doc.features.isEmpty else { return false }
         guard let e = store.edit else { return true }
         return e.field == .features
     }
@@ -368,6 +370,7 @@ struct CadView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button { showBrowser.toggle() } label: { Image(systemName: "list.bullet.indent") }
+                .disabled(store.doc.features.isEmpty)
                 .accessibilityLabel(showBrowser ? "Hide history" : "Show history")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {

@@ -47,7 +47,7 @@ struct RootView: View {
                                 // Collapsible, as in Files and Mail; a collapsed
                                 // group stays open while one of its screens shows.
                                 Section(isExpanded: expanded(group)) {
-                                    ForEach(rows) { SidebarRow(section: $0).tag($0).focusEffectDisabled() }
+                                    ForEach(rows) { SidebarRow(section: $0) }
                                 } header: {
                                     Text(group.title)
                                 }

@@ -160,8 +160,12 @@ private struct HeatersPanel: View {
                 let presets = ([PreheatPreset.forLoaded(loadedTray)].compactMap { $0 }) + PreheatPreset.all
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { ForEach(presets) { chip($0) } }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: (presets.count + 1) / 2), spacing: 8) {
-                        ForEach(presets) { chip($0) }
+                    // Two full rows: the second row's chips stretch to fill
+                    // it rather than leaving a hole at the end.
+                    let half = (presets.count + 1) / 2
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) { ForEach(presets.prefix(half)) { chip($0) } }
+                        HStack(spacing: 8) { ForEach(presets.dropFirst(half)) { chip($0) } }
                     }
                 }
                 Text(busy ? "The print sets its own temperatures while it runs." : "Bed first, since it takes longest to heat.")
@@ -254,6 +258,12 @@ private struct HeaterRow: View {
         }
         .panelRow()
         .onAppear { setpoint = reportedTarget ?? 0 }
+        // A preset, the printer's own screen or a print can change the
+        // target; follow it unless you're part-way through picking a value.
+        .onChange(of: reportedTarget) { old, new in
+            if setpoint == (old ?? 0) || requested == new { setpoint = new ?? 0 }
+            if requested == new { requested = nil }
+        }
         .confirmationDialog("Heat the \(title.lowercased()) to \(Format.temp(Float(setpoint)))?", isPresented: $confirmHot, titleVisibility: .visible) {
             Button("Heat to \(Format.temp(Float(setpoint)))", role: .destructive) { commit() }
         } message: {
@@ -335,7 +345,7 @@ private struct MotionPanel: View {
                     Text("Z moves at most 10 mm at a time. Y+ moves the toolhead to the back, Z+ lowers the bed.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Move the head with a pad", systemImage: "dpad") { showRemote = true }
+                    Button("Jog pad", systemImage: "dpad") { showRemote = true }
                         .help("Bigger jog pad you can hold, go-to points and arrow keys")
                 }
             }

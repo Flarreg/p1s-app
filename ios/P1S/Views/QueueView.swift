@@ -46,7 +46,7 @@ struct QueueView: View {
                     Text("Add prints from your library, then start them one after another.")
                 } actions: {
                     Button("Open the library") { router.section = .library }
-                        .primaryActionStyle()
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }

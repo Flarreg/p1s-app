@@ -136,6 +136,7 @@ struct CadToolStrip: View {
                         Text("More").font(.caption2)
                     }
                     .frame(width: 64, height: 46)
+                    .foregroundStyle(Color.primary)
                 }
                 .disabled(editing)
                 .accessibilityLabel("More tools")

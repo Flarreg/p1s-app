@@ -42,6 +42,7 @@ struct DeviceView: View {
             }
         }
         .formStyle(.grouped)
+        .listSectionSpacing(24)
         .screenBackground()
         .navigationTitle("Device")
         .disabled(!model.isConnected)
@@ -440,7 +441,7 @@ private struct PrinterChecksSection: View {
             Toggle(isOn: Binding(get: { status?.spaghettiDetection ?? false }, set: { setSpaghetti(enabled: $0) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Spaghetti check")
-                    Text(reported(status?.spaghettiDetection)).font(.caption).foregroundStyle(.secondary)
+                    if status?.spaghettiDetection == nil { Text("Not reported yet").font(.caption).foregroundStyle(.secondary) }
                 }
             }
             .disabled(status?.spaghettiDetection == nil)
@@ -462,7 +463,7 @@ private struct PrinterChecksSection: View {
             })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Record timelapses")
-                    Text(reported(status?.timelapse)).font(.caption).foregroundStyle(.secondary)
+                    if status?.timelapse == nil { Text("Not reported yet").font(.caption).foregroundStyle(.secondary) }
                 }
             }
             .disabled(status?.timelapse == nil)
@@ -471,7 +472,7 @@ private struct PrinterChecksSection: View {
             })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Camera recording")
-                    Text(reported(status?.cameraRecording)).font(.caption).foregroundStyle(.secondary)
+                    if status?.cameraRecording == nil { Text("Not reported yet").font(.caption).foregroundStyle(.secondary) }
                 }
             }
             .disabled(status?.cameraRecording == nil)
@@ -480,14 +481,6 @@ private struct PrinterChecksSection: View {
             Text("Printer checks and camera")
         } footer: {
             Text("These run on the printer. Higher sensitivity catches problems sooner but pauses more often by mistake.")
-        }
-    }
-
-    private func reported(_ v: Bool?) -> String {
-        switch v {
-        case true?: "On"
-        case false?: "Off"
-        case nil: "Not reported yet"
         }
     }
 
