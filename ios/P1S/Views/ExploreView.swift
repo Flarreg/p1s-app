@@ -35,7 +35,7 @@ struct ExploreView: View {
         }
         .screenBackground()
         .navigationTitle("Explore")
-        .searchable(text: $explore.query, prompt: "Search Thingiverse and other sites")
+        .searchable(text: $explore.query, prompt: "Search models")
         .onSubmit(of: .search) { Task { await explore.search() } }
         .refreshable { await explore.search() }
         .task { if explore.results.isEmpty { await explore.search() } }
@@ -237,10 +237,15 @@ private struct SiteRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Monogram(name: source.name)
+            Image(systemName: "globe")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: 28)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(source.name).foregroundStyle(.primary)
-                Text(source.usualFiles).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(source.usualFiles).font(.subheadline).foregroundStyle(.secondary)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -249,21 +254,6 @@ private struct SiteRow: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-/// A site's first letter on a neutral tile. Neutral on purpose: twelve
-/// different colours side by side would compete with the accent colour.
-private struct Monogram: View {
-    let name: String
-
-    var body: some View {
-        Text(String(name.prefix(1)))
-            .font(.headline)
-            .foregroundStyle(.secondary)
-            .frame(width: 32, height: 32)
-            .background(Color.primary.opacity(0.07), in: DS.inner)
-            .accessibilityHidden(true)
     }
 }
 

@@ -13,6 +13,9 @@ struct DashboardView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var confirmStop = false
     @State private var following: PrinterModel.SentJob?
+    /// The page's width, so a portrait iPad with the sidebar open gets one
+    /// column instead of two cramped ones.
+    @State private var width: CGFloat = 1000
     @Environment(Router.self) private var router
     @AppStorage(PrefKey.density) private var density = Density.comfortable
     @AppStorage(PrefKey.dashCamera) private var showCamera = true
@@ -36,6 +39,7 @@ struct DashboardView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .id(unit)
                 .frame(maxWidth: 1100)
                 .frame(maxWidth: .infinity)
@@ -102,7 +106,7 @@ struct DashboardView: View {
     @ViewBuilder
     private func columns(_ s: StatusSnapshot) -> some View {
         let hasWide = showCamera || showAMS
-        if sizeClass == .compact || !hasWide {
+        if sizeClass == .compact || !hasWide || width < 780 {
             VStack(spacing: density.sectionGap) {
                 wide(s)
                 narrow(s)

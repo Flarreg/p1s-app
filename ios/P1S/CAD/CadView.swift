@@ -359,45 +359,47 @@ struct CadView: View {
                 .accessibilityLabel(showBrowser ? "Hide history" : "Show history")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            // The less-used document tools live in one menu so the bar holds
+            // three controls instead of six text buttons in a row.
             Menu {
-                Button("Top plane (XY)") { store.newSketch(on: PlaneRef(base: .xy)) }
-                Button("Front plane (XZ)") { store.newSketch(on: PlaneRef(base: .xz)) }
-                Button("Right plane (YZ)") { store.newSketch(on: PlaneRef(base: .yz)) }
-                let planes = store.doc.features.prefix(store.doc.activeCount).filter { $0.kind.isPlane }
-                if !planes.isEmpty {
-                    Section("Construction planes") {
-                        ForEach(planes) { f in
-                            Button(f.name) { store.newSketch(on: PlaneRef(base: .datum(f.id))) }
+                Menu {
+                    Button("Top plane (XY)") { store.newSketch(on: PlaneRef(base: .xy)) }
+                    Button("Front plane (XZ)") { store.newSketch(on: PlaneRef(base: .xz)) }
+                    Button("Right plane (YZ)") { store.newSketch(on: PlaneRef(base: .yz)) }
+                    let planes = store.doc.features.prefix(store.doc.activeCount).filter { $0.kind.isPlane }
+                    if !planes.isEmpty {
+                        Section("Construction planes") {
+                            ForEach(planes) { f in
+                                Button(f.name) { store.newSketch(on: PlaneRef(base: .datum(f.id))) }
+                            }
                         }
                     }
+                } label: {
+                    Label("Sketch on a plane", systemImage: "square.grid.3x3")
                 }
-            } label: {
-                Text("Sketch on")
-            }
-            .disabled(store.edit != nil)
-            .help("Start a sketch on one of the base planes")
-
-            Button("Parameters") { showParameters = true }
-                .help("Named values that drive dimensions and features")
                 .disabled(store.edit != nil)
 
-            Button("Interference") { showInterference = true }
-                .help("Check whether bodies overlap")
-                .disabled(store.edit != nil || store.scene.bodies.filter { !$0.hidden }.count < 2)
+                Button { showParameters = true } label: { Label("Parameters", systemImage: "function") }
+                    .disabled(store.edit != nil)
 
-            Menu {
-                ForEach(store.doc.drawingList) { sheet in
-                    Button(sheet.name) { openDrawing = DrawingTarget(id: sheet.id) }
+                Button { showInterference = true } label: { Label("Check interference", systemImage: "square.on.square.intersection.dashed") }
+                    .disabled(store.edit != nil || store.scene.bodies.filter { !$0.hidden }.count < 2)
+
+                Menu {
+                    ForEach(store.doc.drawingList) { sheet in
+                        Button(sheet.name) { openDrawing = DrawingTarget(id: sheet.id) }
+                    }
+                    if !store.doc.drawingList.isEmpty { Divider() }
+                    Button { newDrawing() } label: { Label("New drawing", systemImage: "plus") }
+                } label: {
+                    Label("Drawings", systemImage: "doc.richtext")
                 }
-                if !store.doc.drawingList.isEmpty { Divider() }
-                Button { newDrawing() } label: { Label("New drawing", systemImage: "plus") }
+                .disabled(store.edit != nil || store.scene.bodies.isEmpty)
             } label: {
-                Text("Drawing")
-            } primaryAction: {
-                if let first = store.doc.drawingList.first { openDrawing = DrawingTarget(id: first.id) } else { newDrawing() }
+                Image(systemName: "ellipsis.circle")
             }
-            .help("2D drawings with views, dimensions and PDF or DXF export")
-            .disabled(store.edit != nil || store.scene.bodies.isEmpty)
+            .accessibilityLabel("Part tools")
+            .help("Sketch planes, parameters, interference and drawings")
 
             Menu {
                 Button { export(.threeMF) } label: { Label("3MF", systemImage: "cube") }
@@ -406,8 +408,10 @@ struct CadView: View {
                 Divider()
                 Button { importing = true } label: { Label("Import STEP…", systemImage: "square.and.arrow.down") }
             } label: {
-                Text("Export")
+                Image(systemName: "square.and.arrow.up")
             }
+            .accessibilityLabel("Export")
+            .help("Export as 3MF, STL or STEP, or import a STEP file")
             .disabled(working != nil)
 
             Button { sliceAndPrint() } label: { Text("Print").fontWeight(.semibold) }
@@ -531,7 +535,7 @@ struct CadBrowser: View {
         List {
             Section("History") {
                 if store.doc.features.isEmpty {
-                    Text("Start with a sketch, or add a box from Create.")
+                    Text("Start with a sketch, then extrude it. Boxes and other ready shapes are under More.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 ForEach(Array(store.doc.features.enumerated()), id: \.element.id) { i, f in

@@ -76,7 +76,15 @@ struct RootView: View {
                             .padding(.horizontal, 12)
                             .padding(.bottom, 6)
                     }
-                    .safeAreaInset(edge: .bottom) { ConnectionFooter().padding() }
+                    // A solid bar, so rows scrolling under the footer don't
+                    // show through its text.
+                    .safeAreaInset(edge: .bottom) {
+                        ConnectionFooter()
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.bar)
+                            .overlay(alignment: .top) { Divider() }
+                    }
                 } detail: {
                     NavigationStack {
                         detail(for: router.section ?? .dashboard)
