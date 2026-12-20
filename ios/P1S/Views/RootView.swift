@@ -381,6 +381,9 @@ struct ConnectionFooter: View {
                 PulsingDot(color: color, active: isLive && !model.isConnected, size: 8)
                 Text(Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .layoutPriority(1)
                     .contentTransition(.interpolate)
                 Spacer(minLength: 0)
                 if model.isDemo { DemoBadge() }

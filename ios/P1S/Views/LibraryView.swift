@@ -391,7 +391,9 @@ private struct ModelDetail: View {
             // One layout whose axis changes, not two branches: turning the
             // iPad keeps the same preview view, so the 3D model is not
             // loaded again on rotation.
-            let wide = geo.size.width >= 760
+            // Side by side only when the page is wider than tall: in portrait
+            // a narrow, tall preview frames the model too tightly.
+            let wide = geo.size.width >= 760 && geo.size.width > geo.size.height
             let layout = wide ? AnyLayout(HStackLayout(spacing: 0))
                               : AnyLayout(VStackLayout(spacing: 0))
             layout {

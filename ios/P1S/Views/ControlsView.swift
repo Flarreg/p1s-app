@@ -146,26 +146,30 @@ private struct HeatersPanel: View {
             }
             RowDivider()
             VStack(alignment: .leading, spacing: 8) {
-                Text("Preheat both").font(.subheadline.weight(.semibold))
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        let loaded = PreheatPreset.forLoaded(loadedTray)
-                        ForEach(([loaded].compactMap { $0 }) + PreheatPreset.all) { preset in
-                            Button { preheat(preset) } label: {
-                                VStack(spacing: 1) {
-                                    Text(preset.name).font(.subheadline.weight(.medium))
-                                    Text("\(Format.temp(Float(preset.nozzle))) · \(Format.temp(Float(preset.bed)))")
-                                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                                }
-                                .frame(minWidth: 76, minHeight: 40)
+                HStack {
+                    Text("Preheat both").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button { preheat(.init(name: "Off", nozzle: 0, bed: 0)) } label: {
+                        Label("Heaters off", systemImage: "snowflake").font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                // Wraps onto a second row on a narrow screen, so no preset
+                // hides off the edge.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], alignment: .leading, spacing: 8) {
+                    let loaded = PreheatPreset.forLoaded(loadedTray)
+                    ForEach(([loaded].compactMap { $0 }) + PreheatPreset.all) { preset in
+                        Button { preheat(preset) } label: {
+                            VStack(spacing: 1) {
+                                Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                                Text("\(Format.temp(Float(preset.nozzle))) · \(Format.temp(Float(preset.bed)))")
+                                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
                             }
-                            .buttonStyle(.bordered)
-                            .accessibilityLabel("Preheat for \(preset.name)")
-                        }
-                        Button { preheat(.init(name: "Off", nozzle: 0, bed: 0)) } label: {
-                            Label("Heaters off", systemImage: "snowflake").frame(minHeight: 40)
+                            .frame(maxWidth: .infinity, minHeight: 40)
                         }
                         .buttonStyle(.bordered)
+                        .accessibilityLabel("Preheat for \(preset.name)")
                     }
                 }
                 Text(busy ? "The print sets its own temperatures while it runs." : "Bed first, since it takes longest to heat.")
