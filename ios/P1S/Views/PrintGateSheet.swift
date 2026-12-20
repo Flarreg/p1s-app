@@ -13,43 +13,63 @@ struct PrintGatePresenter: View {
     }
 }
 
-/// "Print anyway?" for serious alerts; three steps for critical ones.
+/// "Print anyway?" for serious alerts; three different steps for critical
+/// ones, each more alarming than the last, modeled on the way GitHub
+/// guards deleting a repository:
 ///
-/// The second and third critical steps keep their button off for 5 seconds.
-/// That wait was asked for: it's there so a critical warning can't be
-/// tapped through without being read.
+/// 1. What's wrong, the part at risk and the fix. No wait.
+/// 2. Red: the damage spelled out, and what a repair means. 3 s wait.
+/// 3. Final chance, all red: type "print anyway", wait 3 s, then press
+///    and hold.
+///
+/// The waits were asked for, so a critical warning can't be tapped
+/// through without being read.
 struct PrintGateSheet: View {
     let request: AlertCenter.GateRequest
     @State private var step = 1
     @State private var secondsLeft = 0
+    @State private var typed = ""
+    @FocusState private var typing: Bool
 
-    private var steps: Int { request.critical ? 3 : 1 }
-    private static let wait = 5
+    private static let wait = 3
+    static let phrase = "print anyway"
+
+    private var typedOK: Bool {
+        typed.trimmingCharacters(in: .whitespaces).lowercased() == Self.phrase
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(headline).font(.title2.weight(.semibold))
-                    Text(intro).foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(request.alerts, id: \.id) { a in
-                            AlertConsequence(alert: a, showFix: step == 1)
-                        }
+            Group {
+                if !request.critical {
+                    serious
+                } else {
+                    switch step {
+                    case 1: criticalFirst
+                    case 2: criticalSecond.transition(.push(from: .trailing))
+                    default: criticalFinal.transition(.push(from: .trailing))
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .safeAreaInset(edge: .bottom) { buttons }
+            .animation(.dsSpring, value: step)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Don't print") { AlertCenter.shared.answer(false) }
+                        .tint(step == 3 ? .white : nil)
+                }
+                if request.critical {
+                    ToolbarItem(placement: .principal) {
+                        Text("Step \(step) of 3")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(step == 3 ? Color.white.opacity(0.85) : Color.secondary)
+                    }
                 }
             }
+            .toolbarBackground(step == 3 && request.critical ? .hidden : .automatic, for: .navigationBar)
         }
         .presentationDetents([.large])
+        .sensoryFeedback(trigger: step) { _, new in new == 3 ? .error : .warning }
         .task(id: step) {
             // Step 1 has no wait; steps 2 and 3 of a critical gate do.
             guard request.critical, step > 1 else { secondsLeft = 0; return }
@@ -62,54 +82,22 @@ struct PrintGateSheet: View {
         }
     }
 
-    private var headline: String {
-        guard request.critical else { return "Print anyway?" }
-        switch step {
-        case 1: return "This can severely damage your printer"
-        case 2: return "Printing now risks a repair"
-        default: return "Are you sure?"
-        }
-    }
+    // MARK: Serious
 
-    private var intro: String {
-        guard request.critical else {
-            return "There's something you should sort out first. You can still print."
+    private var serious: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Print anyway?").font(.title2.weight(.semibold))
+                Text("There's something you should sort out first. You can still print.")
+                    .foregroundStyle(.secondary)
+                ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        switch step {
-        case 1: return "Printing is held until this is fixed or you've read what can go wrong. Here's what it is and how to fix it."
-        case 2: return "If you print now, this is what can happen to the printer. Parts damaged this way have to be replaced."
-        default: return "Last check. The print starts as soon as you tap Print anyway."
-        }
-    }
-
-    private var buttons: some View {
-        VStack(spacing: 10) {
-            if request.critical {
-                // On a critical warning the safe choice is the big one. No
-                // button takes Return, so nothing goes through by reflex
-                // (Escape still cancels).
-                Button { AlertCenter.shared.answer(false) } label: {
-                    Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                if step < steps {
-                    Button(role: .destructive) { step += 1 } label: {
-                        Text(primaryLabel).monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(secondsLeft > 0 ? .gray : .red)
-                    .disabled(secondsLeft > 0)
-                    .accessibilityHint(secondsLeft > 0 ? "Available in \(secondsLeft) seconds" : "")
-                } else {
-                    HoldToOverride(label: overrideLabel, waiting: secondsLeft) {
-                        AlertCenter.shared.overrode(request.alerts)
-                        AlertCenter.shared.answer(true)
-                    }
-                }
-            } else {
-                Button {
-                    AlertCenter.shared.answer(true)
-                } label: {
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                Button { AlertCenter.shared.answer(true) } label: {
                     Text("Print anyway").frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
@@ -117,10 +105,175 @@ struct PrintGateSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
             }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+            .background(.bar)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
-        .background(.bar)
+    }
+
+    // MARK: Critical, step 1: what's wrong and the fix
+
+    private var criticalFirst: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Image(systemName: "exclamationmark.octagon.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.red)
+                    .accessibilityHidden(true)
+                Text("Something could damage your printer").font(.title2.weight(.semibold))
+                Text("Printing is held until this is fixed. Here's what's wrong and how to fix it.")
+                    .foregroundStyle(.secondary)
+                ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                // The safe choice is the big one. No button takes Return,
+                // so nothing goes through by reflex (Escape still cancels).
+                dontPrintButton
+                Button { step = 2 } label: {
+                    Text("Print anyway…").frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
+                .accessibilityIdentifier("gate.next")
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+            .background(.bar)
+        }
+    }
+
+    // MARK: Critical, step 2: the damage, in red
+
+    private var criticalSecond: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.title)
+                    Text("Printing now can break your printer").font(.title2.weight(.bold))
+                }
+                .foregroundStyle(.white)
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                Text("This is what can happen if you print with this problem:")
+                    .font(.headline)
+                ForEach(request.alerts, id: \.id) { a in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(a.title).font(.headline)
+                        Text(a.risk).foregroundStyle(Color.dangerText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.red.opacity(0.5), lineWidth: 1))
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("What a repair means").font(.headline)
+                    consequence("A damaged heater, toolhead or board has to be repaired or replaced before you can print again.")
+                    consequence("Parts can take days to arrive, and the printer can't be used until then.")
+                    consequence("The print itself is likely to fail and waste the filament.")
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                dontPrintButton
+                Button(role: .destructive) { step = 3 } label: {
+                    Text(secondsLeft > 0 ? "I understand the risk (\(secondsLeft))" : "I understand the risk")
+                        .monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+                .buttonStyle(.bordered)
+                .tint(secondsLeft > 0 ? .gray : .red)
+                .disabled(secondsLeft > 0)
+                .accessibilityIdentifier("gate.next")
+                .accessibilityHint(secondsLeft > 0 ? "Available in \(secondsLeft) seconds" : "")
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+            .background(.bar)
+        }
+    }
+
+    private func consequence(_ text: String) -> some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        }
+    }
+
+    // MARK: Critical, step 3: final chance
+
+    private var criticalFinal: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Image(systemName: "exclamationmark.octagon.fill")
+                    .font(.system(size: 52))
+                    .accessibilityHidden(true)
+                Text("Final chance").font(.largeTitle.weight(.bold))
+                Text("You're about to print past a critical warning. If it goes wrong, the damage to the printer is done and can't be undone.")
+                    .font(.title3)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(request.alerts, id: \.id) { a in
+                        Label(a.title, systemImage: "exclamationmark.triangle.fill").font(.headline)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("To print anyway, type \(Text("\(Self.phrase)").bold()) below.")
+                    TextField("", text: $typed, prompt: Text(Self.phrase).foregroundStyle(Color.white.opacity(0.45)))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($typing)
+                        .font(.title3.monospaced())
+                        .padding(12)
+                        .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.white.opacity(typedOK ? 0.9 : 0.4), lineWidth: 1))
+                        .accessibilityLabel("Type print anyway to continue")
+                        .accessibilityIdentifier("gate.type")
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color(red: 0.62, green: 0.05, blue: 0.06).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                Button { AlertCenter.shared.answer(false) } label: {
+                    Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.white)
+                .foregroundStyle(Color(red: 0.62, green: 0.05, blue: 0.06))
+                HoldToOverride(label: overrideLabel,
+                               waiting: secondsLeft,
+                               locked: !typedOK) {
+                    AlertCenter.shared.overrode(request.alerts)
+                    AlertCenter.shared.answer(true)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+        }
+    }
+
+    private var dontPrintButton: some View {
+        Button { AlertCenter.shared.answer(false) } label: {
+            Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
+        }
+        .buttonStyle(.borderedProminent)
     }
 
     /// Names what's at risk, so the last press says what it costs.
@@ -128,11 +281,6 @@ struct PrintGateSheet: View {
         let names = request.alerts.map(\.title)
         if names.count == 1 { return "Hold to print anyway, despite: \(names[0].lowercased())" }
         return "Hold to print anyway, despite \(names.count) critical problems"
-    }
-
-    private var primaryLabel: String {
-        let base = step < steps ? "Continue" : "Print anyway"
-        return secondsLeft > 0 ? "\(base) (\(secondsLeft))" : base
     }
 }
 
@@ -183,34 +331,44 @@ private struct AlertConsequence: View {
 
 /// The last step of a critical warning: press and hold for two seconds,
 /// with the fill showing how far along, so it can't happen by a stray tap.
-/// Letting go early starts again.
+/// Letting go early starts again. Sits on the red final screen, so it's
+/// drawn in white.
 private struct HoldToOverride: View {
     let label: String
     let waiting: Int
+    /// Until the phrase is typed.
+    var locked = false
     let done: () -> Void
     @State private var progress: CGFloat = 0
     @State private var holding = false
     private static let seconds = 2.0
 
+    private var ready: Bool { waiting == 0 && !locked }
+    private var shown: String {
+        if locked { return "Type \(PrintGateSheet.phrase) first" }
+        if waiting > 0 { return "Wait \(waiting) s" }
+        return label
+    }
+
     var body: some View {
-        let ready = waiting == 0
-        Text(ready ? label : "Wait \(waiting) s")
+        Text(shown)
             .font(.body.weight(.semibold))
+            .monospacedDigit()
             .multilineTextAlignment(.center)
-            .foregroundStyle(ready ? Color.red : Color.secondary)
+            .foregroundStyle(ready ? Color.white : Color.white.opacity(0.55))
             .frame(maxWidth: .infinity, minHeight: 50)
             .padding(.horizontal, 12)
             .background {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.secondary.opacity(0.12))
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.red.opacity(0.25))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.25))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.35))
                             .frame(width: geo.size.width * progress)
                     }
                 }
             }
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(ready ? Color.red.opacity(0.6) : Color.secondary.opacity(0.3), lineWidth: 1))
+                .strokeBorder(Color.white.opacity(ready ? 0.9 : 0.3), lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .onLongPressGesture(minimumDuration: Self.seconds, maximumDistance: 40) {
                 guard ready else { return }
@@ -224,8 +382,8 @@ private struct HoldToOverride: View {
             }
             .sensoryFeedback(.warning, trigger: holding) { _, new in new }
             .accessibilityAddTraits(.isButton)
-            .accessibilityLabel(ready ? label : "Wait \(waiting) seconds")
-            .accessibilityHint("Press and hold for two seconds.")
+            .accessibilityLabel(shown)
+            .accessibilityHint(ready ? "Press and hold for two seconds." : "")
             .accessibilityAction { if ready { done() } }
     }
 }

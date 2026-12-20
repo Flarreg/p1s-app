@@ -7,7 +7,7 @@ import Observation
 ///
 /// - Minor: a badge on Dashboard and Maintenance.
 /// - Serious: one "Print anyway?" listing what could go wrong.
-/// - Critical: three confirmations; the second and third wait 5 seconds
+/// - Critical: three confirmations; the second and third wait 3 seconds
 ///   before their button works, as the person asked.
 @MainActor
 @Observable

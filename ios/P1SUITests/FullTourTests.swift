@@ -269,10 +269,20 @@ final class FullTourTests: XCTestCase {
         if startAPrint() {
             Thread.sleep(forTimeInterval: 1)
             shoot("gate-critical-step-1")
-            if tap(["Continue", "Print anyway"]) {
+            if tapID("gate.next") {
                 shoot("gate-critical-step-2-waiting", portrait: false)
-                Thread.sleep(forTimeInterval: 6)
-                if tap(["Continue", "Print anyway"]) { shoot("gate-critical-step-3-hold") }
+                Thread.sleep(forTimeInterval: 4)
+                shoot("gate-critical-step-2-ready", portrait: false)
+                if tapID("gate.next") {
+                    shoot("gate-critical-step-3-final", portrait: false)
+                    let field = app.textFields["gate.type"]
+                    if field.waitForExistence(timeout: 2) {
+                        field.tap()
+                        field.typeText("print anyway")
+                        Thread.sleep(forTimeInterval: 3.5)
+                        shoot("gate-critical-step-3-typed")
+                    }
+                }
             }
             tap(["Don't print"])
         }

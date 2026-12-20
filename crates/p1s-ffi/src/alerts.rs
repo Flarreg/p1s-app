@@ -98,7 +98,7 @@ pub enum PrintGate {
     Clear,
     /// One "Are you sure?" listing these.
     Confirm { alerts: Vec<IssueAlert> },
-    /// Three confirmations, the last two with a 5 second wait.
+    /// Three confirmations, the last two with a 3 second wait; the last also asks for "print anyway" typed.
     Critical { alerts: Vec<IssueAlert> },
 }
 
