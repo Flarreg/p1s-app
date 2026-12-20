@@ -161,6 +161,7 @@ private struct AlertConsequence: View {
         case .printer: "Reported by the printer"
         case .maintenanceLog: "From your maintenance log"
         case .demo: "Test alert from the demo printer"
+        case .spoolTracker: "From this app's count of the roll"
         }
     }
 }

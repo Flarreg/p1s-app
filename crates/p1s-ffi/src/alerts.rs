@@ -30,6 +30,9 @@ pub enum AlertOrigin {
     MaintenanceLog,
     /// Forced on from the demo printer's options, for trying the alerts out.
     Demo,
+    /// The app's own count of what's left on a spool; it clears when the
+    /// person swaps the roll or corrects the count.
+    SpoolTracker,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -293,6 +296,59 @@ pub fn evaluate_alerts(
     out
 }
 
+/// A spool the app keeps count of.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SpoolLevel {
+    pub tray: u32,
+    /// How the person knows it: `AMS slot 2, black PLA`.
+    pub label: String,
+    pub grams_left: f64,
+    /// The person's "running low" mark.
+    pub low_grams: f64,
+}
+
+/// Below this a spool is nearly out: about 7 m of 1.75 mm PLA.
+pub const SPOOL_NEARLY_OUT_G: f64 = 20.0;
+
+/// Alerts for spools running low, by the app's own count. Never critical:
+/// the printer pauses when filament runs out, so running dry spoils time,
+/// not the printer.
+#[uniffi::export]
+pub fn spool_alerts(spools: Vec<SpoolLevel>) -> Vec<IssueAlert> {
+    let mut out = Vec::new();
+    for s in &spools {
+        if !s.grams_left.is_finite() || !s.low_grams.is_finite() {
+            continue;
+        }
+        let left = s.grams_left.max(0.0);
+        let (level, title, risk) = if left <= SPOOL_NEARLY_OUT_G.min(s.low_grams) {
+            (
+                AlertLevel::Serious,
+                format!("{} is nearly out", s.label),
+                "Most prints need more than this. The printer pauses when it runs out, and a long pause can leave a line on the print.",
+            )
+        } else if left <= s.low_grams {
+            (
+                AlertLevel::Minor,
+                format!("{} is running low", s.label),
+                "Nothing yet. A big print might not fit on what's left.",
+            )
+        } else {
+            continue;
+        };
+        out.push(alert(
+            &format!("spool:{}", s.tray),
+            level,
+            AlertOrigin::SpoolTracker,
+            &title,
+            &format!("About {left:.0} g left, by this app's count of what's been printed."),
+            risk,
+            "Load a new roll, or fix the count in Settings, Filament and cost.",
+        ));
+    }
+    out
+}
+
 /// What starting a print needs, given the current alerts.
 #[uniffi::export]
 pub fn print_gate(alerts: Vec<IssueAlert>) -> PrintGate {
@@ -330,6 +386,16 @@ mod tests {
     fn maintenance_levels_follow_the_log() {
         let t = default_alert_thresholds();
         let a = evaluate_alerts(None, vec![due("rods", 200.0, 50.0)], t, vec![]);
+        let spool = |g| SpoolLevel {
+            tray: 1,
+            label: "AMS slot 2".into(),
+            grams_left: g,
+            low_grams: 100.0,
+        };
+        assert!(spool_alerts(vec![spool(300.0)]).is_empty());
+        assert_eq!(spool_alerts(vec![spool(80.0)])[0].level, AlertLevel::Minor);
+        assert_eq!(spool_alerts(vec![spool(10.0)])[0].level, AlertLevel::Serious);
+        assert_eq!(spool_alerts(vec![spool(f64::NAN)]).len(), 0);
         assert!(a.is_empty(), "not due yet: nothing");
         let a = evaluate_alerts(None, vec![due("rods", 200.0, 10.0)], t, vec![]);
         assert_eq!(a[0].level, AlertLevel::Minor);

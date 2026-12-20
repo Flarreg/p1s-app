@@ -3,8 +3,10 @@ import SwiftUI
 /// The rows of a settings page drawn from `SettingsRegistry`: grouped by
 /// heading, advanced ones under a disclosure, each with its explanation in
 /// an info popover, Reset in its menu, and a warning before a risky value.
-struct RegistrySettingsPage: View {
+struct RegistrySettingsPage<Extra: View>: View {
     let page: SettingsPage
+    /// Live sections a page adds after its settings (the spool list, …).
+    var extra: Extra
     @State private var showAdvanced = false
     @State private var confirmReset = false
     /// Bumped on reset so rows read their defaults again.
@@ -20,6 +22,7 @@ struct RegistrySettingsPage: View {
                     ForEach(defs.filter { !$0.advanced && $0.group == group }) { SettingRow(def: $0) }
                 }
             }
+            extra
             if !advanced.isEmpty {
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
@@ -44,10 +47,21 @@ struct RegistrySettingsPage: View {
         }
     }
 
+    init(page: SettingsPage, @ViewBuilder extra: () -> Extra) {
+        self.page = page
+        self.extra = extra()
+    }
+
     private func orderedGroups(_ defs: [SettingDef]) -> [String] {
         var seen: [String] = []
         for d in defs where !seen.contains(d.group) { seen.append(d.group) }
         return seen
+    }
+}
+
+extension RegistrySettingsPage where Extra == EmptyView {
+    init(page: SettingsPage) {
+        self.init(page: page) { EmptyView() }
     }
 }
 

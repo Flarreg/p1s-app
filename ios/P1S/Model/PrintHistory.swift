@@ -95,14 +95,23 @@ final class PrintHistory {
         switch current.state {
         case .finished:
             close(open, outcome: .finished, errorCode: nil)
+            SpoolStore.shared.noteEnd(share: 1)
         case .failed:
             // The printer reports a cancel as failed with no error code.
             close(open, outcome: current.errorCode == nil ? .cancelled : .failed, errorCode: current.errorCode)
+            SpoolStore.shared.noteEnd(share: Self.share(previous, current))
         case .idle:
             close(open, outcome: .cancelled, errorCode: nil)
+            SpoolStore.shared.noteEnd(share: Self.share(previous, current))
         default:
             break
         }
+    }
+
+    /// How much of a stopped job printed, from the last progress seen.
+    private static func share(_ previous: StatusSnapshot?, _ current: StatusSnapshot) -> Double {
+        let percent = current.percent.flatMap { $0 > 0 ? $0 : nil } ?? previous?.percent ?? 0
+        return Double(percent) / 100
     }
 
     private func close(_ job: ActiveJob, outcome: Entry.Outcome, errorCode: String?) {

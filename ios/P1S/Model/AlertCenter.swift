@@ -62,10 +62,23 @@ final class AlertCenter {
             MaintenanceDue(id: item.id, title: item.title, why: item.detail,
                            intervalHours: item.intervalHours, hoursLeft: store.hoursLeft(item))
         }
-        return evaluateAlerts(status: printer?.status, maintenance: due, thresholds: thresholds, demo: demoAlerts)
+        let all = evaluateAlerts(status: printer?.status, maintenance: due, thresholds: thresholds, demo: demoAlerts)
+            + spoolAlerts(spools: SpoolStore.shared.levels)
+        // Most urgent first, as evaluateAlerts sorts its own.
+        return all.sorted { a, b in
+            a.level != b.level ? Self.rank(a.level) > Self.rank(b.level) : a.id < b.id
+        }
     }
 
     var worst: AlertLevel? { alerts.first?.level }
+
+    private static func rank(_ l: AlertLevel) -> Int {
+        switch l {
+        case .minor: 0
+        case .serious: 1
+        case .critical: 2
+        }
+    }
 
     /// Call before any print starts. Returns false when the person backs out.
     func clearToPrint() async -> Bool {

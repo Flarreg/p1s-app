@@ -87,7 +87,7 @@ pub struct Config {
     pub slicer_url: Option<String>,
     pub slicer_token: Option<String>,
     /// Purge planning for the slice server, as query parameters
-    /// (`flush=…&into=…`), or `None` to leave the slicer's defaults.
+    /// (`purge=…&into=…`), or `None` to leave the slicer's defaults.
     pub purge_query: Option<String>,
 }
 

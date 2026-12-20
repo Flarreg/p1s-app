@@ -474,17 +474,14 @@ impl Explore {
     /// Purge planning for the next slices on the PC server (see
     /// [`crate::purge_plan`]), or `None` for the slicer's own amounts.
     pub fn set_purge(&self, plan: Option<PurgeRequest>) {
-        let q = plan.and_then(|p| {
-            let n = p.matrix.len();
-            let flat: Vec<String> = p
-                .matrix
-                .iter()
-                .flatten()
-                .map(|v| format!("{:.0}", v.clamp(0.0, 2000.0)))
-                .collect();
-            if n == 0 || flat.len() != n * n || n > 16 {
-                return None;
-            }
+        let q = plan.map(|p| {
+            // The server plans the matrix from the filaments it loads, so
+            // only how lean to go is sent.
+            let lean = if p.aggressiveness.is_finite() {
+                p.aggressiveness.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
             let mut into = Vec::new();
             if p.into_infill {
                 into.push("infill");
@@ -492,12 +489,12 @@ impl Explore {
             if p.into_support {
                 into.push("support");
             }
-            let mut q = format!("flush={}", flat.join(","));
+            let mut q = format!("purge={lean:.2}");
             if !into.is_empty() {
                 q.push_str("&into=");
                 q.push_str(&into.join(","));
             }
-            Some(q)
+            q
         });
         self.config.lock().unwrap_or_else(|e| e.into_inner()).purge_query = q;
     }
@@ -648,8 +645,8 @@ pub fn pairing_default_port() -> u16 {
 /// Purge amounts to slice with.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PurgeRequest {
-    /// Row `from`, column `to`, mm³.
-    pub matrix: Vec<Vec<f64>>,
+    /// 0 cautious to 1 lean, as in [`purge_plan`].
+    pub aggressiveness: f64,
     pub into_infill: bool,
     pub into_support: bool,
 }

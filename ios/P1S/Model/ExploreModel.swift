@@ -94,6 +94,19 @@ final class ExploreModel {
         if !needsKey && results.isEmpty { Task { await search() } }
     }
 
+    /// Purge planning for the PC server's next slices, from Settings ›
+    /// Filament and cost. The server works out the amounts from the
+    /// filaments it loads; this only says whether and how lean.
+    private func applyPurge() {
+        guard SettingsRegistry.bool(SettingKey.purgeEnabled) else {
+            explore.setPurge(plan: nil)
+            return
+        }
+        explore.setPurge(plan: PurgeRequest(aggressiveness: Double(SettingsRegistry.string(SettingKey.purgeLean)) ?? 0.5,
+                                            intoInfill: SettingsRegistry.bool(SettingKey.purgeIntoInfill),
+                                            intoSupport: SettingsRegistry.bool(SettingKey.purgeIntoSupport)))
+    }
+
     func slicerStatus() async throws -> SlicerStatus {
         try await explore.slicerStatus()
     }
@@ -179,6 +192,7 @@ final class ExploreModel {
                 guard let self, self.stages[model.id] != nil else { return }
                 self.stages[model.id] = stage
             }
+            applyPurge()
             let ready = try await explore.getPrintable(model: model, file: file, library: lib, observer: observer)
             stages[model.id] = nil
             markSent(model.id)
@@ -219,6 +233,7 @@ final class ExploreModel {
                 guard let self, self.importToken == token else { return }
                 self.importStage = stage
             }
+            applyPurge()
             let ready = try await explore.importDownload(bytes: data, fileName: fileName, pageUrl: pageURL,
                                                          library: lib, observer: observer)
             if print {

@@ -318,6 +318,7 @@ final class PrinterModel {
             toolhead = .unknown
         }
         PrintHistory.shared.observe(previous: previous, current: snapshot)
+        SpoolStore.shared.sync(snapshot)
         onStatusChange?()
     }
 

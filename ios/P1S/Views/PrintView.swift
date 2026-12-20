@@ -207,6 +207,10 @@ struct PrintView: View {
                         HStack(spacing: 16) {
                             Label(Format.duration(minutes: plateInfo?.printMinutes), systemImage: "clock")
                             if let g = plateInfo?.weightGrams { Label(String(format: "%.0f g", g), systemImage: "scalemass") }
+                            if let cost = PrintCost.estimate(grams: plateInfo?.weightGrams.map { Double($0) }, minutes: plateInfo?.printMinutes) {
+                                Text(PrintCost.text(cost))
+                                    .accessibilityLabel("Costs about \(PrintCost.text(cost))")
+                            }
                         }
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -348,6 +352,11 @@ struct PrintView: View {
             VStack(alignment: .leading) {
                 Text("\(f.material)").font(.body.weight(.medium))
                 if let g = f.grams { Text(String(format: "%.1f g", g)).font(.caption).foregroundStyle(.secondary) }
+                if let g = f.grams, let tray, let spool = SpoolStore.shared.spool(for: tray.index),
+                   SpoolStore.shared.enabled, spool.gramsLeft < Double(g) {
+                    Text("About \(Int(spool.gramsLeft)) g left on that roll")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
             Spacer()
             Image(systemName: "arrow.right").foregroundStyle(.tertiary)
@@ -391,6 +400,24 @@ struct PrintView: View {
         return "Print plate \(plate) (\(Format.duration(minutes: minutes)))?"
     }
 
+    /// Grams per tray for the spool count, from the slicer's figures.
+    private func noteFilamentUse(_ request: PrintRequest) {
+        guard let preview else { return }
+        var grams: [UInt32: Double] = [:]
+        for f in preview.filaments {
+            guard let g = f.grams else { continue }
+            let tray: UInt32
+            if request.useAms {
+                guard let t = trayChoice[f.filament], t >= 0 else { continue }
+                tray = UInt32(t)
+            } else {
+                tray = 254
+            }
+            grams[tray, default: 0] += Double(g)
+        }
+        SpoolStore.shared.noteStart(grams: grams)
+    }
+
     /// The settings on screen, with the chosen tray for each filament.
     private func currentRequest() -> PrintRequest {
         var request = options
@@ -419,6 +446,7 @@ struct PrintView: View {
                 uploadProgress = fraction
             }
             uploadID = nil
+            noteFilamentUse(request)
             withAnimation(.dsSpring) { uploadProgress = nil }
             model.show(text: result == .confirmed ? "Print started" : "Print sent, waiting for the printer", isError: false)
             router.section = .dashboard

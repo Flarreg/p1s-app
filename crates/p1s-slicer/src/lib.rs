@@ -110,12 +110,15 @@ impl Config {
     }
 }
 
-/// Purge settings the app planned (see `p1s_make::purge`), passed as
-/// `?flush=` (the matrix, row by row, comma separated, mm³) and
-/// `?into=infill,support`.
+/// Purge settings from the app, passed as `?purge=<0..1>` (how lean, see
+/// `p1s_make::purge`) and `?into=infill,support`. The server works out the
+/// matrix itself from the filaments it loads, so its size always matches.
+/// An explicit `?flush=` matrix (row by row, mm³) is still accepted.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PurgeOptions {
     pub matrix: Vec<f64>,
+    /// How lean to plan, 0 cautious to 1 lean, when the server plans.
+    pub lean: Option<f64>,
     pub into_infill: bool,
     pub into_support: bool,
 }
@@ -142,12 +145,33 @@ impl PurgeOptions {
         } else {
             Vec::new()
         };
+        let lean = query
+            .iter()
+            .find(|(k, _)| k == "purge")
+            .and_then(|(_, v)| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0));
         let opts = Self {
             matrix,
+            lean,
             into_infill: into.split(',').any(|v| v == "infill"),
             into_support: into.split(',').any(|v| v == "support"),
         };
         (opts != Self::default()).then_some(opts)
+    }
+
+    /// Plans the matrix for these filament colours (`RRGGBB`), when the app
+    /// asked the server to plan and there are at least two.
+    pub fn plan_for(&mut self, colors: &[String]) {
+        if let Some(lean) = self.lean {
+            if colors.len() >= 2 && colors.len() <= 16 {
+                self.matrix = p1s_make::purge::plan(colors, 1, lean, 0.0)
+                    .matrix
+                    .into_iter()
+                    .flatten()
+                    .collect();
+            }
+        }
     }
 
     /// The process preset with these settings laid over it, in the keys
@@ -173,6 +197,16 @@ impl PurgeOptions {
         }
         serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
     }
+}
+
+/// A filament preset's colour as `RRGGBB`, from `default_filament_colour`
+/// (a string or a one-item list, `#RRGGBB`).
+pub fn filament_colour(preset_json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(preset_json).ok()?;
+    let c = v.get("default_filament_colour")?;
+    let s = c.as_str().or_else(|| c.as_array()?.first()?.as_str())?;
+    let hex = s.trim().trim_start_matches('#');
+    (hex.len() >= 6 && hex[..6].chars().all(|c| c.is_ascii_hexdigit())).then(|| hex[..6].to_uppercase())
 }
 
 /// The slicer's command line for one job.
@@ -698,7 +732,14 @@ impl Server {
         // Planned purges go into a copy of the process preset; they only
         // apply when this server slices with its own profiles.
         let mut overlay = None;
-        if let (Some(purge), Some(p)) = (&purge, &self.config.profiles) {
+        if let (Some(mut purge), Some(p)) = (purge, &self.config.profiles) {
+            let mut colors = Vec::new();
+            for f in &p.filaments {
+                if let Ok(text) = tokio::fs::read_to_string(f).await {
+                    colors.extend(filament_colour(&text));
+                }
+            }
+            purge.plan_for(&colors);
             match tokio::fs::read_to_string(&p.process)
                 .await
                 .map_err(|e| e.to_string())
@@ -833,6 +874,25 @@ mod tests {
         }
         assert!(PurgeOptions::from_query(&[]).is_none());
         assert!(o.overlay("not json").is_err());
+
+        // The server plans from its own filaments when asked to.
+        let q = vec![("purge".to_string(), "0.8".to_string())];
+        let mut o = PurgeOptions::from_query(&q).unwrap();
+        o.plan_for(&["FFFFFF".into()]);
+        assert!(o.matrix.is_empty(), "one colour needs no matrix");
+        o.plan_for(&["FFFFFF".into(), "000000".into(), "FF0000".into()]);
+        assert_eq!(o.matrix.len(), 9);
+        assert_eq!(o.matrix[0], 0.0);
+        assert!(o.matrix[1] > 0.0);
+        assert_eq!(
+            filament_colour(r##"{"default_filament_colour":["#ff8800"]}"##).as_deref(),
+            Some("FF8800")
+        );
+        assert_eq!(
+            filament_colour(r##"{"default_filament_colour":"#00AAFF"}"##).as_deref(),
+            Some("00AAFF")
+        );
+        assert_eq!(filament_colour(r#"{"name":"x"}"#), None);
     }
 
     use super::*;

@@ -973,6 +973,7 @@ dependencies = [
  "getrandom 0.2.17",
  "meshconv",
  "p1s-explore",
+ "p1s-make",
  "p1s-mock",
  "p1s-watch",
  "qrcode",

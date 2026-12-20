@@ -65,10 +65,22 @@ enum SettingKey {
     static let traceLift = "pref.playground.traceLift"
     static let traceSpeed = "pref.playground.traceSpeed"
     static let musicMaxMinutes = "pref.playground.musicMaxMinutes"
+    // Filament and cost
+    static let spoolTracking = "pref.filament.spoolTracking"
+    static let spoolRollGrams = "pref.filament.rollGrams"
+    static let spoolLowGrams = "pref.filament.lowGrams"
+    static let costShow = "pref.filament.costShow"
+    static let costPerKg = "pref.filament.costPerKg"
+    static let powerWatts = "pref.filament.powerWatts"
+    static let powerPrice = "pref.filament.powerPrice"
+    static let purgeEnabled = "pref.filament.purge"
+    static let purgeLean = "pref.filament.purgeLean"
+    static let purgeIntoInfill = "pref.filament.purgeInfill"
+    static let purgeIntoSupport = "pref.filament.purgeSupport"
 }
 
 enum SettingsRegistry {
-    static let all: [SettingDef] = controls + safety + library + cad + general + playground
+    static let all: [SettingDef] = controls + safety + library + cad + general + playground + filament
 
     static func def(_ key: String) -> SettingDef? { all.first { $0.key == key } }
 
@@ -203,5 +215,53 @@ enum SettingsRegistry {
         SettingDef(key: SettingKey.musicMaxMinutes, title: "Longest tune", info: "Music on the motors stops after this long.",
                    page: .controls, group: "Playground", kind: .number(1...10, step: 1, unit: "min", 3), advanced: true,
                    keywords: ["music", "song", "midi"]),
+    ]
+
+    static let filament: [SettingDef] = [
+        SettingDef(key: SettingKey.spoolTracking, title: "Count what's left on each roll",
+                   info: "Takes each print's filament off the roll it used. Only prints started from this app are counted.",
+                   page: .filament, group: "Spools", kind: .toggle(true),
+                   keywords: ["spool", "roll", "grams", "remaining", "left", "tracker"]),
+        SettingDef(key: SettingKey.spoolRollGrams, title: "New roll weight",
+                   info: "Filament on a new roll, not counting the spool itself. Most rolls are 1 kg.",
+                   page: .filament, group: "Spools", kind: .number(250...3000, step: 50, unit: "g", 1000),
+                   keywords: ["spool", "kg"]),
+        SettingDef(key: SettingKey.spoolLowGrams, title: "Running low at",
+                   info: "A roll with less than this left gets a badge. Under 20 g it also asks before printing.",
+                   page: .filament, group: "Spools", kind: .number(20...500, step: 10, unit: "g", 100),
+                   keywords: ["spool", "low", "alert", "warning", "empty"]),
+        SettingDef(key: SettingKey.costShow, title: "Show print cost",
+                   info: "Shows what a print costs on the print screen, from the prices below.",
+                   page: .filament, group: "Cost", kind: .toggle(true),
+                   keywords: ["price", "money", "expense"]),
+        SettingDef(key: SettingKey.costPerKg, title: "Filament price",
+                   info: "What a 1 kg roll costs you, in your own currency.",
+                   page: .filament, group: "Cost", kind: .number(0...200, step: 1, unit: "per kg", 20),
+                   keywords: ["price", "money", "spool", "roll"]),
+        SettingDef(key: SettingKey.powerPrice, title: "Electricity price",
+                   info: "What a kilowatt hour costs you. Leave it at 0 to price filament only.",
+                   page: .filament, group: "Cost", kind: .number(0...1, step: 0.01, unit: "per kWh", 0), advanced: true,
+                   keywords: ["power", "energy", "kwh", "bill"]),
+        SettingDef(key: SettingKey.powerWatts, title: "Printer power draw",
+                   info: "Average power while printing. A P1S uses roughly 100 to 150 W printing PLA, more with a hot bed.",
+                   page: .filament, group: "Cost", kind: .number(30...1000, step: 10, unit: "W", 120), advanced: true,
+                   keywords: ["power", "watts", "energy"]),
+        SettingDef(key: SettingKey.purgeEnabled, title: "Plan purges by colour",
+                   info: "Purges less between similar colours and more from dark to light, on multicolour prints your PC slices.",
+                   page: .filament, group: "Filament saving", kind: .toggle(false),
+                   keywords: ["purge", "flush", "waste", "poop", "multicolor", "multicolour", "ams", "prime"]),
+        SettingDef(key: SettingKey.purgeLean, title: "How much to cut",
+                   info: "Lean saves the most filament, but a tint of the last colour can show at each change.",
+                   page: .filament, group: "Filament saving",
+                   kind: .choice([("0.2", "Cautious"), ("0.5", "Balanced"), ("0.8", "Lean")], "0.5"),
+                   keywords: ["purge", "flush", "aggressive"]),
+        SettingDef(key: SettingKey.purgeIntoInfill, title: "Purge into infill",
+                   info: "Uses some purge filament as infill, where nobody sees the mixed colour, instead of wasting it.",
+                   page: .filament, group: "Filament saving", kind: .toggle(true),
+                   keywords: ["purge", "flush", "infill"]),
+        SettingDef(key: SettingKey.purgeIntoSupport, title: "Purge into supports",
+                   info: "Same for supports. They come out in mixed colours, which is fine since they're removed.",
+                   page: .filament, group: "Filament saving", kind: .toggle(false), advanced: true,
+                   keywords: ["purge", "flush", "support"]),
     ]
 }

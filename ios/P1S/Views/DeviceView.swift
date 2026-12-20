@@ -101,6 +101,9 @@ private struct AttentionRow: View {
                     MaintenanceStore.shared.markDone(String(alert.id.dropFirst("maint:".count)))
                 }
             }
+            if alert.origin == .spoolTracker, let tray = UInt32(alert.id.dropFirst("spool:".count)) {
+                Button("I loaded a new roll") { SpoolStore.shared.refill(tray: tray) }
+            }
         } label: {
             HStack(spacing: 10) {
                 Circle().fill(AlertBadge.color(alert.level)).frame(width: 10, height: 10)
@@ -128,6 +131,7 @@ private struct AttentionRow: View {
         case .printer: "Reported by the printer"
         case .maintenanceLog: "From your maintenance log. Clears when you mark it done."
         case .demo: "Test alert from the demo printer"
+        case .spoolTracker: "This app's count of the roll. Clears when you load a new one or fix the count."
         }
     }
 }

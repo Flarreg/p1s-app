@@ -89,7 +89,7 @@ struct SettingsView: View {
 
 /// The pages of Settings, with what search matches for each.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, controls, safety, camera, detection, pcServer, alerts, library, cad, history, explore, storage, diagnostics, about
+    case printer, demo, appearance, performance, sidebar, dashboard, units, shortcuts, printing, filament, controls, safety, camera, detection, pcServer, alerts, library, cad, history, explore, storage, diagnostics, about
 
     var id: String { rawValue }
 
@@ -107,7 +107,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var category: Category {
         switch self {
         case .appearance, .performance, .sidebar, .dashboard, .units, .shortcuts, .library, .cad: .general
-        case .printer, .demo, .printing, .controls, .safety, .camera, .detection, .pcServer, .alerts, .explore: .printing
+        case .printer, .demo, .printing, .filament, .controls, .safety, .camera, .detection, .pcServer, .alerts, .explore: .printing
         case .history, .storage, .diagnostics, .about: .data
         }
     }
@@ -123,6 +123,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: "Units"
         case .shortcuts: "Keyboard shortcuts"
         case .printing: "Print defaults"
+        case .filament: "Filament and cost"
         case .controls: "Controls"
         case .safety: "Warnings and safety"
         case .library: "Library"
@@ -150,6 +151,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: "thermometer.medium"
         case .shortcuts: "keyboard.fill"
         case .printing: "slider.horizontal.3"
+        case .filament: "scalemass.fill"
         case .controls: "dpad.fill"
         case .safety: "exclamationmark.shield.fill"
         case .library: "square.grid.3x3.fill"
@@ -177,6 +179,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: .orange
         case .shortcuts: .mint
         case .printing: .gray
+        case .filament: .green
         case .controls: .blue
         case .safety: .red
         case .library: .orange
@@ -204,6 +207,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .dashboard: "conditions fans ams filament camera details keep screen awake on sleep"
         case .units: "celsius fahrenheit temperature degrees"
         case .shortcuts: "keys keyboard command hotkeys undo redo search palette"
+        case .filament: "spool roll grams left remaining cost price money electricity purge flush waste multicolour multicolor"
         case .printing: "ams timelapse bed leveling flow calibration vibration layer inspection ask confirm"
         case .controls: "jog move nozzle toolhead speed step heater temperature warn extrude gcode console keyboard arrows"
         case .safety: "warning confirm ask alert maintenance critical hold block delete stop"
@@ -239,6 +243,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .units: UnitsSettings()
         case .shortcuts: ShortcutsSettings()
         case .printing: PrintingSettings()
+        case .filament: FilamentSettings()
         case .controls, .safety, .library, .cad: RegistrySettingsPage(page: self)
         case .camera: CameraSettings()
         case .detection: FailureDetectionSettings()
