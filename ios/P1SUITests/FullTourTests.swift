@@ -159,7 +159,7 @@ final class FullTourTests: XCTestCase {
                 guard tapID("settings.page.\(page)") else { continue }
                 Thread.sleep(forTimeInterval: 0.5)
                 shoot("settings-page-\(page)")
-                if page == "explore" { done() } else { back([title]) }
+                back([title])
             }
             back(["Settings"])
         }
