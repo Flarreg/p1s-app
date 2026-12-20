@@ -8,6 +8,8 @@ struct CameraView: View {
     @State private var id = UUID()
     /// On screen: a tab kept alive in the background must not start the camera.
     @State private var visible = false
+    /// Taller than wide: room under the picture for the printer's readings.
+    @State private var tall = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -62,9 +64,26 @@ struct CameraView: View {
             }
             .animation(.dsSpring, value: model.cameraRunning)
             .animation(.dsSpring, value: model.status?.jobActive)
+            // What the picture can't show, under it, so a tall screen isn't
+            // two thirds empty.
+            if tall, let s = model.status, s.hasData {
+                Panel(s.jobActive ? (s.jobName ?? "Printing") : "Printer") {
+                    LabeledContent("State", value: s.stateLabel).panelRow()
+                    RowDivider()
+                    LabeledContent("Nozzle", value: Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget)).monospacedDigit().panelRow()
+                    RowDivider()
+                    LabeledContent("Bed", value: Format.tempWithTarget(s.bedTemp, s.bedTarget)).monospacedDigit().panelRow()
+                    if let chamber = s.chamberTemp {
+                        RowDivider()
+                        LabeledContent("Chamber", value: Format.temp(chamber)).monospacedDigit().panelRow()
+                    }
+                }
+                .frame(maxWidth: 640)
+            }
             Spacer()
         }
         .padding()
+        .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width * 1.1 } action: { tall = $0 }
         .screenBackground()
         .navigationTitle("Camera")
         .fullScreenCover(isPresented: $fullScreen) { CameraFullScreen() }
