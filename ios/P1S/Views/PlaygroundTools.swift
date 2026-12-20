@@ -68,6 +68,47 @@ struct PlaygroundStart: View {
 }
 
 /// The bed from above with a path, for previews.
+/// One layout for the Playground tools that trace a path: settings, a
+/// preview of the path on the bed, and the start button. Side by side on a
+/// wide screen, the preview under the settings otherwise; the start button
+/// always sits full width at the bottom.
+struct ToolSplit<Controls: View, Preview: View, Action: View>: View {
+    @ViewBuilder var controls: Controls
+    @ViewBuilder var preview: Preview
+    @ViewBuilder var action: Action
+
+    var body: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width > geo.size.height && geo.size.width >= 760
+            Group {
+                if wide {
+                    HStack(alignment: .top, spacing: 0) {
+                        Form { controls }
+                            .formStyle(.grouped)
+                            .frame(width: min(geo.size.width * 0.45, 460))
+                        VStack(spacing: 12) { preview }
+                            .padding(20)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    }
+                } else {
+                    Form {
+                        controls
+                        Section { preview }
+                    }
+                    .formStyle(.grouped)
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                action
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(Color(uiColor: .systemGroupedBackground))
+            }
+        }
+    }
+}
+
 struct PathPreview: View {
     let path: [BedPoint]
     /// Shown on the empty bed until there's a path.
@@ -112,7 +153,8 @@ struct WriteTextTool: View {
     private var path: [BedPoint] { textPath(text, widthMM: width) }
 
     var body: some View {
-        Form {
+        let p = path
+        ToolSplit {
             Section {
                 TextField("Text", text: $text)
                 LabeledContent("Width", value: "\(Int(width)) mm")
@@ -120,17 +162,14 @@ struct WriteTextTool: View {
             } footer: {
                 Text("Letter outlines in the air, with no filament. Short words work best.")
             }
-            Section {
-                // Glyph flattening runs once per change, not once per use.
-                let p = path
-                PathPreview(path: p, empty: "Type some text to see it here.")
-                PlaygroundStart(title: "Write it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead writes \u{201C}\(text)\u{201D}.",
-                                enabled: p.count >= 2) {
-                    playgroundSteps(p, lift: lift, mmPerSecond: traceSpeed)
-                }
+        } preview: {
+            PathPreview(path: p, empty: "Type some text to see it here.")
+        } action: {
+            PlaygroundStart(title: "Write it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead writes \u{201C}\(text)\u{201D}.",
+                            enabled: p.count >= 2) {
+                playgroundSteps(p, lift: lift, mmPerSecond: traceSpeed)
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -389,23 +428,22 @@ struct SpirographTool: View {
     }
 
     var body: some View {
-        Form {
+        let p = path
+        ToolSplit {
             Section {
                 slider("Big wheel", $big, 40...120)
                 slider("Small wheel", $small, 5...79)
                 slider("Pen", $pen, 5...80)
                 slider("Size (mm)", $size, 40...220)
             }
-            Section {
-                let p = path
-                PathPreview(path: p)
-                PlaygroundStart(title: "Trace it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead traces the pattern.",
-                                enabled: p.count >= 2) {
-                    playgroundSteps(p, lift: lift, mmPerSecond: traceSpeed)
-                }
+        } preview: {
+            PathPreview(path: p)
+        } action: {
+            PlaygroundStart(title: "Trace it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead traces the pattern.",
+                            enabled: p.count >= 2) {
+                playgroundSteps(p, lift: lift, mmPerSecond: traceSpeed)
             }
         }
-        .formStyle(.grouped)
     }
 
     private func slider(_ title: String, _ v: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
@@ -432,7 +470,7 @@ struct GhostTool: View {
     @State private var loading = false
 
     var body: some View {
-        Form {
+        ToolSplit {
             Section {
                 Picker("Print", selection: $modelID) {
                     Text("Choose…").tag(String?.none)
@@ -443,16 +481,15 @@ struct GhostTool: View {
             } footer: {
                 Text("Replays one layer of a sliced file above the bed, with no filament, simplified to 500 points.")
             }
-            Section {
-                if loading { ProgressView() }
-                PathPreview(path: path)
-                PlaygroundStart(title: "Replay it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead follows layer \(Int(layer)).",
-                                enabled: path.count >= 2) {
-                    playgroundSteps(path, lift: lift, mmPerSecond: traceSpeed)
-                }
+        } preview: {
+            if loading { ProgressView() }
+            PathPreview(path: path)
+        } action: {
+            PlaygroundStart(title: "Replay it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead follows layer \(Int(layer)).",
+                            enabled: path.count >= 2) {
+                playgroundSteps(path, lift: lift, mmPerSecond: traceSpeed)
             }
         }
-        .formStyle(.grouped)
         .onChange(of: modelID) { _, _ in load() }
     }
 
@@ -486,7 +523,7 @@ struct SpeedRunTool: View {
     }
 
     var body: some View {
-        Form {
+        ToolSplit {
             Section {
                 LabeledContent("Speed", value: "\(Int(speed)) mm/s")
                 Slider(value: $speed, in: 50...200, step: 10)
@@ -495,14 +532,13 @@ struct SpeedRunTool: View {
             } footer: {
                 Text("An hourglass pattern at the speed you pick, up to 200 mm/s, the most the app sends. The printer limits acceleration itself, so short moves won't reach full speed. The app can't read the printer's actual speed; the number is what it asks for.")
             }
-            Section {
-                PathPreview(path: path)
-                PlaygroundStart(title: "Run it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead runs \(Int(laps)) laps at \(Int(speed)) mm/s. It's loud.") {
-                    playgroundSteps(path, lift: lift, mmPerSecond: speed)
-                }
+        } preview: {
+            PathPreview(path: path)
+        } action: {
+            PlaygroundStart(title: "Run it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead runs \(Int(laps)) laps at \(Int(speed)) mm/s. It's loud.") {
+                playgroundSteps(path, lift: lift, mmPerSecond: speed)
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -822,10 +858,14 @@ struct DrawPrintTool: View {
 
     private var makeButton: some View {
         HStack {
-            Button("Make the print") {
+            Button {
                 let s = strokes, w = lineMM, h = Float(heightMM), m = filament.material
                 job.run { try makeDrawingPrint(strokes: s, lineMm: w, heightMm: h, material: m) }
+            } label: {
+                Text("Make the print").frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .disabled(strokes.isEmpty || job.working || filament.problem != nil)
             if job.working { ProgressView().padding(.leading, 8) }
         }
@@ -869,14 +909,18 @@ struct LithophaneTool: View {
                     Slider(value: $thickMM, in: 1.6...6, step: 0.2)
                     FilamentLine(filament: filament)
                     HStack {
-                        Button("Make the print") {
+                        Button {
                             guard let p = picture else { return }
                             let w = widthMM, thin = Float(thinMM), thick = Float(thickMM), m = filament.material
                             job.run {
                                 try makeLithophane(pixels: Data(p.pixels), width: UInt32(p.width), height: UInt32(p.height),
                                                    widthMm: w, thinMm: thin, thickMm: thick, material: m)
                             }
+                        } label: {
+                            Text("Make the print").frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                         .disabled(job.working || filament.problem != nil)
                         if job.working { ProgressView().padding(.leading, 8) }
                     }
@@ -932,14 +976,18 @@ struct ImagePrintTool: View {
                     Slider(value: $detail, in: 0...1)
                     FilamentLine(filament: filament)
                     HStack {
-                        Button("Make the print") {
+                        Button {
                             guard let p = picture else { return }
                             let w = widthMM, l = UInt8(levels), d = Float(detail), m = filament.material
                             job.run {
                                 try makeImagePrint(pixels: Data(p.pixels), width: UInt32(p.width), height: UInt32(p.height),
                                                    widthMm: w, levels: l, detail: d, material: m)
                             }
+                        } label: {
+                            Text("Make the print").frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                         .disabled(job.working || filament.problem != nil)
                         if job.working { ProgressView().padding(.leading, 8) }
                     }

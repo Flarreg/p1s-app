@@ -360,3 +360,52 @@ final class SizedSCNView: SCNView {
         if antialiasingMode != mode { antialiasingMode = mode }
     }
 }
+
+/// Draws one tiny model, nearly invisible, a couple of seconds after launch,
+/// so the GPU programs for the 3D views are built while nothing else is
+/// going on. The first model opened then shows without that wait.
+@MainActor
+enum ViewerWarmup {
+    private static var started = false
+    private static var holder: (SCNView, ModelViewer.Coordinator)?
+
+    static func run() {
+        guard !started, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        started = true
+        guard let window = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow) else { return }
+        let view = SizedSCNView(frame: CGRect(x: 0, y: 0, width: 320, height: 240))
+        view.alpha = 0.02
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        let coordinator = ModelViewer.Coordinator()
+        coordinator.build(in: view, shape: tinyShape, color: .gray, lowPower: false)
+        window.addSubview(view)
+        holder = (view, coordinator)
+        guard let scene = view.scene else { finish(); return }
+        view.prepare([scene]) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { finish() }
+        }
+    }
+
+    private static func finish() {
+        holder?.0.scene = nil
+        holder?.0.removeFromSuperview()
+        holder = nil
+    }
+
+    /// One triangle, 10 mm across, in the middle of the plate.
+    private static var tinyShape: ModelShape {
+        let points: [Float] = [-5, -5, 0, 5, -5, 0, 0, 5, 5]
+        let corners: [UInt32] = [0, 1, 2]
+        return ModelShape(
+            positions: points.withUnsafeBufferPointer { Data(buffer: $0) },
+            indices: corners.withUnsafeBufferPointer { Data(buffer: $0) },
+            vertexCount: 3, triangleCount: 1, sourceTriangles: 1,
+            widthMm: 10, depthMm: 10, heightMm: 5,
+            centerXMm: 128, centerYMm: 128,
+            fitsBuildVolume: true, colorHex: nil)
+    }
+}

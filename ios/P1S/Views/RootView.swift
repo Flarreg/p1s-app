@@ -129,6 +129,11 @@ struct RootView: View {
         .overlay(alignment: .bottomTrailing) {
             if Perf.enabled { PerfProbe() }
         }
+        .task {
+            // Build the 3D view's GPU programs once things have settled.
+            try? await Task.sleep(for: .seconds(2))
+            ViewerWarmup.run()
+        }
         .onAppear {
             guard Perf.enabled else { return }
             Task { @MainActor in if let ms = Perf.sinceProcessStart() { Perf.shared.add("launch", ms) } }

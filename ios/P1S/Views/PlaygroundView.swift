@@ -291,8 +291,11 @@ private struct StartRoutine: View {
     @State private var confirm = false
 
     var body: some View {
-        Button(title) { confirm = true }
+        Button { confirm = true } label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .disabled(!enabled || !model.playgroundReady || runner.running)
             .confirmationDialog("\(title)?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Start") { runner.run(title, model: model, steps: steps()) }
@@ -508,17 +511,23 @@ private struct DrawTool: View {
                     .disabled(strokes.isEmpty)
                 Spacer()
                 Text("\(path.count) points").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                StartRoutine(title: "Trace the drawing",
-                             detail: "The bed lowers \(Format.number(SettingsRegistry.double(SettingKey.traceLift), digits: 0)) mm, then the toolhead traces your drawing with no filament.",
-                             enabled: path.count >= 2) {
-                    pathSteps(path, lift: Float(SettingsRegistry.double(SettingKey.traceLift)),
-                              mmPerSecond: SettingsRegistry.double(SettingKey.traceSpeed))
-                }
             }
             Text("Draw on the bed with your finger. The toolhead follows it above the plate with no filament, simplified to at most \(printerTravel().maxPathPoints) points.")
                 .font(.footnote).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
         }
         .padding()
+        .safeAreaInset(edge: .bottom) {
+            StartRoutine(title: "Trace the drawing",
+                         detail: "The bed lowers \(Format.number(SettingsRegistry.double(SettingKey.traceLift), digits: 0)) mm, then the toolhead traces your drawing with no filament.",
+                         enabled: path.count >= 2) {
+                pathSteps(path, lift: Float(SettingsRegistry.double(SettingKey.traceLift)),
+                          mmPerSecond: SettingsRegistry.double(SettingKey.traceSpeed))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(Color(uiColor: .systemGroupedBackground))
+        }
 
     }
 }
