@@ -53,8 +53,11 @@ struct PlaygroundStart: View {
     @State private var confirm = false
 
     var body: some View {
-        Button(title) { confirm = true }
+        Button { confirm = true } label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .disabled(!enabled || !model.playgroundReady || runner.running)
             .confirmationDialog("\(title)?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Start") { runner.run(title, model: model, steps: steps()) }
@@ -67,6 +70,8 @@ struct PlaygroundStart: View {
 /// The bed from above with a path, for previews.
 struct PathPreview: View {
     let path: [BedPoint]
+    /// Shown on the empty bed until there's a path.
+    var empty = "Choose a print to see its path here."
 
     var body: some View {
         Canvas { ctx, size in
@@ -81,8 +86,17 @@ struct PathPreview: View {
             ctx.stroke(line, with: .color(Color.appAccent), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
         .aspectRatio(1, contentMode: .fit)
+        .overlay {
+            if path.count < 2 {
+                Text(empty)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(24)
+            }
+        }
         .frame(maxHeight: 380)
-        .accessibilityLabel("Preview of the path on the bed, \(path.count) points")
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(path.count < 2 ? empty : "Preview of the path on the bed, \(path.count) points")
     }
 }
 
@@ -109,7 +123,7 @@ struct WriteTextTool: View {
             Section {
                 // Glyph flattening runs once per change, not once per use.
                 let p = path
-                PathPreview(path: p)
+                PathPreview(path: p, empty: "Type some text to see it here.")
                 PlaygroundStart(title: "Write it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead writes \u{201C}\(text)\u{201D}.",
                                 enabled: p.count >= 2) {
                     playgroundSteps(p, lift: lift, mmPerSecond: traceSpeed)

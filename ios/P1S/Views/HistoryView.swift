@@ -85,6 +85,10 @@ struct HistoryView: View {
                 Label("No prints yet", systemImage: "clock.arrow.circlepath")
             } description: {
                 Text("Prints show up here when they finish, fail or are canceled while the app is connected.")
+            } actions: {
+                Button("Start a print") { router.section = .print }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
             }
         }
         .overlay {
