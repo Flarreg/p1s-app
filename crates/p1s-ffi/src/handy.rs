@@ -172,10 +172,7 @@ impl PrinterSession {
         let nozzle = self.printer.current_status().nozzle_temp.unwrap_or(0.0);
         if nozzle < limits::MIN_EXTRUDE_C {
             return Err(P1sError::Invalid {
-                message: format!(
-                    "heat the nozzle to at least {:.0} °C first (it's {nozzle:.0} °C)",
-                    limits::MIN_EXTRUDE_C
-                ),
+                message: "the nozzle is too cold to push filament; heat it to the filament's temperature first".into(),
             });
         }
         self.run(Command::Extrude(millimetres)).await

@@ -540,7 +540,7 @@ private struct DemoAlertsView: View {
         ("sd", "SD card out", "The printer reports no card. Serious.", .noSdCard),
         ("wet", "AMS wet", "Humidity at its wettest level. Serious.", .amsWet),
         ("damp", "AMS damp", "One level from wettest. Minor.", .amsDamp),
-        ("fan", "Hotend fan stopped", "Reports 0% while the nozzle is hot. Heat the nozzle to 80 °C or more to see it. Critical.", .hotendFanStopped),
+        ("fan", "Hotend fan stopped", "Reports 0% while the nozzle is hot. Heat the nozzle to \(Format.temp(80)) or more to see it. Critical.", .hotendFanStopped),
         ("fatal", "Fatal printer error", "The printer reports a fatal error code. Critical.", .fatalError),
     ]
 
@@ -906,7 +906,7 @@ private struct DashboardSettings: View {
 // MARK: - Units
 
 private struct UnitsSettings: View {
-    @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.celsius
+    @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.fahrenheit
 
     var body: some View {
         Form {

@@ -360,7 +360,7 @@ enum Prefs {
         d.string(forKey: key).flatMap(T.init(rawValue:)) ?? fallback
     }
 
-    static var temperatureUnit: TemperatureUnit { choice(PrefKey.temperatureUnit, .celsius) }
+    static var temperatureUnit: TemperatureUnit { choice(PrefKey.temperatureUnit, .fahrenheit) }
     static var bannerDuration: BannerDuration { choice(PrefKey.bannerDuration, .normal) }
     static var successBanners: Bool { bool(PrefKey.successBanners, true) }
     static var notifyWhenDue: Bool { bool(PrefKey.notifyWhenDue, false) }

@@ -54,7 +54,7 @@ struct FilamentHelpersView: View {
                 }
             }
             .disabled(!hot || model.commandStates["purge"] == .sending)
-            CommandStatus(key: "purge", idle: hot ? nil : "Heat the nozzle to the filament's temperature first (at least 190 °C).")
+            CommandStatus(key: "purge", idle: hot ? nil : "Heat the nozzle to the filament's temperature first (at least \(Format.temp(190))).")
         } header: {
             Text("Purge")
         } footer: {
@@ -64,7 +64,7 @@ struct FilamentHelpersView: View {
 
     private var coldPull: some View {
         Section {
-            ColdPullStep(n: 1, current: coldPullStep, title: "Heat to 250 °C",
+            ColdPullStep(n: 1, current: coldPullStep, title: "Heat to \(Format.temp(250))",
                          detail: "Hot enough to soften what's stuck inside, for PLA or a cleaning filament.") {
                 model.perform("Heat for a cold pull", key: "coldpull") { try await $0.setNozzleTemp(celsius: 250) }
                 coldPullStep = 1
@@ -73,14 +73,14 @@ struct FilamentHelpersView: View {
                          detail: "Unload from the AMS, take the tube off the top of the toolhead and push filament in until it comes out of the nozzle.") {
                 coldPullStep = 2
             }
-            ColdPullStep(n: 3, current: coldPullStep, title: "Cool to 90 °C",
+            ColdPullStep(n: 3, current: coldPullStep, title: "Cool to \(Format.temp(90))",
                          detail: "The filament sets inside the nozzle, holding on to the dirt.") {
                 model.perform("Cool for a cold pull", key: "coldpull") { try await $0.setNozzleTemp(celsius: 90) }
                 coldPullStep = 3
             }
             if coldPullStep >= 3 {
                 let ready = (nozzle ?? 999) <= 95
-                Label(ready ? "At \(Format.temp(nozzle)). Pull the filament out firmly in one go." : "Cooling, at \(Format.temp(nozzle)). Wait for 95 °C or less.",
+                Label(ready ? "At \(Format.temp(nozzle)). Pull the filament out firmly in one go." : "Cooling, at \(Format.temp(nozzle)). Wait for \(Format.temp(95)) or less.",
                       systemImage: ready ? "hand.raised" : "hourglass")
                     .foregroundStyle(ready ? .green : .secondary)
                 Button("Done, turn the heater off") {

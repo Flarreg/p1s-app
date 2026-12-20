@@ -274,7 +274,7 @@ private struct AMSSection: View {
         guard tray.loaded else { return tray.index == 254 ? "Set what's loaded on the spool holder" : "Slot \(tray.index % 4 + 1)" }
         var parts: [String] = []
         if let m = tray.material { parts.append(m) }
-        if let lo = tray.nozzleTempMin, let hi = tray.nozzleTempMax { parts.append("\(lo)–\(hi) °C") }
+        if let lo = tray.nozzleTempMin, let hi = tray.nozzleTempMax { parts.append("\(Format.temp(Float(lo)))–\(Format.temp(Float(hi)))") }
         if let r = tray.remainingPercent { parts.append("\(r)% left") }
         return parts.joined(separator: " · ")
     }
@@ -368,8 +368,8 @@ private struct FilamentEditor: View {
                     ColorPicker("Colour", selection: $color, supportsOpacity: false)
                 }
                 Section {
-                    Stepper("Lowest \(Int(low)) °C", value: $low, in: 150...high, step: 5)
-                    Stepper("Highest \(Int(high)) °C", value: $high, in: low...300, step: 5)
+                    Stepper("Lowest \(Format.temp(Float(low)))", value: $low, in: 150...high, step: 5)
+                    Stepper("Highest \(Format.temp(Float(high)))", value: $high, in: low...300, step: 5)
                 } header: {
                     Text("Nozzle temperature")
                 } footer: {

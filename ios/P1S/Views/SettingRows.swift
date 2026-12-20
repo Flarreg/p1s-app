@@ -144,7 +144,7 @@ struct SettingRow: View {
                 HStack {
                     label
                     Spacer()
-                    Text("\(Format.number(value, digits: step < 1 ? 2 : 0)) \(unit)")
+                    Text(unit == "°C" ? Format.temp(Float(value)) : "\(Format.number(value, digits: step < 1 ? 2 : 0)) \(unit)")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .contentTransition(.numericText(value: value))

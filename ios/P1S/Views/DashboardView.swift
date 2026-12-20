@@ -20,7 +20,7 @@ struct DashboardView: View {
     @AppStorage(PrefKey.dashFans) private var showFans = true
     @AppStorage(PrefKey.dashDetails) private var showDetails = true
     // Read so the readings redraw at once when the unit changes in Settings.
-    @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.celsius
+    @AppStorage(PrefKey.temperatureUnit) private var unit = TemperatureUnit.fahrenheit
 
     var body: some View {
         ScrollView {
