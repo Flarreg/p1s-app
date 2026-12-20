@@ -137,7 +137,9 @@ struct P1SApp: App {
 @Observable
 final class Router {
     /// Opens on the start screen chosen in Settings › Sidebar.
-    var section: Section? = Prefs.startScreen
+    var section: Section? = Prefs.startScreen {
+        didSet { if section != oldValue, let section { Perf.shared.begin("screen.\(section.rawValue)") } }
+    }
     var incomingFile: URL?
     /// A file handed over from the library to print with full settings.
     var incomingData: PendingPrint?

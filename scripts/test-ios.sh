@@ -51,7 +51,11 @@ xcrun simctl boot "$UDID" || true
 echo "==> UI tests"
 LOG="$BUILD/test.log"
 ARGS=()
-[[ -n "${ONLY:-}" ]] && ARGS+=(-only-testing:"$ONLY")
+# Several tests can be named, separated by commas.
+if [[ -n "${ONLY:-}" ]]; then
+  IFS=',' read -ra PICKED <<< "$ONLY"
+  for t in "${PICKED[@]}"; do ARGS+=(-only-testing:"$t"); done
+fi
 set +e
 xcodebuild test -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
   -destination "id=$UDID" -resultBundlePath "$BUILD/tests.xcresult" ${ARGS[@]+"${ARGS[@]}"} \

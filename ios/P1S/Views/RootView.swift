@@ -92,6 +92,12 @@ struct RootView: View {
                         detail(for: router.section ?? .dashboard)
                             .id(router.section)
                             .transition(.opacity)
+                            .onAppear {
+                                // The next turn of the run loop is after the
+                                // first layout, close to the first frame.
+                                let key = "screen.\((router.section ?? .dashboard).rawValue)"
+                                Task { @MainActor in Perf.shared.end(key) }
+                            }
                     }
                     // A quick fade between screens, so a tap in the sidebar
                     // answers at once instead of the page swapping cold.
@@ -105,6 +111,13 @@ struct RootView: View {
             }
         }
         .animation(.dsSpring, value: model.isConfigured)
+        .overlay(alignment: .bottomTrailing) {
+            if Perf.enabled { PerfProbe() }
+        }
+        .onAppear {
+            guard Perf.enabled else { return }
+            Task { @MainActor in if let ms = Perf.sinceProcessStart() { Perf.shared.add("launch", ms) } }
+        }
         .overlay(alignment: .top) {
             if router.showPalette && model.isConfigured {
                 ZStack(alignment: .top) {

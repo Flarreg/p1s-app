@@ -9,7 +9,7 @@ final class ScreenTourTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
-        app.launchArguments = ["-UITestReset", "-UITestSeed",
+        app.launchArguments = ["-UITestReset", "-UITestSeed", "-UITestPerf",
                                "-pref.demo.active", "<true/>",
                                "-pref.sidebar.start", "dashboard"]
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -91,5 +91,18 @@ final class ScreenTourTests: XCTestCase {
         if go(["SD card"]) { shoot("11-sd-card") }
         XCTAssertTrue(go(["Settings"]), "no Settings row")
         shoot("12-settings")
+        // Second visits: screens already built once.
+        for title in ["Dashboard", "Controls", "Library", "Device"] { go([title]) }
+        printPerf(app)
     }
+}
+
+/// Prints the app's own timings (launched with -UITestPerf) as METRIC lines.
+func printPerf(_ app: XCUIApplication) {
+    let probe = app.descendants(matching: .any)["perf"]
+    guard probe.waitForExistence(timeout: 5), let text = probe.value as? String else {
+        print("METRIC perf unavailable")
+        return
+    }
+    for part in text.components(separatedBy: "; ") { print("METRIC app \(part)") }
 }

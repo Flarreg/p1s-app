@@ -20,7 +20,7 @@ final class LibraryStressTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-UITestReset", "-UITestSeed", "-UITestNoCache",
+        app.launchArguments = ["-UITestReset", "-UITestSeed", "-UITestNoCache", "-UITestPerf",
                                "-pref.demo.active", "<true/>",
                                "-pref.sidebar.start", "library"]
         app.launch()
@@ -82,6 +82,7 @@ final class LibraryStressTests: XCTestCase {
             }
             report(name, times)
         }
+        printPerf(app)
         for i in 0..<opens {
             let (outcome, _) = open(damaged)
             XCTAssertEqual(outcome, .message, "damaged file, open \(i + 1): no written message in 5 s")

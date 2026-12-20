@@ -66,7 +66,10 @@ struct ModelViewer: UIViewRepresentable {
     func makeUIView(context: Context) -> SCNView {
         Diagnostics.shared.note("3D view: created, \(shape.triangleCount) triangles")
         let view = SizedSCNView(frame: .zero)
+        let t0 = CACurrentMediaTime()
         context.coordinator.build(in: view, shape: shape, color: color, lowPower: lowPower)
+        Perf.shared.add("viewer.build", (CACurrentMediaTime() - t0) * 1000)
+        if Perf.enabled { view.delegate = context.coordinator }
         context.coordinator.lastCommand = command
         context.coordinator.lastSnapshot = snapshotID
         return view
@@ -94,8 +97,16 @@ struct ModelViewer: UIViewRepresentable {
         view.scene = nil
     }
 
-    final class Coordinator: PlateStage {
+    final class Coordinator: PlateStage, SCNSceneRendererDelegate {
         private(set) var material: SCNMaterial?
+        private var firstFrameSeen = false
+
+        /// The first frame on screen ends the open timing (speed tests only).
+        func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+            guard !firstFrameSeen else { return }
+            firstFrameSeen = true
+            Task { @MainActor in Perf.shared.end(prefix: "open.") }
+        }
 
         func build(in view: SCNView, shape: ModelShape, color: UIColor, lowPower: Bool) {
             setUp(in: view, lowPower: lowPower)

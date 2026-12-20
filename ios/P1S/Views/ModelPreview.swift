@@ -328,6 +328,7 @@ struct ModelPreview: View {
             case .file(let name, let data, let plate): return modelHasPrintPath(fileName: name, bytes: data, plate: plate)
             }
         }
+        let loadStart = CACurrentMediaTime()
         let shapeTask: Task<Result<ModelShape?, Error>, Never>? = cached != nil ? nil : Task.detached(priority: .userInitiated) {
             Result {
                 switch source {
@@ -352,6 +353,7 @@ struct ModelPreview: View {
         }
         guard let shapeTask else { return }
         let result = await shapeTask.value
+        Perf.shared.add("preview.read", (CACurrentMediaTime() - loadStart) * 1000)
         guard !Task.isCancelled else { return }
         switch result {
         case .success(let shape?):
