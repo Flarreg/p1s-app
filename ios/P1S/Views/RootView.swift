@@ -147,6 +147,10 @@ struct RootView: View {
         .preferredColorScheme(theme.colorScheme)
         .modifier(TextSizeChoice(choice: textSize))
         .fontDesign(fontStyle == "rounded" ? .rounded : nil)
+        // Appearance changes blend in rather than jump.
+        .animation(.easeInOut(duration: 0.25), value: accent)
+        .animation(.easeInOut(duration: 0.25), value: textSize)
+        .animation(.easeInOut(duration: 0.25), value: fontStyle)
         .background { KeepAwakeController() }
         .background { WatchAlertPresenter() }
         .background { PrintGatePresenter() }

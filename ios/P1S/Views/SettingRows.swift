@@ -105,11 +105,16 @@ struct SettingRow: View {
     @State private var tick = 0
 
     var body: some View {
+        // Reading tick redraws the row after a change. The row keeps its
+        // identity, so a switch slides and a menu closes as they should
+        // instead of the whole row being rebuilt and snapping.
+        let _ = tick
         control
+            .sensoryFeedback(.selection, trigger: tick)
             .contextMenu {
                 Button("Reset to default", systemImage: "arrow.counterclockwise") {
                     UserDefaults.standard.removeObject(forKey: def.key)
-                    tick += 1
+                    withAnimation(.dsSpring) { tick += 1 }
                 }
                 .disabled(SettingsRegistry.isDefault(def))
             }
@@ -123,7 +128,6 @@ struct SettingRow: View {
             } message: {
                 Text(def.danger?.warning ?? "")
             }
-            .id(tick)
     }
 
     @ViewBuilder private var control: some View {
@@ -143,6 +147,7 @@ struct SettingRow: View {
                     Text("\(Format.number(value, digits: step < 1 ? 2 : 0)) \(unit)")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
+                        .contentTransition(.numericText(value: value))
                 }
             }
         }
@@ -178,7 +183,7 @@ struct SettingRow: View {
 
     private func write(_ value: Any) {
         UserDefaults.standard.set(value, forKey: def.key)
-        tick += 1
+        withAnimation(.dsSpring) { tick += 1 }
         AlertCenter.shared.revision += 1
     }
 }
