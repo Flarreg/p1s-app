@@ -266,8 +266,26 @@ impl Gray<'_> {
 
 /// Grid size for an image `width_mm` wide, keeping its shape, with cells no
 /// smaller than `cell` and no more than [`MAX_CELLS`].
+/// `v` when it's a real number, else `d`: NaN or infinite input from the
+/// app falls back to a sensible value instead of spreading.
+fn or64(v: f64, d: f64) -> f64 {
+    if v.is_finite() {
+        v
+    } else {
+        d
+    }
+}
+
+fn or32(v: f32, d: f32) -> f32 {
+    if v.is_finite() {
+        v
+    } else {
+        d
+    }
+}
+
 fn grid_for(img: &Gray, width_mm: f64, cell: f64) -> (usize, usize, f64) {
-    let width_mm = width_mm.clamp(10.0, BED_MM - 20.0);
+    let width_mm = or64(width_mm, 100.0).clamp(10.0, BED_MM - 20.0);
     let depth_mm = (width_mm * img.height as f64 / img.width as f64).min(BED_MM - 20.0);
     let width_mm = depth_mm * img.width as f64 / img.height as f64;
     let mut cell = cell.max(0.1);
@@ -291,9 +309,10 @@ pub fn lithophane(img: &Gray, width_mm: f64, thin_mm: f32, thick_mm: f32) -> Opt
     if !img.valid() {
         return None;
     }
-    let thin = thin_mm.clamp(0.4, 2.0);
-    let thick = thick_mm.clamp(thin + 0.4, 6.0);
-    let (cols, rows, cell) = grid_for(img, width_mm, 0.25);
+    let thin = or32(thin_mm, 0.8).clamp(0.4, 2.0);
+    let thick = or32(thick_mm, 3.0).clamp(thin + 0.4, 6.0);
+    // The 2 mm frame each side is part of the width asked for.
+    let (cols, rows, cell) = grid_for(img, or64(width_mm, 100.0) - 4.0, 0.25);
     let frame = (2.0 / cell).ceil() as usize;
     let (fc, fr) = (cols + 2 * frame, rows + 2 * frame);
     let mut heights = vec![thick; fc * fr];
@@ -321,7 +340,7 @@ pub fn image_print(img: &Gray, width_mm: f64, levels: u8, detail: f32) -> Option
     if !img.valid() {
         return None;
     }
-    let detail = detail.clamp(0.0, 1.0) as f64;
+    let detail = or32(detail, 0.5).clamp(0.0, 1.0) as f64;
     // 1.2 mm cells when rough, 0.3 mm when sharp.
     let cell = 1.2 - 0.9 * detail;
     let (cols, rows, cell) = grid_for(img, width_mm, cell);
@@ -357,8 +376,8 @@ pub fn image_print(img: &Gray, width_mm: f64, levels: u8, detail: f32) -> Option
 /// `height_mm` tall, standing on the bed where it was drawn. Points are in
 /// bed millimetres.
 pub fn drawing(strokes: &[Vec<(f64, f64)>], line_mm: f64, height_mm: f32) -> Option<Heightfield> {
-    let line = line_mm.clamp(0.8, 10.0);
-    let height = height_mm.clamp(0.4, 30.0);
+    let line = or64(line_mm, 2.0).clamp(0.8, 10.0);
+    let height = or32(height_mm, 1.6).clamp(0.4, 30.0);
     let pts: Vec<(f64, f64)> = strokes
         .iter()
         .flatten()

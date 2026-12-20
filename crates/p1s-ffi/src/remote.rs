@@ -92,10 +92,22 @@ pub fn simplify_path(points: Vec<BedPoint>, max_points: u32) -> Vec<BedPoint> {
             0.0
         },
     };
-    let pts: Vec<BedPoint> = points.iter().map(clamp).collect();
+    let mut pts: Vec<BedPoint> = points.iter().map(clamp).collect();
     let max = (max_points as usize).clamp(2, limits::MAX_PATH_POINTS);
     if pts.len() <= max {
         return pts;
+    }
+    // A long replayed layer can have hundreds of thousands of points; take
+    // every nth first so the shape search below stays quick. The result
+    // has at most 500 points, so this loses nothing you'd see.
+    const WORK: usize = 8_000;
+    if pts.len() > WORK {
+        let step = pts.len().div_ceil(WORK);
+        let last = pts[pts.len() - 1];
+        pts = pts.into_iter().step_by(step).collect();
+        if pts.last() != Some(&last) {
+            pts.push(last);
+        }
     }
     let mut tol = 0.05f32;
     loop {
