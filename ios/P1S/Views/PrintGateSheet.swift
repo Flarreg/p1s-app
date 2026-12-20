@@ -213,12 +213,25 @@ struct PrintGateSheet: View {
     // MARK: Critical, step 3: final chance
 
     private var criticalFinal: some View {
+        VStack(alignment: .leading, spacing: 0) {
+        // The title stays put above the scrolling part, so the keyboard
+        // can't push it out of sight.
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: "exclamationmark.octagon.fill")
+                .font(.system(size: 40))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Step 3 of 3").font(.subheadline.weight(.semibold)).opacity(0.8)
+                Text("Final chance").font(.largeTitle.weight(.bold))
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Image(systemName: "exclamationmark.octagon.fill")
-                    .font(.system(size: 52))
-                    .accessibilityHidden(true)
-                Text("Final chance").font(.largeTitle.weight(.bold))
                 Text("You're about to print past a critical warning. If it goes wrong, the damage to the printer is done and can't be undone.")
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 6) {
@@ -243,10 +256,13 @@ struct PrintGateSheet: View {
                 }
             }
             .foregroundStyle(.white)
-            .padding(24)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
+        }
+        .toolbar(.hidden, for: .navigationBar)
         .background(Color(red: 0.62, green: 0.05, blue: 0.06).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .safeAreaInset(edge: .bottom) {
