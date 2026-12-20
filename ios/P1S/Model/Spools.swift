@@ -9,7 +9,8 @@ import Observation
 /// grams its slicer listed per filament: all of it when the print
 /// finishes, the share printed when it fails or is cancelled. Prints
 /// started from Bambu Studio or Handy aren't counted, because the app
-/// can't see their per-filament weights.
+/// can't see their per-filament weights. Rolls that report their own
+/// level (Bambu rolls with a tag) follow the printer's figure instead.
 @MainActor
 @Observable
 final class SpoolStore {
@@ -63,7 +64,19 @@ final class SpoolStore {
             let material = t.material ?? "Filament"
             let hex = (t.colorHex ?? "").uppercased()
             if let i = spools.firstIndex(where: { $0.tray == t.index }) {
-                if spools[i].material == material && spools[i].colorHex == hex { continue }
+                if spools[i].material == material && spools[i].colorHex == hex {
+                    // Bambu rolls with a tag report what's left themselves;
+                    // that beats this app's count, so follow it.
+                    if let pct = t.remainingPercent {
+                        let g = spools[i].fullGrams * Double(pct) / 100
+                        if abs(g - spools[i].gramsLeft) >= 1 {
+                            spools[i].gramsLeft = g
+                            spools[i].guessed = false
+                            changed = true
+                        }
+                    }
+                    continue
+                }
                 spools.remove(at: i)
             }
             let full = SettingsRegistry.double(SettingKey.spoolRollGrams)
