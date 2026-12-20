@@ -32,6 +32,15 @@ final class Perf {
     }
 
     @ObservationIgnored private var marked: Set<String> = []
+    /// How many times each counted thing happened, such as a view's body
+    /// being worked out. Read by the idle measurement.
+    @ObservationIgnored private(set) var counts: [String: Int] = [:]
+
+    /// Counts one more `key`. Cheap and safe in a view's body.
+    func count(_ key: String) {
+        guard Self.enabled else { return }
+        counts[key, default: 0] += 1
+    }
 
     /// Records the time since the process started under `key`, the first
     /// time only. Safe to call from a view's body: the sample is stored on
@@ -95,8 +104,19 @@ final class Perf {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))
             let a = Self.cpuSeconds()
+            let before = self.counts
+            let watch = MainThreadWatch()
+            watch.start()
             try? await Task.sleep(for: .seconds(10))
+            watch.stop()
             self.add("idle.cpu_pct", (Self.cpuSeconds() - a) / 10 * 100)
+            // How often the main thread woke and how long it worked: ~60
+            // wakes a second means something animates without end.
+            self.add("idle.main_wakes_per_s", Double(watch.wakes) / 10)
+            self.add("idle.main_busy_pct", watch.busy / 10 * 100)
+            for (key, n) in self.counts {
+                self.add("idle.\(key)_per_s", Double(n - (before[key] ?? 0)) / 10)
+            }
         }
     }
 
@@ -122,5 +142,38 @@ struct PerfProbe: View {
             .allowsHitTesting(false)
             .accessibilityIdentifier("perf")
             .accessibilityValue(Perf.shared.summary)
+    }
+}
+
+/// Counts the main run loop's wake-ups and the time between each wake and
+/// the next sleep, for the idle measurement.
+@MainActor
+final class MainThreadWatch {
+    private(set) var wakes = 0
+    private(set) var busy: Double = 0
+    private var woke: CFTimeInterval = 0
+    private var observer: CFRunLoopObserver?
+
+    func start() {
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, activity in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = CACurrentMediaTime()
+                if activity == .afterWaiting {
+                    self.wakes += 1
+                    self.woke = now
+                } else if self.woke > 0 {
+                    self.busy += now - self.woke
+                    self.woke = 0
+                }
+            }
+        }
+        observer = o
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+    }
+
+    func stop() {
+        if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+        observer = nil
     }
 }

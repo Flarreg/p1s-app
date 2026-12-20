@@ -27,6 +27,7 @@ struct DashboardView: View {
 
     var body: some View {
         let _ = Perf.shared.markOnce("launch.dashboardBody")
+        let _ = Perf.shared.count("dashboard.body")
         ScrollView {
             if let s = model.status, s.hasData {
                 VStack(alignment: .leading, spacing: density.sectionGap) {
@@ -186,6 +187,7 @@ private struct JobHeader: View {
     private var fraction: Double { Double(min(status.percent ?? 0, 100)) / 100 }
 
     var body: some View {
+        let _ = Perf.shared.count("job.body")
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: status.jobActive ? .lastTextBaseline : .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -331,6 +333,7 @@ private struct ConditionsPanel: View {
     }
 
     var body: some View {
+        let _ = Perf.shared.count("conditions.body")
         Panel("Conditions") {
             heater(.nozzle)
             RowDivider(inset: 48)
@@ -564,6 +567,7 @@ struct FilamentPanel: View {
     @State private var editing: DeviceView.EditTarget?
 
     var body: some View {
+        let _ = Perf.shared.count("filament.body")
         Panel("Filament") {
             if status.ams.isEmpty && status.externalSpool == nil {
                 Text("No AMS reported").foregroundStyle(.secondary).panelRow()

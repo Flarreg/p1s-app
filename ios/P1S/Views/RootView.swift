@@ -38,6 +38,7 @@ struct RootView: View {
 
     var body: some View {
         let _ = Perf.shared.markOnce("launch.rootBody")
+        let _ = Perf.shared.count("root.body")
         @Bindable var router = router
         Group {
             if model.isConfigured {
@@ -473,6 +474,7 @@ struct ConnectionFooter: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
+        let _ = Perf.shared.count("footer.body")
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 // Pulses only while connecting: a steady dot means connected, and a
