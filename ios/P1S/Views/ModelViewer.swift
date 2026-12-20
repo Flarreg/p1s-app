@@ -65,7 +65,7 @@ struct ModelViewer: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SCNView {
         Diagnostics.shared.note("3D view: created, \(shape.triangleCount) triangles")
-        let view = SCNView(frame: .zero)
+        let view = SizedSCNView(frame: .zero)
         context.coordinator.build(in: view, shape: shape, color: color, lowPower: lowPower)
         context.coordinator.lastCommand = command
         context.coordinator.lastSnapshot = snapshotID
@@ -74,7 +74,7 @@ struct ModelViewer: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator
-        view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        (view as? SizedSCNView)?.lowPower = lowPower
         view.preferredFramesPerSecond = lowPower ? 30 : 60
         // The colour follows light and dark mode, which can change while the
         // preview is open.
@@ -195,7 +195,7 @@ class PlateStage: NSObject {
         default: view.backgroundColor = .clear
         }
         view.scene = scene
-        view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        (view as? SizedSCNView)?.lowPower = lowPower
         // 30 frames a second in Low Power Mode or the app's battery saver:
         // an orbit still looks smooth and the GPU works half as often.
         view.preferredFramesPerSecond = lowPower ? 30 : 60
@@ -318,5 +318,28 @@ class PlateStage: NSObject {
         // turned Z up, so the plate's top is the box's front.
         box.materials = [top, side, side, side, side, side]
         return box
+    }
+}
+
+/// A SceneKit view that drops to 2× multisampling once it covers more than
+/// about two million pixels, and in Low Power Mode. 4× on a page-sized
+/// preview or the full-screen CAD view costs tens of megabytes and slows
+/// the first frame on an iPad's A14, for edges that look the same at that
+/// size.
+final class SizedSCNView: SCNView {
+    var lowPower = false {
+        didSet { if lowPower != oldValue { pickAntialiasing() } }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        pickAntialiasing()
+    }
+
+    private func pickAntialiasing() {
+        let scale = contentScaleFactor
+        let pixels = bounds.width * scale * bounds.height * scale
+        let mode: SCNAntialiasingMode = lowPower || pixels > 2_000_000 ? .multisampling2X : .multisampling4X
+        if antialiasingMode != mode { antialiasingMode = mode }
     }
 }

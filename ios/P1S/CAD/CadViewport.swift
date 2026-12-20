@@ -28,7 +28,7 @@ struct CadViewport: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SCNView {
-        let view = SCNView(frame: .zero)
+        let view = SizedSCNView(frame: .zero)
         // Set explicitly: the edge shader's depth nudge assumes reversed depth.
         view.usesReverseZ = true
         context.coordinator.setUp(in: view)
@@ -96,7 +96,7 @@ struct CadViewport: UIViewRepresentable {
             view.backgroundColor = .clear
             view.scene = s
             let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-            view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+            (view as? SizedSCNView)?.lowPower = lowPower
             view.preferredFramesPerSecond = lowPower ? 30 : 60
             view.rendersContinuously = false
             view.isJitteringEnabled = false

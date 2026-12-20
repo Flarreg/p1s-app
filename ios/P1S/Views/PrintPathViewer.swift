@@ -85,7 +85,7 @@ struct PrintPathViewer: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SCNView {
-        let view = SCNView(frame: .zero)
+        let view = SizedSCNView(frame: .zero)
         let c = context.coordinator
         c.build(in: view, path: path, coloring: coloring, lowPower: lowPower)
         c.lastCommand = command
@@ -97,7 +97,7 @@ struct PrintPathViewer: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator
-        view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
+        (view as? SizedSCNView)?.lowPower = lowPower
         // Half the frame rate in Low Power Mode or the app's battery saver.
         view.preferredFramesPerSecond = lowPower ? 30 : 60
         if c.coloring != coloring { c.recolor(coloring) }

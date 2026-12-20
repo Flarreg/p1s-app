@@ -76,45 +76,53 @@ struct SketchEditorView: View {
 
     // MARK: - Tools
 
+    /// The tools down the left. Sized to its buttons when they fit, and
+    /// scrolling when they don't (an iPad on its side has less height than
+    /// the rail needs, and a rail taller than the screen pushed the top bar
+    /// off the top).
     private var toolRail: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 2) {
-                toolButton(.select)
-                railDivider
-                ForEach(SketchTool.drawing) { toolButton($0) }
-                railDivider
-                toolButton(.dimension)
-                Menu {
-                    ForEach(SketchTool.constraints) { t in
-                        Button { model.tool = t } label: { Label(t.title, systemImage: t.symbol) }
-                    }
-                } label: {
-                    railIcon(model.tool.isConstraint ? model.tool.symbol : "link", selected: model.tool.isConstraint)
-                }
-                .help("Constraints")
-                Menu {
-                    ForEach(SketchTool.modify) { t in
-                        Button { model.tool = t } label: { Label(t.title, systemImage: t.symbol) }
-                    }
-                } label: {
-                    railIcon(model.tool.isModify ? model.tool.symbol : "scissors", selected: model.tool.isModify)
-                }
-                .help("Modify")
-                railDivider
-                Button { model.construction.toggle() } label: {
-                    railIcon("line.diagonal", selected: model.construction, dashed: true)
-                }
-                .help(model.construction ? "Construction geometry on" : "Construction geometry off")
-                Button { model.gridSnap.toggle() } label: { railIcon("grid", selected: model.gridSnap) }
-                    .help(model.gridSnap ? "Snap to grid on" : "Snap to grid off")
-                Button { model.autoConstrain.toggle() } label: { railIcon("wand.and.rays", selected: model.autoConstrain) }
-                    .help(model.autoConstrain ? "Automatic constraints on" : "Automatic constraints off")
-            }
-            .padding(6)
+        ViewThatFits(in: .vertical) {
+            railButtons
+            ScrollView(.vertical, showsIndicators: false) { railButtons }
         }
         .frame(width: 56)
-        .fixedSize(horizontal: false, vertical: true)
         .glassSurface(in: DS.tile)
+    }
+
+    private var railButtons: some View {
+        VStack(spacing: 2) {
+            toolButton(.select)
+            railDivider
+            ForEach(SketchTool.drawing) { toolButton($0) }
+            railDivider
+            toolButton(.dimension)
+            Menu {
+                ForEach(SketchTool.constraints) { t in
+                    Button { model.tool = t } label: { Label(t.title, systemImage: t.symbol) }
+                }
+            } label: {
+                railIcon(model.tool.isConstraint ? model.tool.symbol : "link", selected: model.tool.isConstraint)
+            }
+            .help("Constraints")
+            Menu {
+                ForEach(SketchTool.modify) { t in
+                    Button { model.tool = t } label: { Label(t.title, systemImage: t.symbol) }
+                }
+            } label: {
+                railIcon(model.tool.isModify ? model.tool.symbol : "scissors", selected: model.tool.isModify)
+            }
+            .help("Modify")
+            railDivider
+            Button { model.construction.toggle() } label: {
+                railIcon("line.diagonal", selected: model.construction, dashed: true)
+            }
+            .help(model.construction ? "Construction geometry on" : "Construction geometry off")
+            Button { model.gridSnap.toggle() } label: { railIcon("grid", selected: model.gridSnap) }
+                .help(model.gridSnap ? "Snap to grid on" : "Snap to grid off")
+            Button { model.autoConstrain.toggle() } label: { railIcon("wand.and.rays", selected: model.autoConstrain) }
+                .help(model.autoConstrain ? "Automatic constraints on" : "Automatic constraints off")
+        }
+        .padding(6)
     }
 
     private var railDivider: some View {
