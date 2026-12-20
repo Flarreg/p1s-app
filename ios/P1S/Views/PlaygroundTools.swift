@@ -107,10 +107,12 @@ struct WriteTextTool: View {
                 Text("Letter outlines in the air, with no filament. Short words work best.")
             }
             Section {
-                PathPreview(path: path)
+                // Glyph flattening runs once per change, not once per use.
+                let p = path
+                PathPreview(path: p)
                 PlaygroundStart(title: "Write it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead writes \u{201C}\(text)\u{201D}.",
-                                enabled: path.count >= 2) {
-                    playgroundSteps(path, lift: lift, mmPerSecond: traceSpeed)
+                                enabled: p.count >= 2) {
+                    playgroundSteps(p, lift: lift, mmPerSecond: traceSpeed)
                 }
             }
         }
@@ -381,10 +383,11 @@ struct SpirographTool: View {
                 slider("Size (mm)", $size, 40...220)
             }
             Section {
-                PathPreview(path: path)
+                let p = path
+                PathPreview(path: p)
                 PlaygroundStart(title: "Trace it", detail: "The bed lowers \(Int(lift)) mm, then the toolhead traces the pattern.",
-                                enabled: path.count >= 2) {
-                    playgroundSteps(path, lift: lift, mmPerSecond: traceSpeed)
+                                enabled: p.count >= 2) {
+                    playgroundSteps(p, lift: lift, mmPerSecond: traceSpeed)
                 }
             }
         }
