@@ -229,9 +229,22 @@ impl PrintLibrary {
 
     /// The shape of a saved model's plate, for the 3D preview. Read without
     /// holding the library, so the queue isn't held up by a big model.
+    ///
+    /// The prepared shape is kept on disk, so a second open reads two
+    /// buffers instead of unzipping and parsing the 3MF again.
     pub fn shape(&self, id: String, plate: u32) -> Result<Option<crate::shape::ModelShape>, P1sError> {
+        let cache = self.lock().shape_cache(&id, plate);
+        if let Some((path, len, modified)) = &cache {
+            if let Some(shape) = crate::shape_cache::load(path, *len, *modified) {
+                return Ok(Some(shape));
+            }
+        }
         let bytes = self.lock().model_bytes(&id)?;
-        crate::shape::read("model.gcode.3mf", &bytes, plate)
+        let shape = crate::shape::read("model.gcode.3mf", &bytes, plate)?;
+        if let (Some((path, len, modified)), Some(s)) = (&cache, &shape) {
+            crate::shape_cache::save(path, s, *len, *modified);
+        }
+        Ok(shape)
     }
 
     /// The print path of a saved model's plate, for the layer-by-layer

@@ -14,6 +14,22 @@ import UIKit
 final class PrinterModel {
     private(set) var settings: PrinterSettings?
     private(set) var status: StatusSnapshot?
+
+    /// The few status facts the app's menus show. Kept apart from `status`
+    /// and only assigned when they change, so the menu bar isn't rebuilt on
+    /// every report from the printer.
+    struct MenuFacts: Equatable {
+        var lightOn: Bool?
+        var paused = false
+        var jobActive = false
+    }
+    private(set) var menuFacts = MenuFacts()
+
+    private func updateMenuFacts() {
+        let facts = MenuFacts(lightOn: status?.chamberLight, paused: status?.state == .paused,
+                              jobActive: status?.jobActive ?? false)
+        if facts != menuFacts { menuFacts = facts }
+    }
     private(set) var connection: ConnectionState = .closed
     private(set) var cameraImage: UIImage?
     private(set) var cameraMessage: String?
@@ -248,6 +264,7 @@ final class PrinterModel {
         session = nil
         observer = nil
         status = nil
+        updateMenuFacts()
         connection = .closed
         // Nothing from the old printer carries over to the next one.
         cameraImage = nil
@@ -310,6 +327,7 @@ final class PrinterModel {
         guard snapshot != status else { return }
         let previous = status
         status = snapshot
+        updateMenuFacts()
         if previous?.jobActive == true, !snapshot.jobActive { lastSent = nil }
         // A print homes and moves the axes itself; the app's record of where
         // they are no longer holds either way.

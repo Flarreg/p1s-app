@@ -386,6 +386,7 @@ impl Library {
         self.commit(before)?;
         let _ = fs::remove_file(self.model_path(id));
         let _ = fs::remove_file(self.thumb_path(id));
+        self.remove_shapes(id);
         Ok(())
     }
 
@@ -395,6 +396,35 @@ impl Library {
 
     fn thumb_path(&self, id: &str) -> PathBuf {
         self.dir.join("thumbs").join(format!("{id}.png"))
+    }
+
+    /// Where the app may keep a model plate's prepared 3D shape, and the
+    /// model file's size and change time to check a kept shape against.
+    /// Only for ids in the library, so the path stays inside it.
+    pub fn shape_cache(&self, id: &str, plate: u32) -> Option<(PathBuf, u64, u64)> {
+        self.model(id).ok()?;
+        let meta = fs::metadata(self.model_path(id)).ok()?;
+        let modified = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos() as u64;
+        let dir = self.dir.join("shapes");
+        fs::create_dir_all(&dir).ok()?;
+        Some((dir.join(format!("{id}-{plate}.bin")), meta.len(), modified))
+    }
+
+    fn remove_shapes(&self, id: &str) {
+        let Ok(entries) = fs::read_dir(self.dir.join("shapes")) else {
+            return;
+        };
+        let prefix = format!("{id}-");
+        for e in entries.flatten() {
+            if e.file_name().to_string_lossy().starts_with(&prefix) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
     }
 
     // ------------------------------------------------------------ queue

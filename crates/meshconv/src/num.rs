@@ -16,6 +16,31 @@ pub(crate) fn f32(s: &str) -> Option<f32> {
     fast(s.as_bytes()).or_else(|| s.parse().ok())
 }
 
+/// `f32` for raw bytes, the same result: the quick path first, then the
+/// standard parser on the text.
+pub(crate) fn f32_bytes(b: &[u8]) -> Option<f32> {
+    let b = b.trim_ascii();
+    fast(b).or_else(|| std::str::from_utf8(b).ok()?.parse().ok())
+}
+
+/// A plain unsigned decimal as `u32`, the same as `str::parse::<u32>`
+/// for what it accepts (an optional `+`, then digits).
+pub(crate) fn u32_bytes(b: &[u8]) -> Option<u32> {
+    let b = b.trim_ascii();
+    let digits = b.strip_prefix(b"+").unwrap_or(b);
+    if digits.is_empty() {
+        return None;
+    }
+    let mut v: u32 = 0;
+    for &c in digits {
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        v = v.checked_mul(10)?.checked_add((c - b'0') as u32)?;
+    }
+    Some(v)
+}
+
 /// The quick path: `[+-]digits[.digits][(e|E)[+-]digits]` with at most 15
 /// digits. `None` sends the text to the standard parser.
 #[inline]

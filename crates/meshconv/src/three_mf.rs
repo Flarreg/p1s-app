@@ -124,6 +124,83 @@ fn three<T>(e: &BytesStart<'_>, names: [&str; 3], parse: impl Fn(&str) -> Option
     Some([a, b, c])
 }
 
+/// The quick path for `<vertex>` and `<triangle>`, which are nearly all of
+/// a big 3MF: the three values straight from the tag's attribute text,
+/// without the general attribute reader's copies and duplicate checks.
+/// `None` (an entity, odd quoting, a missing name) sends the element to the
+/// general reader, so the result never differs from it.
+fn raw_three<'a>(raw: &'a [u8], names: [&[u8]; 3]) -> Option<[&'a [u8]; 3]> {
+    let mut out: [Option<&[u8]>; 3] = [None, None, None];
+    let n = raw.len();
+    let mut i = 0;
+    loop {
+        while i < n && raw[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= n || raw[i] == b'/' {
+            break;
+        }
+        let start = i;
+        while i < n && raw[i] != b'=' && !raw[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let key = &raw[start..i];
+        while i < n && raw[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= n || raw[i] != b'=' {
+            return None;
+        }
+        i += 1;
+        while i < n && raw[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let quote = *raw.get(i)?;
+        if quote != b'"' && quote != b'\'' {
+            return None;
+        }
+        i += 1;
+        let value_start = i;
+        while i < n && raw[i] != quote {
+            i += 1;
+        }
+        if i >= n {
+            return None;
+        }
+        let value = &raw[value_start..i];
+        i += 1;
+        if value.contains(&b'&') {
+            return None;
+        }
+        let local = key.rsplit(|&c| c == b':').next().unwrap_or(key);
+        if let Some(k) = names.iter().position(|name| *name == local) {
+            if out[k].is_none() {
+                out[k] = Some(value);
+            }
+        }
+    }
+    let [Some(a), Some(b), Some(c)] = out else { return None };
+    Some([a, b, c])
+}
+
+fn fast_vertex(e: &BytesStart<'_>) -> Option<[f32; 3]> {
+    let [x, y, z] = raw_three(e.attributes_raw().as_bytes(), [b"x", b"y", b"z"])?;
+    Some([
+        crate::num::f32_bytes(x)?,
+        crate::num::f32_bytes(y)?,
+        crate::num::f32_bytes(z)?,
+    ])
+}
+
+fn fast_triangle(e: &BytesStart<'_>) -> Option<[u32; 3]> {
+    let [a, b, c] = raw_three(e.attributes_raw().as_bytes(), [b"v1", b"v2", b"v3"])?;
+    Some([
+        crate::num::u32_bytes(a)?,
+        crate::num::u32_bytes(b)?,
+        crate::num::u32_bytes(c)?,
+    ])
+}
+
 /// Zip entry names have no leading slash; 3MF paths do.
 fn entry(path: &str) -> String {
     path.trim_start_matches('/').to_string()
@@ -147,14 +224,16 @@ fn parse_model(xml: &[u8]) -> Result<ModelFile> {
                 }
                 "vertex" => {
                     if let Some((_, o)) = &mut current {
-                        let v = three(&e, ["x", "y", "z"], crate::num::f32)
+                        let v = fast_vertex(&e)
+                            .or_else(|| three(&e, ["x", "y", "z"], crate::num::f32))
                             .ok_or_else(|| bad("a 3MF vertex isn't three numbers"))?;
                         o.mesh.vertices.push(v);
                     }
                 }
                 "triangle" => {
                     if let Some((_, o)) = &mut current {
-                        let [a, b, c] = three(&e, ["v1", "v2", "v3"], |s| s.parse::<u32>().ok())
+                        let [a, b, c] = fast_triangle(&e)
+                            .or_else(|| three(&e, ["v1", "v2", "v3"], |s| s.parse::<u32>().ok()))
                             .ok_or_else(|| bad("a 3MF triangle isn't three vertex numbers"))?;
                         triangles += 1;
                         if triangles > MAX_TRIANGLES {
@@ -412,4 +491,41 @@ pub fn read(bytes: &[u8], plate: u32) -> Result<Mesh> {
         return Err(Error::Empty("the 3MF".into()));
     }
     Ok(mesh)
+}
+
+#[cfg(test)]
+mod fast_path_tests {
+    use super::*;
+
+    #[test]
+    fn raw_three_reads_what_the_general_reader_reads() {
+        assert_eq!(
+            raw_three(br#" x="1" y = '2.5' z="-3e1" "#, [b"x", b"y", b"z"]),
+            Some([&b"1"[..], &b"2.5"[..], &b"-3e1"[..]])
+        );
+        // Prefixed names, extra attributes and the empty-tag slash.
+        assert_eq!(
+            raw_three(br#"p:v1="4" v2="5" pid="1" v3="6" /"#, [b"v1", b"v2", b"v3"]),
+            Some([&b"4"[..], &b"5"[..], &b"6"[..]])
+        );
+        // Anything unusual goes to the general reader.
+        assert_eq!(raw_three(br#"x="1&#48;" y="2" z="3""#, [b"x", b"y", b"z"]), None);
+        assert_eq!(raw_three(br#"x="1" y="2""#, [b"x", b"y", b"z"]), None);
+        assert_eq!(raw_three(br#"x=1 y="2" z="3""#, [b"x", b"y", b"z"]), None);
+    }
+
+    #[test]
+    fn fast_and_general_paths_agree_on_a_model() {
+        let xml = br#"<model><resources><object id="1"><mesh><vertices>
+            <vertex x="0" y="0" z="0"/><vertex x="1.5" y="0" z="0"/><vertex x="0" y='2' z="0"/>
+            </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+            </resources><build><item objectid="1"/></build></model>"#;
+        let file = parse_model(xml).unwrap();
+        let mesh = &file.objects[&1].mesh;
+        assert_eq!(mesh.vertices, vec![[0.0, 0.0, 0.0], [1.5, 0.0, 0.0], [0.0, 2.0, 0.0]]);
+        assert_eq!(mesh.triangles.len(), 1);
+        // Entities were never read as numbers; the fallback keeps that.
+        let odd = br#"<model><resources><object id="1"><mesh><vertices><vertex x="&#50;" y="0" z="0"/></vertices></mesh></object></resources></model>"#;
+        assert!(parse_model(odd).is_err());
+    }
 }

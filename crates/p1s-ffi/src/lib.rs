@@ -1050,6 +1050,7 @@ mod explore;
 mod library;
 mod print_path;
 mod shape;
+mod shape_cache;
 pub use demo::*;
 pub use explore::*;
 pub use library::*;

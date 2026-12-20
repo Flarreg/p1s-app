@@ -54,20 +54,38 @@ final class AlertCenter {
     /// Bumped when settings that feed the alerts change, so views redraw.
     var revision = 0
 
+    /// The inputs of the last evaluation and its answer. Several views read
+    /// `alerts` on every status report; when nothing that feeds the rules
+    /// changed, they get the answer already worked out instead of another
+    /// trip into Rust.
+    private struct Inputs: Equatable {
+        var status: StatusSnapshot?
+        var revision: Int
+        var due: [MaintenanceDue]
+        var spools: [SpoolLevel]
+        var thresholds: AlertThresholds
+        var demo: [DemoAlert]
+    }
+    @ObservationIgnored private var memo: (inputs: Inputs, alerts: [IssueAlert])?
+
     /// Everything that needs attention now, most urgent first.
     var alerts: [IssueAlert] {
-        _ = revision
         let store = MaintenanceStore.shared
         let due = store.items.map { item in
             MaintenanceDue(id: item.id, title: item.title, why: item.detail,
                            intervalHours: item.intervalHours, hoursLeft: store.hoursLeft(item))
         }
-        let all = evaluateAlerts(status: printer?.status, maintenance: due, thresholds: thresholds, demo: demoAlerts)
-            + spoolAlerts(spools: SpoolStore.shared.levels)
+        let inputs = Inputs(status: printer?.status, revision: revision, due: due,
+                            spools: SpoolStore.shared.levels, thresholds: thresholds, demo: demoAlerts)
+        if let memo, memo.inputs == inputs { return memo.alerts }
+        let all = evaluateAlerts(status: inputs.status, maintenance: due, thresholds: inputs.thresholds, demo: inputs.demo)
+            + spoolAlerts(spools: inputs.spools)
         // Most urgent first, as evaluateAlerts sorts its own.
-        return all.sorted { a, b in
+        let sorted = all.sorted { a, b in
             a.level != b.level ? Self.rank(a.level) > Self.rank(b.level) : a.id < b.id
         }
+        memo = (inputs, sorted)
+        return sorted
     }
 
     var worst: AlertLevel? { alerts.first?.level }

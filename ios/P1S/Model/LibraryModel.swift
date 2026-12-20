@@ -147,6 +147,10 @@ final class LibraryModel {
         do {
             let model = try library.addModel(bytes: data, name: name, sourceSite: site, sourceUrl: url)
             reloadModels()
+            // Prepare the 3D shape in the background now, so the first open
+            // of a new model is as quick as a second one.
+            let plate = model.plates.first?.index ?? 1
+            Task.detached(priority: .utility) { _ = try? library.shape(id: model.id, plate: plate) }
             printer.show(text: "Saved \(model.name) to your library", isError: false)
             return model
         } catch {
