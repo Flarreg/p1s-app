@@ -282,6 +282,7 @@ struct PrintView: View {
                     Button { confirm = true } label: {
                         Label("Print", systemImage: "printer.fill").frame(maxWidth: .infinity)
                     }
+                    .accessibilityIdentifier("print.start")
                     .primaryActionStyle()
                     .controlSize(.large)
                     .transition(.opacity)

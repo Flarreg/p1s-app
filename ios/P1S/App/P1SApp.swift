@@ -15,18 +15,27 @@ struct P1SApp: App {
         // and its frameworks), for the speed tests.
         if Perf.enabled, let ms = Perf.sinceProcessStart() { Perf.shared.add("launch.beforeMain", ms) }
         Diagnostics.shared.start()
+        Self.mark("launch.diagnostics")
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-UITestReset") { LibraryModel.resetForUITests() }
         let printer = PrinterModel()
+        Self.mark("launch.printer")
         AlertCenter.shared.printer = printer
         _model = State(initialValue: printer)
         let history = UndoHistory()
         _history = State(initialValue: history)
         let library = LibraryModel(printer: printer, history: history)
+        Self.mark("launch.library")
         _library = State(initialValue: library)
         _explore = State(initialValue: ExploreModel(printer: printer, library: library))
+        Self.mark("launch.explore")
         if args.contains("-UITestSeed") { library.seedForUITests() }
         if args.contains("-UITestNewDesign") { CadStore.shared.newDocument() }
+    }
+
+    /// Speed tests: milliseconds since the process started, at a step of the launch.
+    private static func mark(_ key: String) {
+        if Perf.enabled, let ms = Perf.sinceProcessStart() { Perf.shared.add(key, ms) }
     }
 
     var body: some Scene {

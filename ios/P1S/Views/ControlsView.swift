@@ -156,13 +156,13 @@ private struct HeatersPanel: View {
                     // Nothing to turn off when neither heater has a target.
                     .disabled((status?.nozzleTarget ?? 0) <= 0 && (status?.bedTarget ?? 0) <= 0)
                 }
-                // One row of equal chips; on a narrow screen the row scrolls
-                // sideways rather than wrapping unevenly.
+                // One row of equal chips when they fit, otherwise a grid of
+                // three equal columns: every chip whole and the same width.
                 let presets = ([PreheatPreset.forLoaded(loadedTray)].compactMap { $0 }) + PreheatPreset.all
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { ForEach(presets) { chip($0) } }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) { ForEach(presets) { chip($0).frame(width: 110) } }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                        ForEach(presets) { chip($0) }
                     }
                 }
                 Text(busy ? "The print sets its own temperatures while it runs." : "Each preset shows nozzle / bed. The bed heats first, since it takes longest.")
@@ -176,7 +176,7 @@ private struct HeatersPanel: View {
     private func chip(_ preset: PreheatPreset) -> some View {
         Button { preheat(preset) } label: {
             VStack(spacing: 1) {
-                Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
                 Text("\(Int(Format.display(Float(preset.nozzle)).rounded())) / \(Format.temp(Float(preset.bed)))")
                     .font(.caption.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.62))
                     .lineLimit(1)

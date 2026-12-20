@@ -242,6 +242,16 @@ struct RootView: View {
     /// can be photographed.
     private func applyTestConditions() async {
         let args = ProcessInfo.processInfo.arguments
+        // UI tests only (-UITestOpen settings|playground|palette): start on
+        // a screen the tour can't reach reliably by tapping.
+        if let i = args.firstIndex(of: "-UITestOpen"), i + 1 < args.count {
+            try? await Task.sleep(for: .seconds(1))
+            switch args[i + 1] {
+            case "playground": router.showPlayground = true
+            case "palette": router.showPalette = true
+            default: if let section = Router.Section(rawValue: args[i + 1]) { router.section = section }
+            }
+        }
         guard let i = args.firstIndex(of: "-UITestDemoConditions"), i + 1 < args.count else { return }
         let names = args[i + 1].split(separator: ",").map(String.init)
         for _ in 0..<60 {

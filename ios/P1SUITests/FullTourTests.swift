@@ -63,10 +63,14 @@ final class FullTourTests: XCTestCase {
         let e = app.descendants(matching: .any)[id].firstMatch
         guard e.waitForExistence(timeout: wait) else { note(id); return false }
         var tries = 0
-        while !e.isHittable && tries < 4 {
+        while !e.isHittable && tries < 4 && !id.hasPrefix("sidebar.") {
             app.swipeUp()
             Thread.sleep(forTimeInterval: 0.5)
             tries += 1
+        }
+        if !e.isHittable && id.hasPrefix("sidebar.") {
+            app.collectionViews.firstMatch.swipeUp()
+            Thread.sleep(forTimeInterval: 0.5)
         }
         guard e.isHittable else { note("\(id) (not hittable)"); return false }
         e.tap()
@@ -128,7 +132,7 @@ final class FullTourTests: XCTestCase {
     ]
 
     func testSettingsPages() {
-        launch(start: "settings")
+        launch(["-UITestOpen", "settings"])
         shoot("settings-home")
         for (group, title, pages) in groups {
             guard tapID("settings.group.\(group)") else { continue }
@@ -165,15 +169,24 @@ final class FullTourTests: XCTestCase {
         shoot("controls-scrolled")
         if tap(["Jog pad"]) { shoot("jog-pad"); done() }
         if tap(["Purge and cold pull…"]) { shoot("purge-and-cold-pull"); done() }
-        if tapID("controls.playground") {
-            shoot("playground-home")
-            for tool in tools {
-                guard tapID("playground.\(tool)") else { continue }
-                shoot("playground-\(tool)")
-                back(["Playground"])
-            }
-            done()
+    }
+
+    func testPlayground() {
+        launch(["-UITestOpen", "playground"])
+        shoot("playground-home")
+        for tool in tools {
+            guard tapID("playground.\(tool)") else { continue }
+            shoot("playground-\(tool)")
+            back(["Playground"])
         }
+    }
+
+    func testCommandPalette() {
+        launch(["-UITestOpen", "palette"])
+        shoot("command-palette", portrait: false)
+        app.typeText("light")
+        Thread.sleep(forTimeInterval: 0.8)
+        shoot("command-palette-typed", portrait: false)
     }
 
     // MARK: Empty states
@@ -187,13 +200,6 @@ final class FullTourTests: XCTestCase {
             if tap(["History"]) { shoot("empty-history") }
         }
         if sidebar("CAD") { shoot("empty-cad") }
-        if tapID("sidebar.search") {
-            shoot("command-palette", portrait: false)
-            app.typeText("light")
-            Thread.sleep(forTimeInterval: 0.8)
-            shoot("command-palette-typed", portrait: false)
-            escape()
-        }
         for title in ["Dashboard", "Camera", "Controls", "Device", "Explore", "Library", "Settings", "Dashboard", "Controls"] {
             _ = sidebar(title)
         }
@@ -210,8 +216,9 @@ final class FullTourTests: XCTestCase {
         tile.tap()
         Thread.sleep(forTimeInterval: 2)
         guard tap(["Print with all settings…"]) else { return false }
-        Thread.sleep(forTimeInterval: 2)
-        return tap(["Print"], wait: 5)
+        Thread.sleep(forTimeInterval: 3)
+        guard tapID("print.start", wait: 8) else { return false }
+        return tap(["Upload and print"], wait: 4)
     }
 
     func testMinorAndSeriousAlerts() {
