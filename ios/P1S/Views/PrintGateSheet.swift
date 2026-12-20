@@ -85,13 +85,13 @@ struct PrintGateSheet: View {
     private var buttons: some View {
         VStack(spacing: 10) {
             if request.critical {
-                // On a critical warning the safe choice is the big one, and
-                // the default for Return on a keyboard.
+                // On a critical warning the safe choice is the big one. No
+                // button takes Return, so nothing goes through by reflex
+                // (Escape still cancels).
                 Button { AlertCenter.shared.answer(false) } label: {
                     Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
                 if step < steps {
                     Button(role: .destructive) { step += 1 } label: {
                         Text(primaryLabel).monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 6)
