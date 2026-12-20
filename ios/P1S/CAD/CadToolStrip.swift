@@ -165,8 +165,12 @@ struct CadToolStrip: View {
     /// the fixed buttons on the right (about 66 points each).
     private var fitting: [NewFeature] {
         let rest = everyday.filter { !contextual.contains($0) }
-        let fixed: CGFloat = 4 * 66 + 24 + 66 + 20 + (contextual.isEmpty ? 0 : CGFloat(contextual.count) * 66 + 10)
-        let room = Int(max(0, width - fixed) / 66)
+        let button: CGFloat = 66
+        // Find, More, Measure, Section, the dividers, Sketch and padding.
+        let pinned: CGFloat = 374
+        let selectionTools: CGFloat = contextual.isEmpty ? 0 : CGFloat(contextual.count) * button + 10
+        let free: CGFloat = max(0, width - pinned - selectionTools)
+        let room = Int(free / button)
         return Array(rest.prefix(max(room, 2)))
     }
 
