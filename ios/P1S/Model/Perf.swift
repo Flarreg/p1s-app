@@ -99,7 +99,9 @@ final class Perf {
     /// Share of one core the app uses while it sits on its first screen:
     /// 8 s to settle after launch, then 10 s measured. Stored as idle.cpu_pct.
     func measureIdle() {
-        guard Self.enabled, !idleStarted else { return }
+        // Only for the idle test: elsewhere the test is busy tapping.
+        guard Self.enabled, !idleStarted,
+              ProcessInfo.processInfo.arguments.contains("-UITestIdle") else { return }
         idleStarted = true
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))

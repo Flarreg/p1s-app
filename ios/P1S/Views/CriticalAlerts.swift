@@ -96,7 +96,7 @@ struct CriticalDetail: View {
 
     private func row(_ label: String, _ text: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             Text(text).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -209,7 +209,7 @@ struct EmergencyStopPanel: View {
                         icon(step.state)
                         Text(step.title)
                         Spacer()
-                        Text(label(step.state)).font(.caption).foregroundStyle(.secondary)
+                        Text(label(step.state)).font(.footnote).foregroundStyle(.secondary)
                     }
                     .font(.subheadline)
                 }

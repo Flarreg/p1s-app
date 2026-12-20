@@ -325,8 +325,8 @@ private struct AlertConsequence: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(origin)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

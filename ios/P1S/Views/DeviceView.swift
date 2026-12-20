@@ -368,7 +368,15 @@ struct FilamentEditor: View {
                             Text(p.name).tag(p)
                         }
                     }
-                    ColorPicker("Color", selection: $color, supportsOpacity: false)
+                    // The slot's color as a swatch, with the system picker
+                    // beside it to change it.
+                    HStack(spacing: 12) {
+                        Text("Color")
+                        Spacer()
+                        FilamentSwatch(hex: color.hexRGB, size: 26)
+                        ColorPicker("Color", selection: $color, supportsOpacity: false)
+                            .labelsHidden()
+                    }
                 }
                 Section {
                     Stepper("Lowest \(Format.temp(Float(low)))", value: $low, in: 150...high, step: 5)
@@ -393,7 +401,8 @@ struct FilamentEditor: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
 
     private func save() {

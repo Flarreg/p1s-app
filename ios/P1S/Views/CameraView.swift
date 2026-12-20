@@ -96,6 +96,22 @@ struct CameraView: View {
                     }
                 }
                 .frame(maxWidth: 640)
+            } else if let s = model.status, s.hasData {
+                // Wide screens have room for one line of readings.
+                HStack(spacing: 0) {
+                    strip("State", s.stateLabel)
+                    Divider().frame(height: 32)
+                    strip("Nozzle", Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget))
+                    Divider().frame(height: 32)
+                    strip("Bed", Format.tempWithTarget(s.bedTemp, s.bedTarget))
+                    if let chamber = s.chamberTemp {
+                        Divider().frame(height: 32)
+                        strip("Chamber", Format.temp(chamber))
+                    }
+                }
+                .padding(.vertical, 10)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
             }
             Spacer()
         }
@@ -138,6 +154,15 @@ struct CameraView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active && autoStart && visible { model.startCamera(owner: id) }
         }
+    }
+
+    private func strip(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.body.weight(.medium).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func hudItem(_ text: String, icon: String) -> some View {

@@ -22,7 +22,10 @@ final class ScreenTourTests: XCTestCase {
     /// Sits on the Dashboard with the demo printer reporting, for the idle
     /// CPU share and memory the app reports.
     func testIdle() {
-        Thread.sleep(forTimeInterval: 18)
+        app.terminate()
+        app.launchArguments.append("-UITestIdle")
+        app.launch()
+        Thread.sleep(forTimeInterval: 22)
         printPerf(app)
     }
 

@@ -151,6 +151,7 @@ private struct WaitingView: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
+        let _ = Perf.shared.markOnce("launch.waitingBody")
         VStack(spacing: 16) {
             switch model.connection {
             case .wrongAccessCode, .certificateChanged, .closed:
@@ -664,6 +665,9 @@ private struct CameraPanel: View {
             .buttonStyle(.borderless)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
+            // A full-size target that doesn't make this header taller than
+            // the one beside it.
+            .padding(.vertical, -8)
         } content: {
             if model.cameraRunning {
                 ZStack(alignment: .topLeading) {

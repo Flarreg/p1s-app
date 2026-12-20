@@ -64,6 +64,7 @@ struct RootView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
                     // The selected row already shows where you are; the
                     // keyboard focus box on top of it only doubled the outline.
                     .focusEffectDisabled()

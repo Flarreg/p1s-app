@@ -13,6 +13,8 @@ struct ControlsView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
 
+    @State private var width: CGFloat = 1000
+
     var body: some View {
         let s = model.status
         let busy = s?.jobActive ?? false
@@ -23,16 +25,35 @@ struct ControlsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.top, 12)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 380, maximum: 640), spacing: 20, alignment: .top)],
-                      alignment: .leading, spacing: 20) {
-                HeatersPanel(status: s, busy: busy)
-                MotionPanel(busy: busy)
-                ExtruderPanel(status: s, busy: busy)
-                FansPanel(status: s)
-                SpeedLightPanel(status: s)
-                GcodePanel(busy: busy)
+            // Two columns that stack on their own, so a tall panel in one
+            // doesn't leave a gap in the other; one column when narrow.
+            Group {
+                if width >= 800 {
+                    HStack(alignment: .top, spacing: 20) {
+                        VStack(spacing: 20) {
+                            HeatersPanel(status: s, busy: busy)
+                            ExtruderPanel(status: s, busy: busy)
+                            SpeedLightPanel(status: s)
+                        }
+                        VStack(spacing: 20) {
+                            MotionPanel(busy: busy)
+                            FansPanel(status: s)
+                            GcodePanel(busy: busy)
+                        }
+                    }
+                } else {
+                    VStack(spacing: 20) {
+                        HeatersPanel(status: s, busy: busy)
+                        MotionPanel(busy: busy)
+                        ExtruderPanel(status: s, busy: busy)
+                        FansPanel(status: s)
+                        SpeedLightPanel(status: s)
+                        GcodePanel(busy: busy)
+                    }
+                }
             }
             .padding(20)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .disabled(!model.isConnected)
         }
         .screenBackground()
