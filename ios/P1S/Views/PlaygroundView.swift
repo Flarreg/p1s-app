@@ -553,6 +553,13 @@ private struct MusicTool: View {
             } footer: {
                 Text("MIDI files play note for note. Other audio (MP3, WAV, M4A and so on) is turned into one melody line by listening for the main pitch, so it's an approximation: chords, drums and busy songs come out rough.")
             }
+            if tune == nil && !working {
+                Section {
+                    ToolEmpty(icon: "music.quarternote.3",
+                              title: "Choose a song for the motors to hum",
+                              detail: "A MIDI file plays note for note. You'll see the notes and how long it runs before anything moves.")
+                }
+            }
             if let tune {
                 Section {
                     LabeledContent("File", value: name ?? "")

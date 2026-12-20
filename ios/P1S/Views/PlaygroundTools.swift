@@ -68,6 +68,30 @@ struct PlaygroundStart: View {
 }
 
 /// The bed from above with a path, for previews.
+/// What a tool shows before there's anything to work with: a picture of
+/// the idea, one line on what to do and one on what comes out.
+struct ToolEmpty: View {
+    let icon: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(title).font(.headline).multilineTextAlignment(.center)
+            Text(detail)
+                .font(.subheadline).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+    }
+}
+
 /// One layout for the Playground tools that trace a path: settings, a
 /// preview of the path on the bed, and the start button. Side by side on a
 /// wide screen, the preview under the settings otherwise; the start button
@@ -570,6 +594,14 @@ struct ShakeTool: View {
             } footer: {
                 Text("Listen and tap when something rattles. Frequencies are what the app asks for; the printer's acceleration limits soften the higher ones.")
             }
+            if !runner.running && marked.isEmpty {
+                Section("The sweep") {
+                    // What's coming, so the page isn't blank before it starts.
+                    LabeledContent("Speeds", value: "10 to 100 shakes a second")
+                    LabeledContent("Steps", value: "\(Self.frequencies.count), two seconds each")
+                    LabeledContent("Takes", value: "about \(Self.frequencies.count * 2) s")
+                }
+            }
             if !marked.isEmpty {
                 Section("Rattled at") {
                     ForEach(marked, id: \.self) { Text("about \($0) Hz") }
@@ -899,6 +931,13 @@ struct LithophaneTool: View {
             } footer: {
                 Text("A flat panel that's thin where the photo is light and thick where it's dark. It looks plain until you hold it up to a window or a lamp. White filament works best.")
             }
+            if picture == nil {
+                Section {
+                    ToolEmpty(icon: "photo.on.rectangle.angled",
+                              title: "Choose a photo to see it as a lithophane",
+                              detail: "You'll set the size and thickness next, then the app makes a print file ready to send.")
+                }
+            }
             if picture != nil {
                 Section {
                     LabeledContent("Width", value: "\(Int(widthMM)) mm")
@@ -965,6 +1004,13 @@ struct ImagePrintTool: View {
                 }
             } footer: {
                 Text("Turns any picture into a quick relief: white is left out and darker parts stand taller. Logos, drawings and high-contrast pictures come out best. It's built for speed, not fine detail.")
+            }
+            if picture == nil {
+                Section {
+                    ToolEmpty(icon: "photo.badge.plus",
+                              title: "Choose a picture to turn into a relief",
+                              detail: "Logos and drawings work best. You'll set the size next, then the app makes a print file ready to send.")
+                }
             }
             if picture != nil {
                 Section {

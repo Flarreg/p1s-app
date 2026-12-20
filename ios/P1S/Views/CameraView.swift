@@ -64,40 +64,23 @@ struct CameraView: View {
             }
             .animation(.dsSpring, value: model.cameraRunning)
             .animation(.dsSpring, value: model.status?.jobActive)
-            // What the picture can't show, under it, so a tall screen isn't
-            // two thirds empty.
-            if tall, let s = model.status, s.hasData {
-                Panel(s.jobActive ? (s.jobName ?? "Printing") : "Printer") {
-                    LabeledContent("State", value: s.stateLabel).panelRow()
-                    if s.jobActive {
-                        RowDivider()
-                        LabeledContent("Progress", value: "\(s.percent ?? 0)% · \(Format.duration(minutes: s.remainingMinutes)) left")
-                            .monospacedDigit().panelRow()
+            // What the picture can't show, as one line of readings under it
+            // in both orientations; the light is in the toolbar.
+            if let s = model.status, s.hasData {
+                if s.jobActive {
+                    HStack(spacing: 0) {
+                        strip("Progress", "\(s.percent ?? 0)%")
+                        Divider().frame(height: 32)
+                        strip("Time left", Format.duration(minutes: s.remainingMinutes))
                         if let layer = s.layer, let total = s.totalLayers, total > 0 {
-                            RowDivider()
-                            LabeledContent("Layer", value: "\(layer) of \(total)").monospacedDigit().panelRow()
+                            Divider().frame(height: 32)
+                            strip("Layer", "\(layer) of \(total)")
                         }
                     }
-                    RowDivider()
-                    LabeledContent("Nozzle", value: Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget)).monospacedDigit().panelRow()
-                    RowDivider()
-                    LabeledContent("Bed", value: Format.tempWithTarget(s.bedTemp, s.bedTarget)).monospacedDigit().panelRow()
-                    if let chamber = s.chamberTemp {
-                        RowDivider()
-                        LabeledContent("Chamber", value: Format.temp(chamber)).monospacedDigit().panelRow()
-                    }
-                    if let light = s.chamberLight {
-                        RowDivider()
-                        // The light matters most when you're watching.
-                        Toggle("Chamber light", isOn: Binding(get: { light }, set: { on in
-                            model.perform("Chamber light") { try await $0.setLight(on: on) }
-                        }))
-                        .panelRow()
-                    }
+                    .padding(.vertical, 10)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
                 }
-                .frame(maxWidth: 640)
-            } else if let s = model.status, s.hasData {
-                // Wide screens have room for one line of readings.
                 HStack(spacing: 0) {
                     strip("State", s.stateLabel)
                     Divider().frame(height: 32)
@@ -158,7 +141,7 @@ struct CameraView: View {
 
     private func strip(_ title: String, _ value: String) -> some View {
         VStack(spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.footnote).foregroundStyle(.secondary)
             Text(value).font(.body.weight(.medium).monospacedDigit())
         }
         .frame(maxWidth: .infinity)

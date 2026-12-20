@@ -73,6 +73,9 @@ struct RootView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    // Room under the last row for the footer, which the
+                    // sidebar list doesn't always leave on its own.
+                    .contentMargins(.bottom, 64, for: .scrollContent)
                     .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
                     // The selected row already shows where you are; the
                     // keyboard focus box on top of it only doubled the outline.
