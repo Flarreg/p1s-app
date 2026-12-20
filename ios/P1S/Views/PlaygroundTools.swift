@@ -78,7 +78,7 @@ struct PathPreview: View {
             var line = Path()
             line.move(to: p(path[0]))
             for b in path.dropFirst() { line.addLine(to: p(b)) }
-            ctx.stroke(line, with: .color(.accentColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            ctx.stroke(line, with: .color(Color.appAccent), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
         .aspectRatio(1, contentMode: .fit)
         .frame(maxHeight: 380)
@@ -256,7 +256,7 @@ private struct Dial: View {
         VStack(spacing: 10) {
             ZStack {
                 Circle().fill(Color.primary.opacity(0.08))
-                Capsule().fill(Color.accentColor).frame(width: 6, height: 40).offset(y: -50)
+                Capsule().fill(Color.appAccent).frame(width: 6, height: 40).offset(y: -50)
                     .rotationEffect(.degrees(angle))
             }
             .frame(width: 160, height: 160)
@@ -299,14 +299,14 @@ struct TiltTool: View {
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 520)
             ZStack {
                 Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 2)
-                Circle().fill(Color.accentColor).frame(width: 24, height: 24)
+                Circle().fill(Color.appAccent).frame(width: 24, height: 24)
                     .offset(x: tilt.width * 80, y: -tilt.height * 80)
             }
             .frame(width: 200, height: 200)
             Text("Hold to steer")
                 .font(.headline)
                 .frame(width: 220, height: 64)
-                .background(holding ? Color.accentColor : Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+                .background(holding ? Color.appAccent : Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
                 .foregroundStyle(holding ? Color.white : Color.primary)
                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in start() }.onEnded { _ in stop() })
                 .opacity(model.playgroundReady ? 1 : 0.4)
@@ -735,62 +735,75 @@ struct DrawPrintTool: View {
     private var filament: MakeFilament { MakeFilament(status: model.status) }
 
     var body: some View {
-        Form {
-            Section {
-                GeometryReader { geo in
-                    let s = min(geo.size.width, geo.size.height)
-                    let bed = CGRect(x: (geo.size.width - s) / 2, y: (geo.size.height - s) / 2, width: s, height: s)
-                    BedCanvas(path: [], live: live)
-                        .overlay {
-                            Canvas { ctx, _ in
-                                for stroke in strokes where stroke.count >= 2 {
-                                    var line = Path()
-                                    func p(_ b: BedPoint) -> CGPoint { CGPoint(x: bed.minX + CGFloat(b.x) / 256 * s, y: bed.maxY - CGFloat(b.y) / 256 * s) }
-                                    line.move(to: p(stroke[0]))
-                                    for b in stroke.dropFirst() { line.addLine(to: p(b)) }
-                                    ctx.stroke(line, with: .color(.accentColor),
-                                               style: StrokeStyle(lineWidth: max(1.5, lineMM / 256 * s), lineCap: .round, lineJoin: .round))
+        // The drawing area sits outside the form, so a stroke down the
+        // canvas draws instead of scrolling the page.
+        GeometryReader { geo in
+            let wide = geo.size.width > geo.size.height && geo.size.width >= 760
+            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                VStack(spacing: 10) {
+                    GeometryReader { geo in
+                        let s = min(geo.size.width, geo.size.height)
+                        let bed = CGRect(x: (geo.size.width - s) / 2, y: (geo.size.height - s) / 2, width: s, height: s)
+                        BedCanvas(path: [], live: live)
+                            .overlay {
+                                Canvas { ctx, _ in
+                                    for stroke in strokes where stroke.count >= 2 {
+                                        var line = Path()
+                                        func p(_ b: BedPoint) -> CGPoint { CGPoint(x: bed.minX + CGFloat(b.x) / 256 * s, y: bed.maxY - CGFloat(b.y) / 256 * s) }
+                                        line.move(to: p(stroke[0]))
+                                        for b in stroke.dropFirst() { line.addLine(to: p(b)) }
+                                        ctx.stroke(line, with: .color(Color.appAccent),
+                                                   style: StrokeStyle(lineWidth: max(1.5, lineMM / 256 * s), lineCap: .round, lineJoin: .round))
+                                    }
                                 }
+                                .allowsHitTesting(false)
                             }
-                            .allowsHitTesting(false)
-                        }
-                        .gesture(DragGesture(minimumDistance: 0)
-                            .onChanged { v in live.append(v.location) }
-                            .onEnded { _ in
-                                let pts = live.compactMap { p -> BedPoint? in
-                                    guard bed.contains(p) else { return nil }
-                                    return BedPoint(x: Float((p.x - bed.minX) / bed.width * 256), y: Float((bed.maxY - p.y) / bed.height * 256))
-                                }
-                                if pts.count >= 2 { strokes.append(simplifyPath(points: pts, maxPoints: 300)); job.clear() }
-                                live = []
-                            })
+                            .gesture(DragGesture(minimumDistance: 0)
+                                .onChanged { v in live.append(v.location) }
+                                .onEnded { _ in
+                                    let pts = live.compactMap { p -> BedPoint? in
+                                        guard bed.contains(p) else { return nil }
+                                        return BedPoint(x: Float((p.x - bed.minX) / bed.width * 256), y: Float((bed.maxY - p.y) / bed.height * 256))
+                                    }
+                                    if pts.count >= 2 { strokes.append(simplifyPath(points: pts, maxPoints: 300)); job.clear() }
+                                    live = []
+                                })
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxHeight: 520)
+                    HStack {
+                        Button("Undo stroke", systemImage: "arrow.uturn.backward") { _ = strokes.popLast(); job.clear() }
+                            .disabled(strokes.isEmpty)
+                        Spacer()
+                        Button("Clear", systemImage: "trash", role: .destructive) { strokes = []; job.clear() }
+                            .disabled(strokes.isEmpty)
+                    }
+                    .buttonStyle(.borderless)
+                    Text("The square is the bed, 256 mm across, drawn to scale. Each line becomes a raised ridge printed flat on the plate.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: 420)
-                HStack {
-                    Button("Undo stroke", systemImage: "arrow.uturn.backward") { _ = strokes.popLast(); job.clear() }
-                        .disabled(strokes.isEmpty)
-                    Spacer()
-                    Button("Clear", systemImage: "trash", role: .destructive) { strokes = []; job.clear() }
-                        .disabled(strokes.isEmpty)
+                .padding(16)
+                .frame(width: wide ? min(geo.size.width * 0.55, geo.size.height) : nil)
+                Form {
+                    Section {
+                        LabeledContent("Line width", value: "\(Format.number(lineMM, digits: 1)) mm")
+                        Slider(value: $lineMM, in: 0.8...4, step: 0.2)
+                        LabeledContent("Height", value: "\(Format.number(heightMM, digits: 1)) mm")
+                        Slider(value: $heightMM, in: 0.6...5, step: 0.2)
+                        FilamentLine(filament: filament)
+                        makeButton
+                    }
+                    .onChange(of: lineMM) { job.clear() }
+                    .onChange(of: heightMM) { job.clear() }
+                    if let error = job.error { Text(error).foregroundStyle(.red) }
+                    if let made = job.made { MadeSummary(made: made) }
                 }
-                .buttonStyle(.borderless)
-            } footer: {
-                Text("The square is the bed, 256 mm across, drawn to scale. Each line becomes a raised ridge printed flat on the plate.")
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
             }
-            Section {
-                LabeledContent("Line width", value: "\(Format.number(lineMM, digits: 1)) mm")
-                Slider(value: $lineMM, in: 0.8...4, step: 0.2)
-                LabeledContent("Height", value: "\(Format.number(heightMM, digits: 1)) mm")
-                Slider(value: $heightMM, in: 0.6...5, step: 0.2)
-                FilamentLine(filament: filament)
-                makeButton
-            }
-            .onChange(of: lineMM) { job.clear() }
-            .onChange(of: heightMM) { job.clear() }
-            if let error = job.error { Text(error).foregroundStyle(.red) }
-            if let made = job.made { MadeSummary(made: made) }
         }
-        .formStyle(.grouped)
     }
 
     private var makeButton: some View {

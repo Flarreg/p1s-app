@@ -36,7 +36,7 @@ enum DS {
 
 extension Animation {
     /// Default motion for layout and state changes.
-    static let dsSpring = Animation.spring(response: 0.45, dampingFraction: 0.84)
+    static let dsSpring = Animation.spring(response: 0.32, dampingFraction: 0.86)
     /// Quick, critically damped feedback for presses. No overshoot.
     static let dsPop = Animation.spring(response: 0.25, dampingFraction: 0.9)
 }
@@ -273,14 +273,26 @@ private struct HapticModifier<T: Equatable>: ViewModifier {
     }
 }
 
-/// Dims while pressed, as a plain system button does, and highlights under
-/// the iPad pointer. For tiles that act as buttons. No scaling or bounce.
+/// Sinks a little and dims while pressed, and highlights under the iPad
+/// pointer, so a tap shows at once. For tiles that act as buttons. Still
+/// under Reduce Motion: it only dims.
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(.hoverEffect, DS.tile)
-            .hoverEffect(.highlight)
-            .opacity(configuration.isPressed ? 0.6 : 1)
+        PressableBody(configuration: configuration)
+    }
+
+    private struct PressableBody: View {
+        let configuration: Configuration
+        var motion = MotionPreference()
+
+        var body: some View {
+            configuration.label
+                .contentShape(.hoverEffect, DS.tile)
+                .hoverEffect(.highlight)
+                .scaleEffect(configuration.isPressed && !motion.reduced ? 0.97 : 1)
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .animation(.spring(response: 0.2, dampingFraction: 0.9), value: configuration.isPressed)
+        }
     }
 }
 

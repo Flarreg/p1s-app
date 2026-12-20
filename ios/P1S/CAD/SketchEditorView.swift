@@ -141,7 +141,7 @@ struct SketchEditorView: View {
             .frame(width: 44, height: 40)
             .foregroundStyle(selected ? Color.white : Color.primary)
             .background {
-                if selected { RoundedRectangle(cornerRadius: DS.innerRadius, style: .continuous).fill(Color.accentColor) }
+                if selected { RoundedRectangle(cornerRadius: DS.innerRadius, style: .continuous).fill(Color.appAccent) }
             }
             .contentShape(Rectangle())
     }

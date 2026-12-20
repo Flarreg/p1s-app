@@ -68,22 +68,24 @@ struct RootView: View {
                             .accessibilityLabel("Open a model file")
                             .help("Open a model file to print it (⇧⌘O)")
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                withAnimation(.dsPop) { router.showPalette = true }
-                            } label: {
-                                Image(systemName: "magnifyingglass")
-                            }
-                            .accessibilityLabel("Search everything")
-                            .accessibilityHint("Screens, settings, printer commands and saved models. ⌘K with a keyboard.")
-                        }
+                    }
+                    // Always in view at the top of the sidebar, like the
+                    // search field at the top of a chat app's list.
+                    .safeAreaInset(edge: .top) {
+                        SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 6)
                     }
                     .safeAreaInset(edge: .bottom) { ConnectionFooter().padding() }
                 } detail: {
                     NavigationStack {
                         detail(for: router.section ?? .dashboard)
                             .id(router.section)
+                            .transition(.opacity)
                     }
+                    // A quick fade between screens, so a tap in the sidebar
+                    // answers at once instead of the page swapping cold.
+                    .animation(.easeOut(duration: 0.16), value: router.section)
                 }
             } else {
                 NavigationStack {
@@ -107,6 +109,7 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) { BannerView() }
+        .fullScreenCover(isPresented: $router.showPlayground) { PlaygroundView() }
         .sheet(isPresented: $router.showSkipParts) {
             SkipPartsView()
         }
@@ -133,6 +136,14 @@ struct RootView: View {
             }
         }
         .tint(accent.color)
+        // UIKit parts (sheets, alerts, menus, toolbar buttons) take the
+        // window's tint, not SwiftUI's, so set both.
+        .onChange(of: accent, initial: true) { _, new in
+            let tint = UIColor(new.color)
+            for scene in UIApplication.shared.connectedScenes {
+                for window in (scene as? UIWindowScene)?.windows ?? [] { window.tintColor = tint }
+            }
+        }
         .preferredColorScheme(theme.colorScheme)
         .modifier(TextSizeChoice(choice: textSize))
         .fontDesign(fontStyle == "rounded" ? .rounded : nil)
@@ -158,7 +169,7 @@ struct RootView: View {
         .overlay {
             if dropTargeted {
                 DS.card
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .strokeBorder(Color.appAccent, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
                     .padding(8)
                     .overlay {
                         Label("Drop to print", systemImage: "square.and.arrow.down")
@@ -363,7 +374,7 @@ private struct SettingsGear: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(open ? Color.accentColor : Color.secondary)
+        .foregroundStyle(open ? Color.appAccent : Color.secondary)
         .accessibilityLabel("Settings")
         .accessibilityAddTraits(open ? .isSelected : [])
         .help("Settings (⌘,)")
@@ -493,5 +504,30 @@ private struct TextSizeChoice: ViewModifier {
         case "xlarge": content.dynamicTypeSize(.xxxLarge)
         default: content
         }
+    }
+}
+
+/// Looks like a search field and opens the search over everything:
+/// screens, settings, printer commands and saved models.
+private struct SidebarSearchField: View {
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Text("Search").foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text("⌘K").font(.caption.monospaced()).foregroundStyle(.tertiary)
+            }
+            .font(.body)
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Search everything")
+        .accessibilityHint("Screens, settings, printer commands and saved models.")
     }
 }

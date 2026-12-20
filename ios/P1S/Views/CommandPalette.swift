@@ -129,7 +129,7 @@ struct CommandPalette: View {
             Image(systemName: item.icon)
                 .font(.body)
                 .frame(width: 28)
-                .foregroundStyle(selected ? Color.white : Color.accentColor)
+                .foregroundStyle(selected ? Color.white : Color.appAccent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.body).lineLimit(1)
                 if let subtitle = item.subtitle {
@@ -150,7 +150,7 @@ struct CommandPalette: View {
         .opacity(item.enabled ? 1 : 0.45)
         .padding(.horizontal, 10)
         .frame(minHeight: 44)
-        .background(DS.inner.fill(selected ? Color.accentColor : Color.clear))
+        .background(DS.inner.fill(selected ? Color.appAccent : Color.clear))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
@@ -237,6 +237,11 @@ struct CommandPalette: View {
         out.append(PaletteItem(id: "refresh", title: "Refresh status", subtitle: "Ask the printer for a full report",
                                icon: "arrow.clockwise", shortcut: "⌘R", kind: .action, enabled: connected) {
             Task { await model.refresh() }
+        })
+        out.append(PaletteItem(id: "playground", title: "Playground", subtitle: "Draw, music, lithophanes and more",
+                               icon: "sparkles", keywords: "fun draw music lithophane image etch spirograph tilt",
+                               kind: .action) {
+            router.showPlayground = true
         })
         out.append(PaletteItem(id: "import", title: "Import a model file", subtitle: "Library",
                                icon: "square.and.arrow.down", kind: .action) {

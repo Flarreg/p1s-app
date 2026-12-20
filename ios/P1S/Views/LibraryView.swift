@@ -310,7 +310,7 @@ private struct ModelTile: View {
             .contentSurface(in: DS.tile)
             .overlay {
                 if picked == true {
-                    DS.tile.strokeBorder(Color.accentColor, lineWidth: 3)
+                    DS.tile.strokeBorder(Color.appAccent, lineWidth: 3)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -331,7 +331,7 @@ private struct ModelTile: View {
                         .font(.title3)
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(picked ? Color.white : Color.secondary,
-                                         picked ? Color.accentColor : Color.clear)
+                                         picked ? Color.appAccent : Color.clear)
                         .padding(8)
                         .accessibilityHidden(true)
                 } else if model.favorite {

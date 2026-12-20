@@ -58,7 +58,7 @@ private struct MaintenanceRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
                     ProgressView(value: min(max(1 - left / item.intervalHours, 0), 1))
-                        .tint(left <= 0 ? .orange : .accentColor)
+                        .tint(left <= 0 ? .orange : Color.appAccent)
                 }
                 Spacer(minLength: 12)
                 Text(left <= 0 ? "Due" : "\(Int(left.rounded(.up))) h")

@@ -720,7 +720,7 @@ private struct AppearancePreview: View {
             }
             .contentSurface(in: DS.card)
             HStack {
-                StatusBadge(text: "Printing", tint: .accentColor)
+                StatusBadge(text: "Printing", tint: Color.appAccent)
                 Spacer()
                 Button("Pause") {}.secondaryActionStyle()
                 Label("Undo", systemImage: "arrow.uturn.backward")
@@ -1261,7 +1261,7 @@ private struct AboutSettings: View {
         Form {
             Section {
                 VStack(spacing: 10) {
-                    SettingsIcon(systemName: "printer.fill", color: .accentColor)
+                    SettingsIcon(systemName: "printer.fill", color: Color.appAccent)
                         .scaleEffect(2)
                         .frame(width: 64, height: 64)
                     Text("P1S").font(.title2.weight(.bold))

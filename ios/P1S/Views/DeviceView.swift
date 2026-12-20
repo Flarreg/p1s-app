@@ -199,7 +199,7 @@ private struct AMSSection: View {
             }
             Spacer()
             if inUse {
-                Text("In use").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                Text("In use").font(.caption.weight(.semibold)).foregroundStyle(Color.appAccent)
             } else if tray.loaded && !busy {
                 Button("Load") {
                     let temp = tray.nozzleTempMax ?? 220
@@ -248,13 +248,13 @@ private struct AMSSection: View {
                 Text(tray.remainingPercent.map { "\($0)% left" } ?? " ")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Text(inUse ? "In use" : " ")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    .font(.caption.weight(.semibold)).foregroundStyle(Color.appAccent)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
             .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
-                if inUse { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) }
+                if inUse { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.appAccent, lineWidth: 2) }
             }
         }
         .buttonStyle(.plain)

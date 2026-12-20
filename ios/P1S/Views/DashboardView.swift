@@ -509,7 +509,7 @@ struct TrayView: View {
                 .padding(3)
                 .overlay {
                     if active {
-                        Circle().strokeBorder(Color.accentColor, lineWidth: 2)
+                        Circle().strokeBorder(Color.appAccent, lineWidth: 2)
                     }
                 }
             Text(tray.loaded ? (tray.material ?? "?") : "Empty")

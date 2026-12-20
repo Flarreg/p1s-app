@@ -125,7 +125,7 @@ struct SiteBrowserView: View {
         if let tab, tab.isLoading, !addressFocused {
             GeometryReader { geo in
                 Rectangle()
-                    .fill(Color.accentColor)
+                    .fill(Color.appAccent)
                     .frame(width: geo.size.width * max(0.05, tab.progress), height: 2)
                     .animation(.easeOut(duration: 0.2), value: tab.progress)
             }

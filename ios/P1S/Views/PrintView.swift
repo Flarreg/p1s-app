@@ -263,7 +263,7 @@ struct PrintView: View {
             Section {
                 if let uploadProgress {
                     HStack(spacing: 16) {
-                        ProgressRing(fraction: uploadProgress, tint: .accentColor, lineWidth: 6)
+                        ProgressRing(fraction: uploadProgress, tint: Color.appAccent, lineWidth: 6)
                             .frame(width: 44, height: 44)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(uploadProgress < 1 ? "Uploading to the printer" : "Starting the print")

@@ -154,8 +154,8 @@ struct LayerPreview: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 10)
                             .frame(height: 28)
-                            .background(Capsule().fill((following ? Color.red : Color.accentColor).opacity(0.18)))
-                            .foregroundStyle(following ? Color.red : Color.accentColor)
+                            .background(Capsule().fill((following ? Color.red : Color.appAccent).opacity(0.18)))
+                            .foregroundStyle(following ? Color.red : Color.appAccent)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(following ? "Following the print" : "Go back to the layer printing now")
@@ -196,7 +196,7 @@ struct LayerPreview: View {
                 let h = max(2, size.height * CGFloat(v / peak))
                 let rect = CGRect(x: CGFloat(i) * w, y: size.height - h, width: max(w - 1, 1), height: h)
                 let done = (Double(i) + 0.5) / Double(bars.count) <= current
-                ctx.fill(Path(rect), with: .color(done ? Color.accentColor : Color.primary.opacity(0.22)))
+                ctx.fill(Path(rect), with: .color(done ? Color.appAccent : Color.primary.opacity(0.22)))
             }
         }
         .frame(height: 22)

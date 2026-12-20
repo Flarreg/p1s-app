@@ -526,9 +526,9 @@ struct CadBrowser: View {
     private var rollbackBar: some View {
         Button { store.setRollback(nil) } label: {
             HStack(spacing: 8) {
-                Rectangle().fill(Color.accentColor).frame(height: 2)
-                Text("Roll forward").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-                Rectangle().fill(Color.accentColor).frame(height: 2)
+                Rectangle().fill(Color.appAccent).frame(height: 2)
+                Text("Roll forward").font(.caption.weight(.semibold)).foregroundStyle(Color.appAccent)
+                Rectangle().fill(Color.appAccent).frame(height: 2)
             }
         }
         .buttonStyle(.plain)
@@ -553,7 +553,7 @@ struct CadBrowser: View {
             HStack(spacing: 10) {
                 Image(systemName: f.kind.symbol)
                     .frame(width: 22)
-                    .foregroundStyle(error != nil ? Color.red : Color.accentColor)
+                    .foregroundStyle(error != nil ? Color.red : Color.appAccent)
                 Text(f.name)
                     .strikethrough(f.suppressed)
                     .foregroundStyle(active && !f.suppressed ? Color.primary : Color.secondary)
@@ -569,11 +569,11 @@ struct CadBrowser: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(store.doc.hiddenSketches.contains(f.id) ? "Show \(f.kind.typeName.lowercased())" : "Hide \(f.kind.typeName.lowercased())")
                 }
-                if picking && included { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                if picking && included { Image(systemName: "checkmark").foregroundStyle(Color.appAccent) }
             }
         }
         .buttonStyle(.plain)
-        .listRowBackground(editing ? Color.accentColor.opacity(0.12) : nil)
+        .listRowBackground(editing ? Color.appAccent.opacity(0.12) : nil)
         .contextMenu {
             Button { store.beginEditing(f.id) } label: { Label("Edit", systemImage: "slider.horizontal.3") }
             Button { renameFeature(f) } label: { Label("Rename", systemImage: "pencil") }
@@ -620,7 +620,7 @@ struct CadBrowser: View {
                 store.selection.append(.body(i))
             }
         }
-        .listRowBackground(selected ? Color.accentColor.opacity(0.12) : nil)
+        .listRowBackground(selected ? Color.appAccent.opacity(0.12) : nil)
         .contextMenu {
             Button { bodyName = b.name; renamingBody = i } label: { Label("Rename", systemImage: "pencil") }
             Menu("Colour") {

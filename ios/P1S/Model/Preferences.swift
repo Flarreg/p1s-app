@@ -179,6 +179,34 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     }
 }
 
+/// The accent colour from Settings › Appearance, for code that needs a
+/// Color rather than the `.tint` style. Views that read it redraw when it
+/// changes, because the store is observable. `Color.appAccent` would
+/// stay on the asset catalogue's blue whatever the setting says.
+@Observable
+final class AccentStore {
+    static let shared = AccentStore()
+
+    private(set) var choice: AccentChoice
+    @ObservationIgnored private var observer: NSObjectProtocol?
+
+    private init() {
+        choice = Self.stored()
+        observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            let now = AccentStore.stored()
+            if now != AccentStore.shared.choice { AccentStore.shared.choice = now }
+        }
+    }
+
+    private static func stored() -> AccentChoice {
+        AccentChoice(rawValue: UserDefaults.standard.string(forKey: PrefKey.accent) ?? "") ?? .blue
+    }
+}
+
+extension Color {
+    static var appAccent: Color { AccentStore.shared.choice.color }
+}
+
 enum BackgroundStyle: String, CaseIterable, Identifiable {
     case plain, tinted
     var id: String { rawValue }

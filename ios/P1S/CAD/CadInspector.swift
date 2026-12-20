@@ -979,14 +979,14 @@ struct CadInspector: View {
                 Text(title).foregroundStyle(Color.primary)
                 Spacer()
                 Text(summary)
-                    .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(active ? Color.appAccent : Color.secondary)
                     .lineLimit(1)
                 Image(systemName: active ? "hand.tap.fill" : "hand.tap")
-                    .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(active ? Color.appAccent : Color.secondary)
                     .imageScale(.small)
             }
         }
-        .listRowBackground(active ? Color.accentColor.opacity(0.10) : nil)
+        .listRowBackground(active ? Color.appAccent.opacity(0.10) : nil)
         .accessibilityHint(active ? "Picking now. Tap in the view to choose." : "Choose in the view")
     }
 
@@ -1011,7 +1011,7 @@ struct CadInspector: View {
             HStack {
                 Text("Axis").foregroundStyle(Color.primary)
                 Spacer()
-                Text(axis.wrappedValue.title).foregroundStyle(e.field == .axis ? Color.accentColor : Color.secondary)
+                Text(axis.wrappedValue.title).foregroundStyle(e.field == .axis ? Color.appAccent : Color.secondary)
             }
         }
     }
@@ -1027,7 +1027,7 @@ struct CadInspector: View {
             HStack {
                 Text(title).foregroundStyle(Color.primary)
                 Spacer()
-                Text(axis.wrappedValue.title).foregroundStyle(e.field == field ? Color.accentColor : Color.secondary)
+                Text(axis.wrappedValue.title).foregroundStyle(e.field == field ? Color.appAccent : Color.secondary)
             }
         }
     }
@@ -1050,7 +1050,7 @@ struct CadInspector: View {
             HStack {
                 Text("Plane").foregroundStyle(Color.primary)
                 Spacer()
-                Text(store.planeTitle(plane.wrappedValue)).foregroundStyle(e.field == .plane ? Color.accentColor : Color.secondary)
+                Text(store.planeTitle(plane.wrappedValue)).foregroundStyle(e.field == .plane ? Color.appAccent : Color.secondary)
             }
         }
         NumberField(title: "Offset", value: plane.offset, allowNegative: true, key: offsetKey)
@@ -1082,7 +1082,7 @@ struct NumberField: View {
             // updating as you drag, as in Fusion and Photoshop.
             Text(title)
                 .overlay(alignment: .bottom) {
-                    if scrubStart != nil { Rectangle().fill(Color.accentColor).frame(height: 2).offset(y: 3) }
+                    if scrubStart != nil { Rectangle().fill(Color.appAccent).frame(height: 2).offset(y: 3) }
                 }
                 .contentShape(Rectangle())
                 .gesture(scrub)

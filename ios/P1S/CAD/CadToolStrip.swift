@@ -83,8 +83,8 @@ private struct ToolButton: View {
             }
             .frame(width: 64, height: 46)
             .contentShape(Rectangle())
-            .background(on ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .foregroundStyle(on ? Color.accentColor : Color.primary)
+            .background(on ? Color.appAccent.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .foregroundStyle(on ? Color.appAccent : Color.primary)
         }
         .buttonStyle(.plain)
         .help(help.isEmpty ? title : help)

@@ -102,7 +102,7 @@ struct PrintGateSheet: View {
                     .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
-            .tint(request.critical ? .red : .accentColor)
+            .tint(request.critical ? .red : Color.appAccent)
             .disabled(secondsLeft > 0)
             .accessibilityHint(secondsLeft > 0 ? "Available in \(secondsLeft) seconds" : "")
 

@@ -78,18 +78,20 @@ struct PlaygroundView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if printing {
-                    Label("The Playground is off while a print is running, so nothing here can get in its way.", systemImage: "lock")
-                        .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    if printing {
+                        Label("The Playground is off while a print is running, so nothing here can get in its way.", systemImage: "lock")
+                            .foregroundStyle(.secondary)
+                    }
+                    group("In the air, no filament", Tool.air)
+                    group("Make a print", Tool.make)
                 }
-                Section("In the air, no filament") {
-                    ForEach(Tool.air) { row($0) }
-                }
-                Section("Make a print") {
-                    ForEach(Tool.make) { row($0) }
-                }
+                .padding(20)
+                .frame(maxWidth: 1000)
+                .frame(maxWidth: .infinity)
             }
+            .screenBackground()
             .disabled(printing)
             .navigationDestination(for: Tool.self) { tool in
                 ToolScreen(tool: tool)
@@ -106,17 +108,34 @@ struct PlaygroundView: View {
         }
     }
 
-    private func row(_ tool: Tool) -> some View {
-        NavigationLink(value: tool) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tool.title)
-                    Text(tool.detail).font(.caption).foregroundStyle(.secondary)
-                }
-            } icon: {
-                Image(systemName: tool.icon)
+    private func group(_ title: String, _ tools: [Tool]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                ForEach(tools) { card($0) }
             }
         }
+    }
+
+    /// A tool as a tile: its icon, name and what it does.
+    private func card(_ tool: Tool) -> some View {
+        NavigationLink(value: tool) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: tool.icon)
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                    .frame(width: 36, height: 36, alignment: .leading)
+                Text(tool.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(tool.detail).font(.footnote).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2, reservesSpace: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.pressable)
     }
 }
 
@@ -335,13 +354,13 @@ struct BedCanvas: View {
                 var line = Path()
                 line.move(to: screen(path[0]))
                 for p in path.dropFirst() { line.addLine(to: screen(p)) }
-                ctx.stroke(line, with: .color(.accentColor), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                ctx.stroke(line, with: .color(Color.appAccent), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             }
             if live.count >= 2 {
                 var line = Path()
                 line.move(to: live[0])
                 for p in live.dropFirst() { line.addLine(to: p) }
-                ctx.stroke(line, with: .color(.accentColor.opacity(0.6)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                ctx.stroke(line, with: .color(Color.appAccent.opacity(0.6)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
             ctx.draw(Text("Front").font(.caption2).foregroundColor(.secondary), at: CGPoint(x: bed.midX, y: bed.maxY - 10))
         }
@@ -622,7 +641,7 @@ private struct NoteRoll: View {
                 let w = Double(n.durationMs) / total * size.width
                 if n.frequencyHz > 0 {
                     let y = (1 - (log2(Double(n.frequencyHz)) - lo) / span) * (size.height - 6)
-                    ctx.fill(Path(roundedRect: CGRect(x: t, y: y, width: max(w - 0.5, 1), height: 5), cornerRadius: 2), with: .color(.accentColor))
+                    ctx.fill(Path(roundedRect: CGRect(x: t, y: y, width: max(w - 0.5, 1), height: 5), cornerRadius: 2), with: .color(Color.appAccent))
                 }
                 t += w
             }

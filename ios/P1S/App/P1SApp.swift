@@ -146,6 +146,8 @@ final class Router {
     var incomingModel: PendingPrint?
     /// The command palette (⌘K) is open.
     var showPalette = false
+    /// The Playground is open (Controls › More, or search).
+    var showPlayground = false
     /// A saved model to open on Library, from the command palette.
     var openModelID: String?
     /// A Settings page to open, from the command palette.
