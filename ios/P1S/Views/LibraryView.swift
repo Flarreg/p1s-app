@@ -117,7 +117,7 @@ struct LibraryView: View {
                     .toggleStyle(.button)
                     Button("Select") { withAnimation(.dsSpring) { selecting = true } }
                         .disabled(library.models.isEmpty)
-                    Button { showImporter = true } label: { Label("Add a file", systemImage: "plus") }
+                    Button { showImporter = true } label: { Label("Import a model file", systemImage: "square.and.arrow.down") }
                         .keyboardShortcut("o", modifiers: .command)
                 }
             }
@@ -345,7 +345,7 @@ private struct ModelTile: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.name).font(.subheadline.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                Text(model.name).font(.subheadline.weight(.semibold)).lineLimit(2)
                     .foregroundStyle(.primary)
                 Text(meta).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -453,7 +453,13 @@ private struct ModelDetail: View {
             } footer: {
                 Text("AMS slots are matched to the filaments when each print starts. Between prints the queue waits for you to confirm the plate is clear.")
             }
-            Section {
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        // Both ways to print stay in view at the bottom, however far the
+        // options scroll.
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 12) {
                 Button {
                     var r = request
                     r.plate = plate
@@ -478,9 +484,10 @@ private struct ModelDetail: View {
                 .secondaryActionStyle()
                 .controlSize(.large)
             }
-            .listRowBackground(Color.clear)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
     }
 }

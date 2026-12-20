@@ -55,7 +55,7 @@ struct QueueView: View {
             if library.queue.contains(where: { $0.state == .done || isFailed($0) }) {
                 Button("Clear finished") { library.clearFinished() }
             }
-            EditButton()
+            if !library.queue.isEmpty { EditButton() }
         }
         .onAppear { library.reload() }
         .confirmationDialog("Is the build plate clear?", isPresented: $confirmClear, titleVisibility: .visible) {

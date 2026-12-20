@@ -152,26 +152,16 @@ private struct HeatersPanel: View {
                         Label("Heaters off", systemImage: "snowflake").font(.subheadline)
                     }
                     .buttonStyle(.borderless)
+                    // Nothing to turn off when neither heater has a target.
+                    .disabled((status?.nozzleTarget ?? 0) <= 0 && (status?.bedTarget ?? 0) <= 0)
                 }
-                // Wraps onto a second row on a narrow screen, so no preset
-                // hides off the edge.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], alignment: .leading, spacing: 8) {
-                    let loaded = PreheatPreset.forLoaded(loadedTray)
-                    ForEach(([loaded].compactMap { $0 }) + PreheatPreset.all) { preset in
-                        Button { preheat(preset) } label: {
-                            VStack(spacing: 1) {
-                                Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1)
-                                Group {
-                                    Text("Nozzle \(Format.temp(Float(preset.nozzle)))")
-                                    Text("Bed \(Format.temp(Float(preset.bed)))")
-                                }
-                                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel("Preheat for \(preset.name)")
+                // One even row when it fits, otherwise two even rows, so no
+                // preset sits alone on a line or hides off the edge.
+                let presets = ([PreheatPreset.forLoaded(loadedTray)].compactMap { $0 }) + PreheatPreset.all
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { ForEach(presets) { chip($0) } }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: (presets.count + 1) / 2), spacing: 8) {
+                        ForEach(presets) { chip($0) }
                     }
                 }
                 Text(busy ? "The print sets its own temperatures while it runs." : "Bed first, since it takes longest to heat.")
@@ -180,6 +170,23 @@ private struct HeatersPanel: View {
             .panelRow()
             .disabled(busy)
         }
+    }
+
+    private func chip(_ preset: PreheatPreset) -> some View {
+        Button { preheat(preset) } label: {
+            VStack(spacing: 1) {
+                Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                Group {
+                    Text("Nozzle \(Format.temp(Float(preset.nozzle)))")
+                    Text("Bed \(Format.temp(Float(preset.bed)))")
+                }
+                .font(.caption2.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.62))
+                .lineLimit(1)
+            }
+            .frame(minWidth: 96, maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("Preheat for \(preset.name)")
     }
 
     private func preheat(_ p: PreheatPreset) {
@@ -328,7 +335,7 @@ private struct MotionPanel: View {
                     Text("Z moves at most 10 mm at a time. Y+ moves the toolhead to the back, Z+ lowers the bed.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Remote control", systemImage: "dpad") { showRemote = true }
+                    Button("Move the head with a pad", systemImage: "dpad") { showRemote = true }
                         .help("Bigger jog pad you can hold, go-to points and arrow keys")
                 }
             }

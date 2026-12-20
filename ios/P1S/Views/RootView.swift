@@ -47,7 +47,7 @@ struct RootView: View {
                                 // Collapsible, as in Files and Mail; a collapsed
                                 // group stays open while one of its screens shows.
                                 Section(isExpanded: expanded(group)) {
-                                    ForEach(rows) { SidebarRow(section: $0).tag($0) }
+                                    ForEach(rows) { SidebarRow(section: $0).tag($0).focusEffectDisabled() }
                                 } header: {
                                     Text(group.title)
                                 }
@@ -66,7 +66,7 @@ struct RootView: View {
                             Button {
                                 router.showOpenFile = true
                             } label: {
-                                Image(systemName: "plus")
+                                Image(systemName: "doc.badge.plus")
                             }
                             .accessibilityLabel("Open a model file")
                             .help("Open a model file to print it (⇧⌘O)")

@@ -116,21 +116,12 @@ struct CadToolStrip: View {
     private let everyday: [NewFeature] = [.extrude, .revolve, .hole, .fillet, .chamfer, .shell, .pattern, .mirror, .combine]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 0) {
+            scrolling
+            // More, Find, Measure and Section stay put at the right end, so
+            // the way to every other tool is always in view.
             HStack(spacing: 2) {
-                ToolButton(title: sketchPlane == nil ? "Sketch" : "Sketch on face", symbol: "pencil.and.outline",
-                           help: sketchPlane == nil
-                               ? "Draw a 2D sketch on the top plane. Select a flat face first to sketch on it."
-                               : "Draw a 2D sketch on the selected face or plane.") {
-                    store.newSketch(on: sketchPlane ?? PlaneRef(base: .xy))
-                }
-                .disabled(editing)
-                divider
-                if !contextual.isEmpty {
-                    ForEach(contextual) { tool($0) }
-                    divider
-                }
-                ForEach(everyday.filter { !contextual.contains($0) }) { tool($0) }
+                Divider().frame(height: 34).padding(.trailing, 4)
                 Menu {
                     ForEach(NewFeature.groups, id: \.self) { g in
                         Section(g) {
@@ -159,6 +150,29 @@ struct CadToolStrip: View {
                     sectionOn.toggle()
                 }
             }
+            .padding(.trailing, 8)
+        }
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var scrolling: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ToolButton(title: sketchPlane == nil ? "Sketch" : "Sketch on face", symbol: "pencil.and.outline",
+                           help: sketchPlane == nil
+                               ? "Draw a 2D sketch on the top plane. Select a flat face first to sketch on it."
+                               : "Draw a 2D sketch on the selected face or plane.") {
+                    store.newSketch(on: sketchPlane ?? PlaneRef(base: .xy))
+                }
+                .disabled(editing)
+                divider
+                if !contextual.isEmpty {
+                    ForEach(contextual) { tool($0) }
+                    divider
+                }
+                ForEach(everyday.filter { !contextual.contains($0) }) { tool($0) }
+            }
             .padding(.leading, 8)
             .padding(.trailing, 28)
             .padding(.vertical, 4)
@@ -170,8 +184,6 @@ struct CadToolStrip: View {
                 LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .leading, endPoint: .trailing).frame(width: 24)
             }
         }
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
     }
 
     private func tool(_ f: NewFeature) -> some View {

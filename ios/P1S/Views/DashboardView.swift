@@ -344,7 +344,7 @@ private struct ConditionsPanel: View {
         var detail: String?
         if let target {
             if target <= 0 {
-                detail = "Off"
+                detail = "Heater off"
             } else if let value, value < target - 3 {
                 detail = "Heating to \(Format.temp(target))"
             } else if let value, value > target + 3 {

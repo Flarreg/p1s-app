@@ -237,11 +237,6 @@ private struct SiteRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "globe")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 28)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(source.name).foregroundStyle(.primary)
                 Text(source.usualFiles).font(.subheadline).foregroundStyle(.secondary)

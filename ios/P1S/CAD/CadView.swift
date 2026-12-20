@@ -126,9 +126,10 @@ struct CadView: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .background(Color(uiColor: .systemGroupedBackground))
-        .overlay {
+        // Low in the view, so the axes and grid stay in sight above it.
+        .overlay(alignment: .bottom) {
             if store.scene.bodies.isEmpty && store.scene.sketches.isEmpty && store.sketch == nil && store.edit == nil {
-                emptyHint.allowsHitTesting(true)
+                emptyHint.padding(.bottom, 96)
             }
         }
     }
@@ -264,25 +265,36 @@ struct CadView: View {
                     Button { command = ViewerCommand(angle: a, id: command.id + 1) } label: { Label(a.title, systemImage: a.symbol) }
                 }
             } label: {
-                Image(systemName: "cube").frame(width: 40, height: 36)
+                viewIcon("cube", "View")
             }
             .accessibilityLabel("View angle")
             Button { command = ViewerCommand(angle: .standard, id: command.id + 1) } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 40, height: 36)
+                viewIcon("arrow.up.left.and.arrow.down.right", "Fit")
             }
             .accessibilityLabel("Reset view")
             Button { showEdges.toggle() } label: {
-                Image(systemName: showEdges ? "square.on.square" : "square.on.square.dashed").frame(width: 40, height: 36)
+                viewIcon(showEdges ? "square.on.square" : "square.on.square.dashed", "Edges")
             }
             .accessibilityLabel(showEdges ? "Hide edges" : "Show edges")
             Button { showGrid.toggle() } label: {
-                Image(systemName: showGrid ? "grid" : "square").frame(width: 40, height: 36)
+                viewIcon(showGrid ? "grid" : "square", "Grid")
             }
             .accessibilityLabel(showGrid ? "Hide grid" : "Show grid")
         }
         .buttonStyle(.plain)
         .padding(4)
         .glassSurface(in: Capsule())
+    }
+
+    /// A view-bar button: the symbol with a one-word name under it, so the
+    /// four icons don't have to be guessed.
+    private func viewIcon(_ symbol: String, _ title: String) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: symbol).font(.system(size: 15)).frame(height: 20)
+            Text(title).font(.caption2)
+        }
+        .frame(width: 48, height: 42)
+        .contentShape(Rectangle())
     }
 
     private var sectionPanel: some View {
@@ -355,7 +367,7 @@ struct CadView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button { showBrowser.toggle() } label: { Image(systemName: "sidebar.left") }
+            Button { showBrowser.toggle() } label: { Image(systemName: "list.bullet.indent") }
                 .accessibilityLabel(showBrowser ? "Hide history" : "Show history")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {

@@ -18,7 +18,7 @@ struct SettingsView: View {
                 Section {
                     PrinterHeader()
                     NavigationLink { SavedPrintersView() } label: {
-                        Label("Saved printers", systemImage: "printer.dotmatrix.filled.and.paper")
+                        Label { Text("Saved printers") } icon: { SettingsIcon(systemName: "printer.dotmatrix.filled.and.paper", color: .gray) }
                     }
                 }
                 ForEach(SettingsPage.Category.allCases, id: \.self) { category in
@@ -342,7 +342,6 @@ private struct PrinterHeader: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(name).font(.title3.weight(.semibold))
-                        if model.isDemo { DemoBadge() }
                     }
                     HStack(spacing: 6) {
                         PulsingDot(color: model.isConnected ? .green : .orange, size: 7)

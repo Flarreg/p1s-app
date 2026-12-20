@@ -388,7 +388,9 @@ struct SectionHeading<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title3.weight(.semibold))
+                // The same grey heading as a grouped form's sections, so
+                // every screen labels its blocks one way.
+                Text(title).font(.headline).foregroundStyle(.secondary)
                 if let subtitle {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -396,7 +398,8 @@ struct SectionHeading<Trailing: View>: View {
             Spacer()
             trailing
         }
-        .padding(.top, 4)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 }
 
@@ -506,11 +509,11 @@ struct Panel<Content: View, Trailing: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.headline)
+                    Text(title).font(.headline).foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     trailing.font(.subheadline)
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 16)
             }
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)

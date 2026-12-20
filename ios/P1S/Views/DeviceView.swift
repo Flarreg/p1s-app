@@ -479,15 +479,15 @@ private struct PrinterChecksSection: View {
         } header: {
             Text("Printer checks and camera")
         } footer: {
-            Text("The spaghetti check runs on the printer itself, separate from the app's failure detection. Higher sensitivity catches problems sooner but pauses more often by mistake. Switches stay greyed out until the printer reports them.")
+            Text("These run on the printer. Higher sensitivity catches problems sooner but pauses more often by mistake.")
         }
     }
 
     private func reported(_ v: Bool?) -> String {
         switch v {
-        case true?: "The printer reports it on"
-        case false?: "The printer reports it off"
-        case nil: "The printer hasn't reported this"
+        case true?: "On"
+        case false?: "Off"
+        case nil: "Not reported yet"
         }
     }
 
