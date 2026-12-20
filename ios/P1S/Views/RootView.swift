@@ -333,6 +333,7 @@ private struct SidebarRow: View {
             .fontWeight(current ? .semibold : .regular)
         }
         .badge(showBadges ? badge : nil)
+        .accessibilityIdentifier("sidebar.\(section.rawValue)")
         // The screen you're on is always marked, whatever the system's own
         // sidebar highlight does.
         .listRowBackground(
@@ -448,6 +449,7 @@ private struct SettingsGear: View {
         .buttonStyle(.plain)
         .foregroundStyle(open ? Color.appAccent : Color.secondary)
         .accessibilityLabel("Settings")
+        .accessibilityIdentifier("settings.gear")
         .accessibilityAddTraits(open ? .isSelected : [])
         .help("Settings (⌘,)")
     }
@@ -601,6 +603,7 @@ private struct SidebarSearchField: View {
         }
         .buttonStyle(.pressable)
         .accessibilityLabel("Search everything")
+        .accessibilityIdentifier("sidebar.search")
         .accessibilityHint("Screens, settings, printer commands and saved models.")
     }
 }

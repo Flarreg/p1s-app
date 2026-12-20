@@ -108,15 +108,9 @@ func printPerf(_ app: XCUIApplication) {
     for part in text.components(separatedBy: "; ") { print("METRIC app \(part)") }
 }
 
-/// A screenshot redrawn upright, with no orientation flag left in the file.
-/// Landscape screenshots otherwise carry a rotation tag that viewers and the
-/// JPEG step apply a second time, which turned and cropped them.
+/// The whole screen. `app.screenshot()` crops to the app's frame, which
+/// the simulator still reports in portrait after the iPad turns, so
+/// landscape pictures came out cut off; the screen's own picture doesn't.
 func uprightScreenshot(_ app: XCUIApplication) -> XCTAttachment {
-    let image = app.screenshot().image
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    let upright = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
-        image.draw(in: CGRect(origin: .zero, size: image.size))
-    }
-    return XCTAttachment(image: upright)
+    XCTAttachment(screenshot: XCUIScreen.main.screenshot())
 }

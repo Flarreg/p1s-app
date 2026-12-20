@@ -56,7 +56,40 @@ final class FullTourTests: XCTestCase {
         return false
     }
 
+    /// Taps the element with this accessibility identifier, scrolling down
+    /// a little to bring it into view if it's off screen.
+    @discardableResult
+    private func tapID(_ id: String, wait: TimeInterval = 4) -> Bool {
+        let e = app.descendants(matching: .any)[id].firstMatch
+        guard e.waitForExistence(timeout: wait) else { note(id); return false }
+        var tries = 0
+        while !e.isHittable && tries < 4 {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.5)
+            tries += 1
+        }
+        guard e.isHittable else { note("\(id) (not hittable)"); return false }
+        e.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        return true
+    }
+
+    /// Closes a popover, menu or palette as the Escape key does.
+    private func escape() {
+        app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        Thread.sleep(forTimeInterval: 0.8)
+    }
+
     private func sidebar(_ title: String) -> Bool {
+        let id = "sidebar." + ([("Dashboard", "dashboard"), ("Camera", "camera"), ("Controls", "controls"), ("Device", "device"),
+                               ("Explore", "explore"), ("Library", "library"), ("CAD", "cad"), ("Print queue", "queue"),
+                               ("SD card", "files")].first { $0.0 == title }?.1 ?? title)
+        if title == "Settings" { return tapID("settings.gear") || tap(["Settings"]) }
+        if tapID(id, wait: 3) { return true }
+        return legacySidebar(title)
+    }
+
+    private func legacySidebar(_ title: String) -> Bool {
         let row = app.collectionViews.firstMatch.staticTexts[title]
         if row.waitForExistence(timeout: 3), row.isHittable {
             row.tap()
@@ -87,27 +120,28 @@ final class FullTourTests: XCTestCase {
 
     // MARK: Settings
 
-    private let groups: [(String, [String])] = [
-        ("Printer", ["Printer connection", "Demo printer", "Saved printers", "Controls", "Camera", "Failure detection", "Warnings and safety"]),
-        ("Printing and filament", ["Print defaults", "Filament and cost", "Alerts and banners", "Explore and slicer", "PC server", "Print history"]),
-        ("Appearance and layout", ["Appearance", "Units", "Sidebar", "Dashboard", "Library", "CAD"]),
-        ("Advanced", ["Performance", "Keyboard shortcuts", "Storage", "Diagnostics"]),
+    private let groups: [(String, String, [String])] = [
+        ("printer", "Printer", ["printer", "demo", "saved", "controls", "camera", "detection", "safety"]),
+        ("printing", "Printing and filament", ["printing", "filament", "alerts", "explore", "pcServer", "history"]),
+        ("appearance", "Appearance and layout", ["appearance", "units", "sidebar", "dashboard", "library", "cad"]),
+        ("advanced", "Advanced", ["performance", "shortcuts", "storage", "diagnostics"]),
     ]
 
     func testSettingsPages() {
         launch(start: "settings")
         shoot("settings-home")
-        for (group, pages) in groups {
-            guard tap([group]) else { continue }
-            shoot("settings-\(slug(group))")
+        for (group, title, pages) in groups {
+            guard tapID("settings.group.\(group)") else { continue }
+            shoot("settings-\(group)")
             for page in pages {
-                guard tap([page]) else { continue }
-                shoot("settings-page-\(slug(page))")
-                if page == "Explore and slicer" { done() } else { back([group]) }
+                guard tapID("settings.page.\(page)") else { continue }
+                Thread.sleep(forTimeInterval: 0.5)
+                shoot("settings-page-\(page)")
+                if page == "explore" { done() } else { back([title]) }
             }
             back(["Settings"])
         }
-        if tap(["About"]) { shoot("settings-page-about"); back(["Settings"]) }
+        if tapID("settings.page.about") { shoot("settings-page-about"); back(["Settings"]) }
         // Search finds a single setting.
         let field = app.searchFields.firstMatch
         if field.waitForExistence(timeout: 3) {
@@ -120,9 +154,8 @@ final class FullTourTests: XCTestCase {
 
     // MARK: Controls extras
 
-    private let tools = ["Trace an outline", "Draw in the air", "Write text", "Etch A Sketch", "Tilt to steer",
-                         "Spirograph", "Ghost replay", "Speed run", "Shake test", "Motor music",
-                         "Draw and print", "Photo lithophane", "Quick image print"]
+    private let tools = ["outline", "draw", "text", "etch", "tilt", "spiro", "ghost", "speed", "shake", "music",
+                         "drawPrint", "lithophane", "imagePrint"]
 
     func testControlsExtras() {
         launch(start: "controls")
@@ -132,11 +165,11 @@ final class FullTourTests: XCTestCase {
         shoot("controls-scrolled")
         if tap(["Jog pad"]) { shoot("jog-pad"); done() }
         if tap(["Purge and cold pull…"]) { shoot("purge-and-cold-pull"); done() }
-        if tap(["Playground…"]) {
+        if tapID("controls.playground") {
             shoot("playground-home")
             for tool in tools {
-                guard tap([tool]) else { continue }
-                shoot("playground-\(slug(tool))")
+                guard tapID("playground.\(tool)") else { continue }
+                shoot("playground-\(tool)")
                 back(["Playground"])
             }
             done()
@@ -154,12 +187,12 @@ final class FullTourTests: XCTestCase {
             if tap(["History"]) { shoot("empty-history") }
         }
         if sidebar("CAD") { shoot("empty-cad") }
-        if tap(["Search everything"]) {
+        if tapID("sidebar.search") {
             shoot("command-palette", portrait: false)
             app.typeText("light")
             Thread.sleep(forTimeInterval: 0.8)
             shoot("command-palette-typed", portrait: false)
-            app.typeText(XCUIKeyboardKey.escape.rawValue)
+            escape()
         }
         for title in ["Dashboard", "Camera", "Controls", "Device", "Explore", "Library", "Settings", "Dashboard", "Controls"] {
             _ = sidebar(title)
@@ -200,7 +233,7 @@ final class FullTourTests: XCTestCase {
         if tap(["I understand"]) { shoot("critical-dashboard-card") }
         if tap(["Emergency stop"]) {
             shoot("emergency-stop-confirm", portrait: false)
-            tap(["Cancel"])
+            escape()
         }
         if sidebar("Device") { shoot("critical-device-attention") }
         if startAPrint() {

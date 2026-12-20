@@ -1,3 +1,4 @@
+import Darwin
 import QuartzCore
 import SwiftUI
 
@@ -35,13 +36,33 @@ final class Perf {
         samples[key, default: []].append(ms)
     }
 
-    /// "key n=3 p50=120 p95=180 max=200; ..." sorted by key.
+    /// The most memory the app has held so far, in megabytes, as the system
+    /// counts it against the app (the figure that gets an app stopped).
+    nonisolated static func peakMemoryMB() -> Double? {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        return Double(info.ledger_phys_footprint_peak) / 1_048_576
+    }
+
+    /// "key n=3 p50=120 p95=180 max=200; ..." sorted by key, then the
+    /// memory peak.
     var summary: String {
+        let memory = Self.peakMemoryMB().map { [String(format: "memory.peak_mb n=1 p50=%.0f p95=%.0f max=%.0f", $0, $0, $0)] } ?? []
+        return (timings + memory).joined(separator: "; ")
+    }
+
+    private var timings: [String] {
         samples.keys.sorted().map { key in
             let v = samples[key]!.sorted()
             let p = { (q: Double) in v[min(v.count - 1, Int(Double(v.count) * q))] }
             return String(format: "%@ n=%d p50=%.0f p95=%.0f max=%.0f", key, v.count, p(0.5), p(0.95), v.last!)
-        }.joined(separator: "; ")
+        }
     }
 
     /// Milliseconds since the process started, for the launch time.

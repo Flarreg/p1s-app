@@ -25,6 +25,7 @@ struct SettingsView: View {
                         NavigationLink(value: group) {
                             Label { Text(group.title) } icon: { SettingsIcon(systemName: group.icon, color: group.color) }
                         }
+                        .accessibilityIdentifier("settings.group.\(group.rawValue)")
                     }
                     row(.about)
                 }
@@ -81,6 +82,7 @@ struct SettingsView: View {
                                 SettingsIcon(systemName: "printer.dotmatrix.filled.and.paper", color: .gray)
                             }
                         }
+                        .accessibilityIdentifier("settings.page.saved")
                     }
                 } header: {
                     if let title = section.title { Text(title) }
@@ -107,8 +109,10 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.page.\(page.rawValue)")
         } else {
             NavigationLink(value: page) { SettingsRowLabel(page: page) }
+                .accessibilityIdentifier("settings.page.\(page.rawValue)")
         }
     }
 }

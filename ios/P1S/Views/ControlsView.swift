@@ -41,6 +41,7 @@ struct ControlsView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("Playground…", systemImage: "sparkles") { router.showPlayground = true }
+                        .accessibilityIdentifier("controls.playground")
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }

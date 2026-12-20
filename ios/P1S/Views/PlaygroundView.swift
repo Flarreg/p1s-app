@@ -136,6 +136,7 @@ struct PlaygroundView: View {
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.pressable)
+        .accessibilityIdentifier("playground.\(tool.rawValue)")
     }
 }
 
