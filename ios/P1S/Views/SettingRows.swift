@@ -65,6 +65,37 @@ extension RegistrySettingsPage where Extra == EmptyView {
     }
 }
 
+/// A page's registry settings as sections, for pages that mix them with
+/// their own controls (Appearance).
+struct RegistryGroups: View {
+    let page: SettingsPage
+    @State private var showAdvanced = false
+
+    var body: some View {
+        let defs = SettingsRegistry.on(page)
+        let basic = defs.filter { !$0.advanced }
+        let advanced = defs.filter(\.advanced)
+        ForEach(Self.groups(basic), id: \.self) { group in
+            Section(group) {
+                ForEach(basic.filter { $0.group == group }) { SettingRow(def: $0) }
+            }
+        }
+        if !advanced.isEmpty {
+            Section {
+                DisclosureGroup("More \(page.title.lowercased()) options", isExpanded: $showAdvanced) {
+                    ForEach(advanced) { SettingRow(def: $0) }
+                }
+            }
+        }
+    }
+
+    static func groups(_ defs: [SettingDef]) -> [String] {
+        var seen: [String] = []
+        for d in defs where !seen.contains(d.group) { seen.append(d.group) }
+        return seen
+    }
+}
+
 /// One setting. The value is read and written straight to UserDefaults
 /// under the setting's key, where the screens that use it read it.
 struct SettingRow: View {

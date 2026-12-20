@@ -297,6 +297,8 @@ struct AmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
     @AppStorage(PrefKey.background) private var style = BackgroundStyle.plain
     @AppStorage(PrefKey.accent) private var accentChoice = AccentChoice.blue
+    @AppStorage(SettingKey.trueBlack) private var trueBlack = false
+    @AppStorage(SettingKey.tintStrength) private var tintStrength = 1.0
 
     init(tint: Color? = nil) {
         self.tint = tint
@@ -306,9 +308,13 @@ struct AmbientBackground: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: .systemGroupedBackground)
+            if trueBlack && scheme == .dark {
+                Color.black
+            } else {
+                Color(uiColor: .systemGroupedBackground)
+            }
             if style == .tinted {
-                LinearGradient(colors: [color.opacity(scheme == .dark ? 0.16 : 0.10), .clear],
+                LinearGradient(colors: [color.opacity((scheme == .dark ? 0.16 : 0.10) * min(max(tintStrength, 0.25), 2)), .clear],
                                startPoint: .top, endPoint: .center)
             }
         }

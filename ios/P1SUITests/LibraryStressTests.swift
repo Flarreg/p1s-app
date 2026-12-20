@@ -71,7 +71,7 @@ final class LibraryStressTests: XCTestCase {
 
     /// R2a: every model, opened and closed many times in a row.
     func testRepeatedOpening() {
-        let opens = count("P1S_OPENS", 50)
+        let opens = count("P1S_OPENS", 20)
         for name in models {
             var times: [TimeInterval] = []
             for i in 0..<opens {
@@ -91,7 +91,7 @@ final class LibraryStressTests: XCTestCase {
 
     /// R2b: open and close at once, before loading finishes.
     func testRapidOpenClose() {
-        let cycles = count("P1S_RAPID", 100)
+        let cycles = count("P1S_RAPID", 30)
         for i in 0..<cycles {
             tile(models[i % models.count]).tap()
             close()

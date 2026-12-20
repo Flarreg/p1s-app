@@ -65,6 +65,19 @@ enum SettingKey {
     static let traceLift = "pref.playground.traceLift"
     static let traceSpeed = "pref.playground.traceSpeed"
     static let musicMaxMinutes = "pref.playground.musicMaxMinutes"
+    // Appearance
+    static let textSize = "pref.look.textSize"
+    static let fontStyle = "pref.look.fontStyle"
+    static let trueBlack = "pref.look.trueBlack"
+    static let tintStrength = "pref.look.tintStrength"
+    static let sidebarBadges = "pref.look.sidebarBadges"
+    static let alertColors = "pref.look.alertColors"
+    static let viewerBackground = "pref.look.viewerBackground"
+    static let viewerGrid = "pref.look.viewerGrid"
+    static let modelColor = "pref.look.modelColor"
+    static let cadEdgeColor = "pref.look.cadEdgeColor"
+    static let cadSelectionColor = "pref.look.cadSelectionColor"
+    static let cadSketchColor = "pref.look.cadSketchColor"
     // Filament and cost
     static let spoolTracking = "pref.filament.spoolTracking"
     static let spoolRollGrams = "pref.filament.rollGrams"
@@ -80,7 +93,7 @@ enum SettingKey {
 }
 
 enum SettingsRegistry {
-    static let all: [SettingDef] = controls + safety + library + cad + general + playground + filament
+    static let all: [SettingDef] = controls + safety + library + cad + general + playground + filament + appearance
 
     static func def(_ key: String) -> SettingDef? { all.first { $0.key == key } }
 
@@ -263,5 +276,64 @@ enum SettingsRegistry {
                    info: "Same for supports. They come out in mixed colours, which is fine since they're removed.",
                    page: .filament, group: "Filament saving", kind: .toggle(false), advanced: true,
                    keywords: ["purge", "flush", "support"]),
+    ]
+
+    static let appearance: [SettingDef] = [
+        SettingDef(key: SettingKey.textSize, title: "Text size",
+                   info: "Makes all text in the app smaller or bigger. Automatic follows iPadOS Settings.",
+                   page: .appearance, group: "Text",
+                   kind: .choice([("system", "Automatic"), ("small", "Smaller"), ("large", "Larger"), ("xlarge", "Largest")], "system"),
+                   keywords: ["font", "size", "big", "small", "zoom", "readable"]),
+        SettingDef(key: SettingKey.fontStyle, title: "Font",
+                   info: "Rounded softens the letters and numbers. Standard is the plain system font.",
+                   page: .appearance, group: "Text",
+                   kind: .choice([("default", "Standard"), ("rounded", "Rounded")], "default"),
+                   keywords: ["typeface", "rounded", "numbers"]),
+        SettingDef(key: SettingKey.trueBlack, title: "Pure black in dark mode",
+                   info: "Uses black behind everything in dark mode, instead of dark grey.",
+                   page: .appearance, group: "Colour", kind: .toggle(false),
+                   keywords: ["oled", "black", "dark", "amoled"]),
+        SettingDef(key: SettingKey.alertColors, title: "Alert colours",
+                   info: "Colour-blind friendly swaps yellow, orange and red for blue, orange and purple on alert badges.",
+                   page: .appearance, group: "Colour",
+                   kind: .choice([("standard", "Standard"), ("safe", "Colour-blind friendly")], "standard"),
+                   keywords: ["color blind", "colorblind", "accessibility", "badge", "red", "green"]),
+        SettingDef(key: SettingKey.tintStrength, title: "Background tint strength",
+                   info: "How strong the colour wash is when Background is set to Tinted.",
+                   page: .appearance, group: "Colour", kind: .number(0.25...2, step: 0.25, unit: "×", 1), advanced: true,
+                   keywords: ["tint", "wash", "background"]),
+        SettingDef(key: SettingKey.sidebarBadges, title: "Badges in the sidebar",
+                   info: "Shows print progress, queue counts and the alert badge next to sidebar items.",
+                   page: .appearance, group: "Sidebar", kind: .toggle(true),
+                   keywords: ["badge", "count", "progress", "sidebar"]),
+        SettingDef(key: SettingKey.viewerBackground, title: "3D view background",
+                   info: "Behind models in the Library, Explore and Print previews. Takes effect next time a 3D view opens.",
+                   page: .appearance, group: "3D views",
+                   kind: .choice([("clear", "Match the app"), ("dark", "Dark"), ("light", "Light")], "clear"),
+                   keywords: ["viewer", "preview", "model", "background", "scene"]),
+        SettingDef(key: SettingKey.viewerGrid, title: "Grid on the plate",
+                   info: "Lines every 32 mm on the build plate, to judge size.",
+                   page: .appearance, group: "3D views", kind: .toggle(true),
+                   keywords: ["grid", "plate", "lines", "bed"]),
+        SettingDef(key: SettingKey.modelColor, title: "Model colour",
+                   info: "Filament uses the colour the file asks for. Grey shows shape best.",
+                   page: .appearance, group: "3D views",
+                   kind: .choice([("filament", "Filament colour"), ("grey", "Grey"), ("accent", "Accent colour")], "filament"),
+                   keywords: ["model", "colour", "color", "preview"]),
+        SettingDef(key: SettingKey.cadEdgeColor, title: "Edges",
+                   info: "The outline drawn along a body's edges in CAD.",
+                   page: .appearance, group: "CAD",
+                   kind: .choice([("dark", "Dark"), ("light", "Light"), ("accent", "Accent colour")], "dark"),
+                   keywords: ["cad", "edge", "outline", "lines"]),
+        SettingDef(key: SettingKey.cadSelectionColor, title: "Selection",
+                   info: "The colour of picked faces, edges and points in CAD.",
+                   page: .appearance, group: "CAD",
+                   kind: .choice([("orange", "Orange"), ("accent", "Accent colour"), ("green", "Green"), ("pink", "Pink")], "orange"),
+                   keywords: ["cad", "select", "highlight", "pick"]),
+        SettingDef(key: SettingKey.cadSketchColor, title: "Sketch lines",
+                   info: "The colour of sketches and their dimensions in CAD.",
+                   page: .appearance, group: "CAD",
+                   kind: .choice([("blue", "Blue"), ("accent", "Accent colour"), ("purple", "Purple"), ("teal", "Teal")], "blue"),
+                   keywords: ["cad", "sketch", "lines", "drawing"]),
     ]
 }

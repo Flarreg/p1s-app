@@ -5,6 +5,8 @@ struct RootView: View {
     @Environment(Router.self) private var router
     @AppStorage(PrefKey.theme) private var theme = AppTheme.system
     @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
+    @AppStorage(SettingKey.textSize) private var textSize = "system"
+    @AppStorage(SettingKey.fontStyle) private var fontStyle = "default"
     @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
     @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
     @State private var dropTargeted = false
@@ -132,6 +134,8 @@ struct RootView: View {
         }
         .tint(accent.color)
         .preferredColorScheme(theme.colorScheme)
+        .modifier(TextSizeChoice(choice: textSize))
+        .fontDesign(fontStyle == "rounded" ? .rounded : nil)
         .background { KeepAwakeController() }
         .background { WatchAlertPresenter() }
         .background { PrintGatePresenter() }
@@ -240,19 +244,20 @@ private struct SidebarRow: View {
     let section: Router.Section
     @Environment(PrinterModel.self) private var model
     @Environment(LibraryModel.self) private var library
+    @AppStorage(SettingKey.sidebarBadges) private var showBadges = true
 
     var body: some View {
         NavigationLink(value: section) {
             Label {
                 HStack {
                     Text(section.title)
-                    if section == .device { AlertBadge() }
+                    if section == .device && showBadges { AlertBadge() }
                 }
             } icon: {
                 Image(systemName: section.icon)
             }
         }
-        .badge(badge)
+        .badge(showBadges ? badge : nil)
     }
 
     private var badge: Text? {
@@ -287,7 +292,7 @@ struct AlertBadge: View {
                     .font(.caption2.weight(.bold))
                 Text("\(alerts.count)").font(.caption.weight(.bold)).monospacedDigit()
             }
-            .foregroundStyle(worst == .minor ? Color.black : Color.white)
+            .foregroundStyle(worst == .minor && SettingsRegistry.string(SettingKey.alertColors) != "safe" ? Color.black : Color.white)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(Self.color(worst), in: Capsule())
@@ -297,10 +302,13 @@ struct AlertBadge: View {
     }
 
     static func color(_ level: AlertLevel) -> Color {
+        // Settings › Appearance › Alert colours: blue, orange and purple
+        // stay apart for the common kinds of colour blindness.
+        let safe = SettingsRegistry.string(SettingKey.alertColors) == "safe"
         switch level {
-        case .minor: .yellow
-        case .serious: .orange
-        case .critical: .red
+        case .minor: return safe ? .blue : .yellow
+        case .serious: return .orange
+        case .critical: return safe ? .purple : .red
         }
     }
 
@@ -468,5 +476,19 @@ struct BannerView: View {
             }
         }
         .animation(.dsPop, value: model.banner?.id)
+    }
+}
+
+/// Settings › Appearance › Text size. Automatic leaves iPadOS in charge.
+private struct TextSizeChoice: ViewModifier {
+    let choice: String
+
+    func body(content: Content) -> some View {
+        switch choice {
+        case "small": content.dynamicTypeSize(.small)
+        case "large": content.dynamicTypeSize(.xLarge)
+        case "xlarge": content.dynamicTypeSize(.xxxLarge)
+        default: content
+        }
     }
 }

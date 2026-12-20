@@ -157,33 +157,43 @@ class PlateStage: NSObject {
     private var target = SCNVector3Zero
     private var distance: Float = 200
 
-    /// The plate's top, a 256 mm square with a line every 32 mm, drawn once.
-    private static let plateTexture: UIImage = {
+    /// The plate's top, a 256 mm square with a line every 32 mm (unless
+    /// Settings › Appearance turns the grid off), drawn once each.
+    private static let plateTexture = plateImage(grid: true)
+    private static let plainPlateTexture = plateImage(grid: false)
+
+    private static func plateImage(grid: Bool) -> UIImage {
         let size = CGSize(width: 512, height: 512)
         return UIGraphicsImageRenderer(size: size).image { ctx in
             UIColor(white: 0.17, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-            UIColor(white: 0.25, alpha: 1).setStroke()
-            let path = UIBezierPath()
-            for i in 1..<8 {
-                let p = CGFloat(i) * 64
-                path.move(to: CGPoint(x: p, y: 0)); path.addLine(to: CGPoint(x: p, y: 512))
-                path.move(to: CGPoint(x: 0, y: p)); path.addLine(to: CGPoint(x: 512, y: p))
+            if grid {
+                UIColor(white: 0.25, alpha: 1).setStroke()
+                let path = UIBezierPath()
+                for i in 1..<8 {
+                    let p = CGFloat(i) * 64
+                    path.move(to: CGPoint(x: p, y: 0)); path.addLine(to: CGPoint(x: p, y: 512))
+                    path.move(to: CGPoint(x: 0, y: p)); path.addLine(to: CGPoint(x: 512, y: p))
+                }
+                path.lineWidth = 1.5
+                path.stroke()
             }
-            path.lineWidth = 1.5
-            path.stroke()
             UIColor(white: 0.32, alpha: 1).setStroke()
             let edge = UIBezierPath(rect: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2))
             edge.lineWidth = 4
             edge.stroke()
         }
-    }()
+    }
 
     func setUp(in view: SCNView, lowPower: Bool) {
         self.view = view
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
-        view.backgroundColor = .clear
+        switch SettingsRegistry.string(SettingKey.viewerBackground) {
+        case "dark": view.backgroundColor = UIColor(white: 0.09, alpha: 1)
+        case "light": view.backgroundColor = UIColor(white: 0.93, alpha: 1)
+        default: view.backgroundColor = .clear
+        }
         view.scene = scene
         view.antialiasingMode = lowPower ? .multisampling2X : .multisampling4X
         // 30 frames a second in Low Power Mode or the app's battery saver:
@@ -299,7 +309,7 @@ class PlateStage: NSObject {
         let box = SCNBox(width: 256, height: 256, length: 2, chamferRadius: 0)
         let top = SCNMaterial()
         top.lightingModel = .lambert
-        top.diffuse.contents = plateTexture
+        top.diffuse.contents = SettingsRegistry.bool(SettingKey.viewerGrid) ? plateTexture : plainPlateTexture
         top.diffuse.mipFilter = .linear
         let side = SCNMaterial()
         side.lightingModel = .lambert

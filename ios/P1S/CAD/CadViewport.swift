@@ -207,7 +207,7 @@ struct CadViewport: UIViewRepresentable {
                     // Edges 1.5 points wide, dark on light bodies in both
                     // appearances, so outlines read at any zoom.
                     let lines = Self.wideLines(m.edgePoints, idx)
-                    let lm = Self.lineMaterial(UIColor(white: 0.12, alpha: 0.9), width: CGFloat(SettingsRegistry.double(SettingKey.cadEdgeWidth)))
+                    let lm = Self.lineMaterial(Self.edgeColor, width: CGFloat(SettingsRegistry.double(SettingKey.cadEdgeWidth)))
                     lines.materials = [lm]
                     materials.append(lm)
                     let ln = SCNNode(geometry: lines)
@@ -353,7 +353,7 @@ struct CadViewport: UIViewRepresentable {
             guard selection != lastSelection else { return }
             lastSelection = selection
             highlightNode.childNodes.forEach { $0.removeFromParentNode() }
-            let accent = UIColor.systemOrange
+            let accent = Self.selectionColor
             let diag = scene.bounds.map { Float(simd_length($0.max - $0.min)) } ?? 100
             for pick in selection {
                 switch pick {
@@ -674,7 +674,37 @@ struct CadViewport: UIViewRepresentable {
 
         /// Sketches are drawn in one colour everywhere, apart from bodies
         /// (grey) and the selection (orange).
-        static let sketchColor = UIColor.systemBlue
+        /// Colours from Settings › Appearance › CAD.
+        static var sketchColor: UIColor {
+            switch SettingsRegistry.string(SettingKey.cadSketchColor) {
+            case "accent": accentUIColor
+            case "purple": .systemPurple
+            case "teal": .systemTeal
+            default: .systemBlue
+            }
+        }
+
+        static var edgeColor: UIColor {
+            switch SettingsRegistry.string(SettingKey.cadEdgeColor) {
+            case "light": UIColor(white: 0.92, alpha: 0.95)
+            case "accent": accentUIColor
+            default: UIColor(white: 0.12, alpha: 0.9)
+            }
+        }
+
+        static var selectionColor: UIColor {
+            switch SettingsRegistry.string(SettingKey.cadSelectionColor) {
+            case "accent": accentUIColor
+            case "green": .systemGreen
+            case "pink": .systemPink
+            default: .systemOrange
+            }
+        }
+
+        private static var accentUIColor: UIColor {
+            let raw = UserDefaults.standard.string(forKey: PrefKey.accent) ?? ""
+            return UIColor((AccentChoice(rawValue: raw) ?? .blue).color)
+        }
 
         /// Line segments as thin ribbons that a shader widens to a fixed
         /// width on screen, since Metal draws lines one pixel wide. Each

@@ -428,6 +428,14 @@ struct ModelPreview: View {
     /// The filament colour when the file says it, lifted a little when it's
     /// too dark to see shading on; otherwise a neutral grey.
     static func color(_ s: ModelShape, scheme: ColorScheme) -> UIColor {
+        let grey = UIColor(white: scheme == .dark ? 0.72 : 0.78, alpha: 1)
+        switch SettingsRegistry.string(SettingKey.modelColor) {
+        case "grey": return grey
+        case "accent":
+            let raw = UserDefaults.standard.string(forKey: PrefKey.accent) ?? ""
+            return UIColor((AccentChoice(rawValue: raw) ?? .blue).color)
+        default: break
+        }
         // RRGGBB; an RRGGBBAA colour from a slicer keeps its first six digits.
         guard let hex = s.colorHex?.prefix(6), hex.count == 6, let v = UInt32(hex, radix: 16) else {
             return UIColor(white: scheme == .dark ? 0.72 : 0.78, alpha: 1)

@@ -621,6 +621,7 @@ private struct AppearanceSettings: View {
     @AppStorage(PrefKey.motion) private var motion = MotionLevel.full
     @AppStorage(PrefKey.haptics) private var haptics = true
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var revision = 0
 
     var body: some View {
         Form {
@@ -676,12 +677,17 @@ private struct AppearanceSettings: View {
                      : "Reduced keeps fan icons still and stops the pulse on the live camera dot. Haptics are the taps you feel when a print starts, finishes or fails.")
             }
 
+            RegistryGroups(page: .appearance)
+                .id(revision)
+
             Section {
                 Button("Restore appearance defaults") {
                     for key in [PrefKey.theme, PrefKey.accent, PrefKey.background, PrefKey.surface,
                                 PrefKey.density, PrefKey.motion, PrefKey.haptics] {
                         UserDefaults.standard.removeObject(forKey: key)
                     }
+                    SettingsRegistry.reset(SettingsRegistry.on(.appearance))
+                    revision += 1
                 }
             }
         }
