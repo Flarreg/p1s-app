@@ -551,26 +551,37 @@ private struct CameraPanel: View {
             }
             .buttonStyle(.borderless)
         } content: {
-            ZStack(alignment: .topLeading) {
-                Color.black
-                if let image = model.cameraImage, model.cameraRunning {
-                    Image(uiImage: image).resizable().scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .transition(.opacity)
-                    LiveBadge().padding(10)
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "video.slash").font(.title2)
-                        Text(model.cameraMessage ?? "Camera off")
-                            .font(.subheadline).multilineTextAlignment(.center).padding(.horizontal)
+            if model.cameraRunning {
+                ZStack(alignment: .topLeading) {
+                    Color.black
+                    if let image = model.cameraImage {
+                        Image(uiImage: image).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .transition(.opacity)
+                        LiveBadge().padding(10)
+                    } else {
+                        ProgressView().tint(.white)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .foregroundStyle(.white.opacity(0.7))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .transition(.opacity)
+            } else {
+                // Off, the camera is a short row rather than a large black
+                // box that pushes everything else down.
+                HStack(spacing: 10) {
+                    Image(systemName: "video.slash").foregroundStyle(.secondary)
+                    Text(model.cameraMessage ?? "Camera off")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .transition(.opacity)
             }
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .animation(.dsSpring, value: model.cameraRunning)
         }
+        .animation(.dsSpring, value: model.cameraRunning)
         // Decoding frames nobody sees costs battery: stop when the dashboard
         // goes away, unless another screen has the camera by then.
         .onDisappear { model.stopCamera(owner: id) }

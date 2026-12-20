@@ -156,7 +156,7 @@ struct CadView: View {
             .padding(.top, 4)
         }
         .padding(24)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentSurface(in: DS.card)
         .transition(.opacity)
     }
 

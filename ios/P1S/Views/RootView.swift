@@ -55,6 +55,9 @@ struct RootView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    // The selected row already shows where you are; the
+                    // keyboard focus box on top of it only doubled the outline.
+                    .focusEffectDisabled()
                     .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
                     .dsHaptic(.selection, trigger: router.section)
                     .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
