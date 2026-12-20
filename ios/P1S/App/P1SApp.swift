@@ -11,6 +11,9 @@ struct P1SApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // Time before any of the app's own code runs (loading the binary
+        // and its frameworks), for the speed tests.
+        if Perf.enabled, let ms = Perf.sinceProcessStart() { Perf.shared.add("launch.beforeMain", ms) }
         Diagnostics.shared.start()
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-UITestReset") { LibraryModel.resetForUITests() }

@@ -71,7 +71,11 @@ final class Diagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Sendabl
         setForeground(true)
         note("Launched, version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
         MXMetricManager.shared.add(self)
-        didReceive(MXMetricManager.shared.pastDiagnosticPayloads)
+        // Earlier crash reports are written out off the main thread, so a
+        // pile of them never slows the launch.
+        DispatchQueue.global(qos: .utility).async { [self] in
+            didReceive(MXMetricManager.shared.pastDiagnosticPayloads)
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
                                                object: nil, queue: nil) { [weak self] _ in
             self?.note("Memory warning from iPadOS")

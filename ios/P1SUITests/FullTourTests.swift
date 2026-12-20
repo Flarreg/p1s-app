@@ -28,7 +28,7 @@ final class FullTourTests: XCTestCase {
         for (orientation, label) in turns {
             XCUIDevice.shared.orientation = orientation
             Thread.sleep(forTimeInterval: 1.0)
-            let shot = XCTAttachment(screenshot: app.screenshot())
+            let shot = uprightScreenshot(app)
             shot.name = "\(label)-\(name)"
             shot.lifetime = .keepAlways
             add(shot)

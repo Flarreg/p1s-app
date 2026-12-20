@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Pictures of every main screen in landscape and portrait, kept with the
@@ -22,7 +23,7 @@ final class ScreenTourTests: XCTestCase {
         for (orientation, label) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait")] {
             XCUIDevice.shared.orientation = orientation
             Thread.sleep(forTimeInterval: 1.2)
-            let shot = XCTAttachment(screenshot: app.screenshot())
+            let shot = uprightScreenshot(app)
             shot.name = "\(label)-\(name)"
             shot.lifetime = .keepAlways
             add(shot)
@@ -105,4 +106,17 @@ func printPerf(_ app: XCUIApplication) {
         return
     }
     for part in text.components(separatedBy: "; ") { print("METRIC app \(part)") }
+}
+
+/// A screenshot redrawn upright, with no orientation flag left in the file.
+/// Landscape screenshots otherwise carry a rotation tag that viewers and the
+/// JPEG step apply a second time, which turned and cropped them.
+func uprightScreenshot(_ app: XCUIApplication) -> XCTAttachment {
+    let image = app.screenshot().image
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let upright = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+        image.draw(in: CGRect(origin: .zero, size: image.size))
+    }
+    return XCTAttachment(image: upright)
 }
