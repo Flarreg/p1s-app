@@ -69,6 +69,7 @@ struct ModelViewer: UIViewRepresentable {
         let t0 = CACurrentMediaTime()
         context.coordinator.build(in: view, shape: shape, color: color, lowPower: lowPower)
         Perf.shared.add("viewer.build", (CACurrentMediaTime() - t0) * 1000)
+        FrameWatch.mark("open", "viewMade")
         if Perf.enabled { view.delegate = context.coordinator }
         context.coordinator.lastCommand = command
         context.coordinator.lastSnapshot = snapshotID
@@ -105,7 +106,10 @@ struct ModelViewer: UIViewRepresentable {
         func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
             guard !firstFrameSeen else { return }
             firstFrameSeen = true
-            Task { @MainActor in Perf.shared.end(prefix: "open.") }
+            Task { @MainActor in
+                Perf.shared.end(prefix: "open.")
+                FrameWatch.mark("open", "firstFrame")
+            }
         }
 
         func build(in view: SCNView, shape: ModelShape, color: UIColor, lowPower: Bool) {

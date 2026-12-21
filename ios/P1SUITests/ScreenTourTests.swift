@@ -12,7 +12,7 @@ final class ScreenTourTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-UITestReset", "-UITestSeed", "-UITestPerf",
                                "-pref.demo.active", "<true/>",
-                               "-pref.sidebar.start", "dashboard", "-pref.theme", "system"]
+                               "-pref.sidebar.start", "dashboard", "-UITestThemeHook"]
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         // Give the demo printer a moment to connect and report.
@@ -33,16 +33,16 @@ final class ScreenTourTests: XCTestCase {
         for (orientation, label) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait")] {
             XCUIDevice.shared.orientation = orientation
             Thread.sleep(forTimeInterval: 1.2)
-            // Light and dark, by the simulator's appearance.
+            // Light and dark, switched inside the app (see TestThemeHook).
             for (mode, modeName) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
-                XCUIDevice.shared.appearance = mode
+                setAppTheme(dark: mode == .dark)
                 Thread.sleep(forTimeInterval: 0.7)
                 let shot = uprightScreenshot(app)
                 shot.name = "\(label)-\(modeName)-\(name)"
                 shot.lifetime = .keepAlways
                 add(shot)
             }
-            XCUIDevice.shared.appearance = .light
+            setAppTheme(dark: true)
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 1.0)
@@ -56,6 +56,13 @@ final class ScreenTourTests: XCTestCase {
             if row.waitForExistence(timeout: 2), row.isHittable {
                 row.tap()
                 Thread.sleep(forTimeInterval: 1.5)
+                // A tap that lands during a busy frame can be dropped: tap
+                // again if the row didn't become the selected one.
+                let cell = app.collectionViews.firstMatch.cells.containing(.staticText, identifier: title).firstMatch
+                if cell.exists, !cell.isSelected, row.isHittable {
+                    row.tap()
+                    Thread.sleep(forTimeInterval: 1.5)
+                }
                 return true
             }
             let button = app.buttons[title]
@@ -129,4 +136,14 @@ func printPerf(_ app: XCUIApplication) {
 /// landscape pictures came out cut off; the screen's own picture doesn't.
 func uprightScreenshot(_ app: XCUIApplication) -> XCTAttachment {
     XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+}
+
+/// Switches the app under test to light or dark. The simulator's own
+/// appearance switch doesn't reach the app on the test Macs, so the app
+/// listens for a Darwin notification instead (TestThemeHook, enabled by
+/// -UITestThemeHook).
+func setAppTheme(dark: Bool) {
+    let name = dark ? "app.p1s.control.test.theme.dark" : "app.p1s.control.test.theme.light"
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         CFNotificationName(name as CFString), nil, nil, true)
 }

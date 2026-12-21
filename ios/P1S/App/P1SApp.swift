@@ -31,6 +31,7 @@ struct P1SApp: App {
         Self.mark("launch.explore")
         if args.contains("-UITestSeed") { library.seedForUITests() }
         if args.contains("-UITestNewDesign") { CadStore.shared.newDocument() }
+        if args.contains("-UITestThemeHook") { TestThemeHook.install() }
     }
 
     /// Speed tests: milliseconds since the process started, at a step of the launch.
@@ -157,6 +158,7 @@ final class Router {
             if section != oldValue, Perf.enabled {
                 sectionChangedAt = CACurrentMediaTime()
                 FrameWatch.watch("screen")
+                if let section { FrameWatch.watch("screen.\(section.rawValue)") }
             }
         }
     }
@@ -269,6 +271,25 @@ final class Router {
             case .device: "wrench.and.screwdriver"
             case .settings: "gearshape"
             }
+        }
+    }
+}
+
+
+/// UI tests only: the test runner switches the app between light and dark
+/// with a Darwin notification, because the simulator's own appearance
+/// switch doesn't reach the app on the test Macs.
+enum TestThemeHook {
+    static let light = "app.p1s.control.test.theme.light"
+    static let dark = "app.p1s.control.test.theme.dark"
+
+    static func install() {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        for name in [light, dark] {
+            CFNotificationCenterAddObserver(center, nil, { _, _, name, _, _ in
+                let value = (name?.rawValue as String?)?.hasSuffix(".dark") == true ? "dark" : "light"
+                DispatchQueue.main.async { UserDefaults.standard.set(value, forKey: PrefKey.theme) }
+            }, name as CFString, nil, .deliverImmediately)
         }
     }
 }

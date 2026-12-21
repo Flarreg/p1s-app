@@ -257,8 +257,18 @@ final class PrinterModel {
     // MARK: Connection
 
     func connect(_ newSettings: PrinterSettings) {
+        // Reconnecting to the same printer keeps the saved status on screen
+        // until the first live report, instead of flashing the waiting page.
+        let oldKey = cacheKey
+        let kept = statusIsCached ? (status, cachedAt) : nil
         disconnect()
         settings = newSettings
+        if let kept, let saved = kept.0, oldKey != nil, oldKey == cacheKey {
+            status = saved
+            statusIsCached = true
+            cachedAt = kept.1
+            updateMenuFacts()
+        }
         do {
             let session = try PrinterSession(settings: newSettings)
             let bridge = ObserverBridge(model: self)

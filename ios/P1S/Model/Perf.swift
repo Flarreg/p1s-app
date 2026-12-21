@@ -224,17 +224,33 @@ final class FrameWatch: NSObject {
     private var last: CFTimeInterval = 0
     private var worst: CFTimeInterval = 0
     private var hitches = 0
+    private var worstAt: CFTimeInterval = 0
     private let tag: String
+    private let start: CFTimeInterval
     private let until: CFTimeInterval
+    /// When the latest watch of each tag began, for `mark`.
+    private static var starts: [String: CFTimeInterval] = [:]
 
     private init(tag: String, seconds: Double) {
         self.tag = tag
-        until = CACurrentMediaTime() + seconds
+        start = CACurrentMediaTime()
+        until = start + seconds
+        // The first frame counts from the tap, so work done right after it
+        // shows up as a long frame too.
+        last = start
+    }
+
+    /// Records how long after the latest `watch(tag)` a step happened, so a
+    /// long frame can be matched to the step that caused it.
+    static func mark(_ tag: String, _ step: String) {
+        guard Perf.enabled, let start = starts[tag] else { return }
+        Perf.shared.add("frames.\(tag).at.\(step)", (CACurrentMediaTime() - start) * 1000)
     }
 
     static func watch(_ tag: String, seconds: Double = 1.2) {
         guard Perf.enabled else { return }
         let w = FrameWatch(tag: tag, seconds: seconds)
+        starts[tag] = w.start
         let link = CADisplayLink(target: w, selector: #selector(tick(_:)))
         link.add(to: .main, forMode: .common)
         w.link = link
@@ -246,7 +262,7 @@ final class FrameWatch: NSObject {
         let expected = max(link.targetTimestamp - link.timestamp, 1.0 / 120)
         if last > 0 {
             let gap = now - last
-            worst = max(worst, gap)
+            if gap > worst { worst = gap; worstAt = last - start }
             if gap > expected * 1.5 { hitches += 1 }
         }
         last = now
@@ -254,6 +270,7 @@ final class FrameWatch: NSObject {
             link.invalidate()
             Perf.shared.add("frames.\(tag).worst_ms", worst * 1000)
             Perf.shared.add("frames.\(tag).hitches", Double(hitches))
+            Perf.shared.add("frames.\(tag).worst_starts_ms", worstAt * 1000)
             Self.active.removeAll { $0 === self }
         }
     }

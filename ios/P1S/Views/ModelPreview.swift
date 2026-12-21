@@ -117,7 +117,10 @@ struct ModelPreview: View {
             .frame(height: height)
             .background(Color.primary.opacity(0.04), in: DS.tile)
             .clipShape(DS.tile)
-            .task(id: source.key) { await load() }
+            .task(id: source.key) {
+                FrameWatch.mark("open", "sheet")
+                await load()
+            }
             .onChange(of: mode) { _, new in
                 if new == .layers { Task { await loadPath() } }
             }
@@ -348,6 +351,7 @@ struct ModelPreview: View {
 
         if let hit = cached {
             state = .shape(hit)
+            FrameWatch.mark("open", "loaded")
             startHint()
             return
         }
@@ -360,6 +364,7 @@ struct ModelPreview: View {
             Diagnostics.shared.note("Preview: shape ready, \(shape.triangleCount) triangles, \(shape.vertexCount) corners")
             ShapeCache.shared.insert(shape, for: key)
             state = .shape(shape)
+            FrameWatch.mark("open", "loaded")
             startHint()
         case .success(nil):
             Diagnostics.shared.note("Preview: no shape in the file")
