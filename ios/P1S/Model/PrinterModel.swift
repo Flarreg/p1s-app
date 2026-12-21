@@ -14,6 +14,13 @@ import UIKit
 final class PrinterModel {
     private(set) var settings: PrinterSettings?
     private(set) var status: StatusSnapshot?
+    /// True while `status` is the copy saved at the last run, shown at
+    /// launch until the printer answers (as Discord draws the last screen
+    /// first). Nothing acts on a saved status.
+    private(set) var statusIsCached = false
+    /// When the saved status was written.
+    private(set) var cachedAt: Date?
+    @ObservationIgnored private var lastCacheSave = Date.distantPast
 
     /// The few status facts the app's menus show. Kept apart from `status`
     /// and only assigned when they change, so the menu bar isn't rebuilt on
@@ -124,6 +131,48 @@ final class PrinterModel {
             Task { @MainActor in self?.networkChanged(online: online) }
         }
         pathMonitor.start(queue: DispatchQueue(label: "p1s.network"))
+        loadCachedStatus()
+    }
+
+    // MARK: Saved status
+
+    private var cacheKey: String? {
+        if Prefs.demoActive { return "demo" }
+        guard let serial = settings?.serial, !serial.isEmpty else { return nil }
+        return serial
+    }
+
+    private static func cacheURL(_ key: String) -> URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        let safe = key.filter { $0.isLetter || $0.isNumber }
+        return base.appendingPathComponent("status-\(safe.isEmpty ? "printer" : safe).json")
+    }
+
+    /// Shows the last saved report straight away, marked as saved, so the
+    /// first screen has something real on it before the printer answers.
+    private func loadCachedStatus() {
+        guard status == nil, let key = cacheKey, let url = Self.cacheURL(key),
+              let data = try? Data(contentsOf: url),
+              let saved = statusFromCache(bytes: data), saved.hasData else { return }
+        status = saved
+        statusIsCached = true
+        cachedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        updateMenuFacts()
+    }
+
+    /// Writes the printer's latest full report for the next launch. Done at
+    /// most once a minute while reports come in, and when the app goes to
+    /// the background.
+    func saveStatusCache(force: Bool = false) {
+        guard !statusIsCached, status != nil, let session, let key = cacheKey, let url = Self.cacheURL(key) else { return }
+        guard force || Date().timeIntervalSince(lastCacheSave) > 60 else { return }
+        lastCacheSave = Date()
+        let data = session.statusCache()
+        guard !data.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     private func networkChanged(online: Bool) {
@@ -264,6 +313,7 @@ final class PrinterModel {
         session = nil
         observer = nil
         status = nil
+        statusIsCached = false
         updateMenuFacts()
         connection = .closed
         // Nothing from the old printer carries over to the next one.
@@ -321,6 +371,13 @@ final class PrinterModel {
         // Detection sees every report, repeats included: they are what
         // tells it a layer has stalled.
         watchStatus(snapshot)
+        // The first live report replaces the saved one, even if it's equal.
+        if statusIsCached {
+            statusIsCached = false
+            cachedAt = nil
+            status = nil
+        }
+        defer { saveStatusCache() }
         // The printer repeats its full report about once a second even when
         // nothing moved. Assigning an equal value would still invalidate
         // every view that reads `status`, so identical reports stop here.

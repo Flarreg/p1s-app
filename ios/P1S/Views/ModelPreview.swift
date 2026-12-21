@@ -233,7 +233,7 @@ struct ModelPreview: View {
         .pickerStyle(.segmented)
         .frame(width: 200)
         .padding(4)
-        .glassSurface(in: Capsule(), interactive: true)
+        .glassSurface(in: Capsule())
     }
 
     private func overlay(_ shape: ModelShape) -> some View {
@@ -294,7 +294,7 @@ struct ModelPreview: View {
         }
         .font(.body.weight(.medium))
         .foregroundStyle(.primary)
-        .glassSurface(in: Capsule(), interactive: true)
+        .glassSurface(in: Capsule())
     }
 
     @ViewBuilder private func fallback(message: String) -> some View {

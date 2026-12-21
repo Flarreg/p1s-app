@@ -30,9 +30,12 @@ struct DashboardView: View {
         let _ = Perf.shared.count("dashboard.body")
         ScrollView {
             if let s = model.status, s.hasData {
+                let _ = Perf.shared.markOnce("launch.firstContent")
                 VStack(alignment: .leading, spacing: density.sectionGap) {
                     CriticalAlertCard()
+                    if model.statusIsCached { SavedStatusNote(at: model.cachedAt) }
                     JobHeader(status: s, following: $following)
+                        .disabled(model.statusIsCached)
                     let _ = AlertCenter.shared.revision
                     let lesser = AlertCenter.shared.alerts.filter { $0.level != .critical }
                     if !lesser.isEmpty || s.errorCode != nil {
@@ -40,6 +43,10 @@ struct DashboardView: View {
                             .transition(.opacity)
                     }
                     columns(s)
+                        // Nothing acts on a saved status: the controls wait
+                        // for the printer's first live report.
+                        .disabled(model.statusIsCached)
+                        .opacity(model.statusIsCached ? 0.75 : 1)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
@@ -144,6 +151,24 @@ struct DashboardView: View {
 
     private var twoColumns: Bool {
         !(sizeClass == .compact || !(showCamera || showAMS) || width < 780)
+    }
+}
+
+/// Says the Dashboard shows the status saved at the last run, while the
+/// app reaches the printer.
+private struct SavedStatusNote: View {
+    let at: Date?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(at.map { "Last status from \($0.formatted(.relative(presentation: .named))). Connecting to the printer…" }
+                 ?? "Last saved status. Connecting to the printer…")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

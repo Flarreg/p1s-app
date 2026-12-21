@@ -772,6 +772,17 @@ impl PrinterSession {
         StatusSnapshot::from_status(&self.printer.current_status())
     }
 
+    /// The printer's last full report as JSON, for the app to keep and show
+    /// at the next launch before the printer answers. Empty before the
+    /// first report.
+    pub fn status_cache(&self) -> Vec<u8> {
+        let raw = self.printer.raw_status().borrow().clone();
+        if raw.is_null() || raw.as_object().is_some_and(|o| o.is_empty()) {
+            return Vec::new();
+        }
+        serde_json::to_vec(&*raw).unwrap_or_default()
+    }
+
     pub fn connection(&self) -> ConnectionState {
         (&*self.printer.connection().borrow()).into()
     }
@@ -1118,5 +1129,35 @@ mod tests {
         assert_eq!(sanitize_file_name(".3mf"), "print.3mf");
         assert_eq!(sanitize_file_name("???.3mf"), "print.3mf");
         assert_eq!(sanitize_file_name(".hidden.3mf"), "hidden.3mf");
+    }
+}
+
+/// A status saved with [`PrinterSession::status_cache`], read back. `None`
+/// when the bytes aren't a saved report.
+#[uniffi::export]
+pub fn status_from_cache(bytes: Vec<u8>) -> Option<StatusSnapshot> {
+    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    if !v.is_object() {
+        return None;
+    }
+    let status = bambu_proto::PrinterStatus::from_value(&v);
+    Some(StatusSnapshot::from_status(&status))
+}
+
+#[cfg(test)]
+mod status_cache_tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_report_reads_back() {
+        let s = status_from_cache(br#"{"nozzle_temper": 212.0, "gcode_state": "IDLE"}"#.to_vec()).unwrap();
+        assert_eq!(s.nozzle_temp, Some(212.0));
+    }
+
+    #[test]
+    fn anything_else_is_none() {
+        assert!(status_from_cache(b"not json".to_vec()).is_none());
+        assert!(status_from_cache(b"[1, 2]".to_vec()).is_none());
+        assert!(status_from_cache(Vec::new()).is_none());
     }
 }

@@ -180,7 +180,7 @@ struct LayerPreview: View {
         .padding(.horizontal, 6)
         .padding(.top, 2)
         .foregroundStyle(.primary)
-        .glassSurface(in: DS.tile, interactive: true)
+        .glassSurface(in: DS.tile)
     }
 
     /// How long each stretch of layers takes, as bars: tall bars are slow

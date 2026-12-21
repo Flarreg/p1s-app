@@ -607,7 +607,7 @@ struct BannerView: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .glassSurface(in: Capsule(), tint: banner.isError ? Color.red.opacity(0.3) : nil, interactive: true)
+                .glassSurface(in: Capsule(), tint: banner.isError ? Color.red.opacity(0.3) : nil)
                 .padding(.top, 8)
                 .padding(.horizontal)
                 .id(banner.id)

@@ -135,6 +135,7 @@ struct P1SApp: App {
             case .background:
                 Diagnostics.shared.setForeground(false)
                 model.suspendCamera()
+                model.saveStatusCache(force: true)
                 // A removal waiting to be undone is deleted now: the app
                 // may not come back.
                 library.commitPendingRemovals()

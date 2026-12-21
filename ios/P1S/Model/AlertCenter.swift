@@ -75,7 +75,9 @@ final class AlertCenter {
             MaintenanceDue(id: item.id, title: item.title, why: item.detail,
                            intervalHours: item.intervalHours, hoursLeft: store.hoursLeft(item))
         }
-        let inputs = Inputs(status: printer?.status, revision: revision, due: due,
+        // A status saved at the last run isn't the printer now: no alerts from it.
+        let live = printer?.statusIsCached == true ? nil : printer?.status
+        let inputs = Inputs(status: live, revision: revision, due: due,
                             spools: SpoolStore.shared.levels, thresholds: thresholds, demo: demoAlerts)
         if let memo, memo.inputs == inputs { return memo.alerts }
         let all = evaluateAlerts(status: inputs.status, maintenance: due, thresholds: inputs.thresholds, demo: inputs.demo)
