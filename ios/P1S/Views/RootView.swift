@@ -57,7 +57,7 @@ struct RootView: View {
                                 // Collapsible, as in Files and Mail; a collapsed
                                 // group stays open while one of its screens shows.
                                 Section(isExpanded: expanded(group)) {
-                                    ForEach(rows) { SidebarRow(section: $0) }
+                                    ForEach(rows) { SidebarRow(section: $0, current: router.section == $0) }
                                     // The Playground opens over the app, so it's a
                                     // button rather than a screen of its own.
                                     if group == .printer {
@@ -83,7 +83,7 @@ struct RootView: View {
                     // under the footer.
                     .onChange(of: router.section) { _, section in
                         guard let section else { return }
-                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section) }
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section.id) }
                     }
                     }
                     .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
@@ -403,12 +403,13 @@ private struct PrintsView: View {
 /// status report and only the queue row when the queue changes.
 private struct SidebarRow: View {
     let section: Router.Section
+    /// Passed in rather than read from the router here, so a screen change
+    /// updates only the two rows whose look changes. Reading the router in
+    /// every row made the sidebar list re-lay out all its rows each time.
+    let current: Bool
     @Environment(PrinterModel.self) private var model
     @Environment(LibraryModel.self) private var library
-    @Environment(Router.self) private var router
     @AppStorage(SettingKey.sidebarBadges) private var showBadges = true
-
-    private var current: Bool { router.section == section }
     /// Counts the times this row was picked, so only the picked icon moves.
     @State private var picks = 0
 
@@ -442,7 +443,9 @@ private struct SidebarRow: View {
     private var badge: Text? {
         switch section {
         case .dashboard:
-            guard let s = model.status, s.jobActive, let percent = s.percent else { return nil }
+            // From the menu facts, which change only when the percentage
+            // does, not with every report from the printer.
+            guard let percent = model.menuFacts.percent else { return nil }
             return Text("\(percent)%").monospacedDigit()
         case .queue:
             let waiting = library.queue.filter { $0.state == .waiting }.count

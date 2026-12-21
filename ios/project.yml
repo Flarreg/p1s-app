@@ -16,6 +16,9 @@ targets:
     platform: iOS
     scheme:
       testTargets: [P1SUITests]
+      # The UI tests time the app; the checker's hooks on every UIKit call
+      # made those timings slower than the app is for a person.
+      disableMainThreadChecker: true
     sources:
       - path: P1S
       # The C++ layer over OpenCascade for the CAD tab.

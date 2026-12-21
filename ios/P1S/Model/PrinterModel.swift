@@ -29,12 +29,15 @@ final class PrinterModel {
         var lightOn: Bool?
         var paused = false
         var jobActive = false
+        /// Print progress while a job runs, for the sidebar's badge.
+        var percent: UInt8?
     }
     private(set) var menuFacts = MenuFacts()
 
     private func updateMenuFacts() {
         let facts = MenuFacts(lightOn: status?.chamberLight, paused: status?.state == .paused,
-                              jobActive: status?.jobActive ?? false)
+                              jobActive: status?.jobActive ?? false,
+                              percent: status?.jobActive == true ? status?.percent : nil)
         if facts != menuFacts { menuFacts = facts }
     }
     private(set) var connection: ConnectionState = .closed
