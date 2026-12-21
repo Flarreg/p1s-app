@@ -197,11 +197,20 @@ struct LibraryView: View {
         .onChange(of: router.openModelID, initial: true) { _, id in
             guard let id else { return }
             router.openModelID = nil
+            if id == Router.firstModel {
+                selected = library.models.first
+                return
+            }
             if !library.models.contains(where: { $0.id == id }) {
                 library.query = SmartSearchState()
                 library.favoritesOnly = false
             }
             selected = library.models.first { $0.id == id }
+        }
+        .onChange(of: router.closeModel) { _, close in
+            guard close else { return }
+            router.closeModel = false
+            selected = nil
         }
         .onChange(of: router.importModel, initial: true) { _, open in
             guard open else { return }

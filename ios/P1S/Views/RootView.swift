@@ -153,6 +153,7 @@ struct RootView: View {
             Task { @MainActor in if let ms = Perf.sinceProcessStart() { Perf.shared.add("launch", ms) } }
             Perf.shared.measureIdle()
         }
+        .task { await selfTour() }
         .task { await applyTestConditions() }
         .overlay(alignment: .top) {
             if router.showPalette && model.isConfigured {
@@ -262,6 +263,34 @@ struct RootView: View {
                 router.printsTab = .history
                 router.section = .queue
             }
+        }
+    }
+
+    /// Speed tests only (-UITestSelfTour): the app switches screens by
+    /// itself, twice round, then opens the first library model twice, while
+    /// the test runner sleeps. The frame timings then show the app's own
+    /// cost, without the runner's taps and element lookups on the main
+    /// thread. Tags start with self1. (first visit) and self2. (second).
+    private func selfTour() async {
+        guard Perf.enabled, ProcessInfo.processInfo.arguments.contains("-UITestSelfTour") else { return }
+        try? await Task.sleep(for: .seconds(6))
+        let order: [Router.Section] = [.camera, .controls, .device, .explore, .library, .cad, .queue, .files, .settings, .dashboard]
+        for pass in 1...2 {
+            Router.watchPrefix = "self\(pass)."
+            for section in order {
+                router.section = section
+                try? await Task.sleep(for: .seconds(1.6))
+            }
+        }
+        Router.watchPrefix = ""
+        router.section = .library
+        try? await Task.sleep(for: .seconds(2))
+        for pass in 1...2 {
+            FrameWatch.watch("self\(pass).open", seconds: 1.5)
+            router.openModelID = Router.firstModel
+            try? await Task.sleep(for: .seconds(3))
+            router.closeModel = true
+            try? await Task.sleep(for: .seconds(1.5))
         }
     }
 

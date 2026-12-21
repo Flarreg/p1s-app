@@ -29,6 +29,17 @@ final class ScreenTourTests: XCTestCase {
         printPerf(app)
     }
 
+    /// The app switches screens and opens a model by itself while this
+    /// test only waits, so the frame timings leave out the test runner's
+    /// own work on the app's main thread.
+    func testSelfTour() {
+        app.terminate()
+        app.launchArguments.append("-UITestSelfTour")
+        app.launch()
+        Thread.sleep(forTimeInterval: 58)
+        printPerf(app)
+    }
+
     private func shoot(_ name: String) {
         for (orientation, label) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait")] {
             XCUIDevice.shared.orientation = orientation

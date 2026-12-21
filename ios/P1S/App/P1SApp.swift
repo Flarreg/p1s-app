@@ -158,10 +158,13 @@ final class Router {
             if section != oldValue, Perf.enabled {
                 sectionChangedAt = CACurrentMediaTime()
                 FrameWatch.watch("screen")
-                if let section { FrameWatch.watch("screen.\(section.rawValue)") }
+                if let section { FrameWatch.watch("\(Self.watchPrefix)screen.\(section.rawValue)") }
             }
         }
     }
+    /// Speed tests: put in front of the per-screen frame tags, so a switch
+    /// the app makes by itself is told apart from a test runner's tap.
+    static var watchPrefix = ""
     /// When the screen last changed, for the speed tests' screen timings.
     @ObservationIgnored var sectionChangedAt: CFTimeInterval = 0
     var incomingFile: URL?
@@ -176,6 +179,10 @@ final class Router {
     var showPlayground = false
     /// A saved model to open on Library, from the command palette.
     var openModelID: String?
+    /// Speed tests: `openModelID` value that opens the library's first model.
+    static let firstModel = "-first-model-"
+    /// Speed tests: closes the open library model.
+    var closeModel = false
     /// A Settings page to open, from the command palette.
     var settingsPage: SettingsPage?
     /// Open the file picker on Library.
