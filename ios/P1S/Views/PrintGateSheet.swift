@@ -223,7 +223,17 @@ struct PrintGateSheet: View {
                 Text("Step 3 of 3").font(.subheadline.weight(.semibold)).opacity(0.8)
                 Text("Final chance").font(.largeTitle.weight(.bold))
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 12)
+            // The way out sits in the fixed header, so the keyboard can
+            // never cover it.
+            Button { AlertCenter.shared.answer(false) } label: {
+                Text("Don't print").padding(.horizontal, 6).padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.white)
+            .keyboardShortcut(.cancelAction)
+            .foregroundStyle(Color(red: 0.62, green: 0.05, blue: 0.06))
+            .accessibilityIdentifier("gate.cancel")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 24)
@@ -255,20 +265,11 @@ struct PrintGateSheet: View {
                 }
                 // Right under the field, so the hold stays in sight above
                 // the keyboard.
-                VStack(spacing: 10) {
-                    HoldToOverride(label: overrideLabel,
-                                   waiting: secondsLeft,
-                                   locked: !typedOK) {
-                        AlertCenter.shared.overrode(request.alerts)
-                        AlertCenter.shared.answer(true)
-                    }
-                    Button { AlertCenter.shared.answer(false) } label: {
-                        Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.white)
-                    .keyboardShortcut(.cancelAction)
-                    .foregroundStyle(Color(red: 0.62, green: 0.05, blue: 0.06))
+                HoldToOverride(label: overrideLabel,
+                               waiting: secondsLeft,
+                               locked: !typedOK) {
+                    AlertCenter.shared.overrode(request.alerts)
+                    AlertCenter.shared.answer(true)
                 }
                 .padding(.top, 4)
             }

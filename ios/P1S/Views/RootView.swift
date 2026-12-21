@@ -205,6 +205,21 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(theme.colorScheme)
+        // Set the theme on the window too: sheets, full-screen pages, menus
+        // and bar titles that are already open then switch at once, instead
+        // of keeping the old look until they're opened again.
+        .onChange(of: theme, initial: true) { _, new in
+            let style: UIUserInterfaceStyle = switch new {
+            case .system: .unspecified
+            case .light: .light
+            case .dark: .dark
+            }
+            for scene in UIApplication.shared.connectedScenes {
+                for window in (scene as? UIWindowScene)?.windows ?? [] where window.overrideUserInterfaceStyle != style {
+                    window.overrideUserInterfaceStyle = style
+                }
+            }
+        }
         .modifier(TextSizeChoice(choice: textSize))
         .fontDesign(fontStyle == "rounded" ? .rounded : nil)
         // Appearance changes blend in rather than jump.

@@ -57,11 +57,43 @@ if [[ -n "${ONLY:-}" ]]; then
   for t in "${PICKED[@]}"; do ARGS+=(-only-testing:"$t"); done
 fi
 set +e
+if [[ -n "${PROFILE:-}" ]]; then
+  # Time Profiler on the app while the self-driven speed test runs: build
+  # first, then attach to the app once it relaunches for that test.
+  SETTINGS=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" ENABLE_TESTABILITY=YES)
+  xcodebuild build-for-testing -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
+    -destination "id=$UDID" "${SETTINGS[@]}" >"$LOG" 2>&1
+  xcodebuild test-without-building -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
+    -destination "id=$UDID" -resultBundlePath "$BUILD/tests.xcresult" \
+    -only-testing:P1SUITests/ScreenTourTests/testSelfTour "${SETTINGS[@]}" >>"$LOG" 2>&1 &
+  TEST_PID=$!
+  APP_PID=""
+  for _ in $(seq 1 600); do
+    APP_PID=$(pgrep -f -- "-UITestSelfTour" | head -n 1 || true)
+    [[ -n "$APP_PID" ]] && break
+    sleep 0.5
+  done
+  echo "==> Profiling app pid ${APP_PID:-none}"
+  if [[ -n "$APP_PID" ]]; then
+    xcrun xctrace record --template 'Time Profiler' --attach "$APP_PID" --time-limit 70s \
+      --output "$BUILD/prof.trace" >>"$BUILD/xctrace.log" 2>&1 || true
+  fi
+  wait $TEST_PID
+  STATUS=$?
+  if [[ -d "$BUILD/prof.trace" ]]; then
+    xcrun xctrace export --input "$BUILD/prof.trace" --toc >"$BUILD/prof-toc.xml" 2>>"$BUILD/xctrace.log" || true
+    xcrun xctrace export --input "$BUILD/prof.trace" \
+      --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \
+      >"$BUILD/prof.xml" 2>>"$BUILD/xctrace.log" || true
+    gzip -f "$BUILD/prof.xml" || true
+  fi
+else
 xcodebuild test -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
   -destination "id=$UDID" -resultBundlePath "$BUILD/tests.xcresult" ${ARGS[@]+"${ARGS[@]}"} \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
   ENABLE_TESTABILITY=YES >"$LOG" 2>&1
 STATUS=$?
+fi
 set -e
 grep -E "Test Case .*(passed|failed)|error: |METRIC |measured \[" "$LOG" | head -n 400 || true
 echo "==> Crash logs from the simulator, if any"

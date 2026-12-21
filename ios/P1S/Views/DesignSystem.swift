@@ -160,6 +160,22 @@ extension View {
     func screenBackground(tint: Color? = nil) -> some View {
         scrollContentBackground(.hidden)
             .background { AmbientBackground(tint: tint) }
+            .crispTopEdge()
+    }
+
+    /// iOS 26: a firm edge under the top bar once content scrolls beneath
+    /// it, so the small title never sits on top of the content.
+    @ViewBuilder
+    func crispTopEdge() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 
     /// Haptic feedback that honours Settings › Appearance › Haptics.

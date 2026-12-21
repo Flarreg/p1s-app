@@ -33,7 +33,7 @@ final class FullTourTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.0)
             for (mode, modeName) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
                 setAppTheme(dark: mode == .dark)
-                Thread.sleep(forTimeInterval: 0.7)
+                Thread.sleep(forTimeInterval: 1.2)
                 let shot = uprightScreenshot(app)
                 shot.name = "\(label)-\(modeName)-\(name)"
                 shot.lifetime = .keepAlways

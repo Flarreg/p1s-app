@@ -8,6 +8,10 @@ on:
         description: "Run only this test class, e.g. P1SUITests/ScreenTourTests"
         required: false
         default: ""
+      profile:
+        description: "Set to 1 to run the self-driven speed test under Time Profiler"
+        required: false
+        default: ""
 permissions:
   contents: write
   actions: read
@@ -40,6 +44,7 @@ jobs:
       - run: scripts/test-ios.sh
         env:
           ONLY: ${{ inputs.only }}
+          PROFILE: ${{ inputs.profile }}
       - name: Publish the screenshots and log to a results branch
         if: always()
         env:
@@ -47,6 +52,7 @@ jobs:
         run: |
           rm -rf results && mkdir -p results/shots
           cp ios/build/test.log results/ 2>/dev/null || true
+          cp ios/build/prof.xml.gz ios/build/prof-toc.xml ios/build/xctrace.log results/ 2>/dev/null || true
           if [ -d ios/build/tests.xcresult ]; then
             xcrun xcresulttool export attachments --path ios/build/tests.xcresult --output-path results/shots || true
           fi
