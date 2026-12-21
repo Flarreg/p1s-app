@@ -68,11 +68,17 @@ if [[ -n "${PROFILE:-}" ]]; then
     -only-testing:P1SUITests/ScreenTourTests/testSelfTour "${SETTINGS[@]}" >>"$LOG" 2>&1 &
   TEST_PID=$!
   APP_PID=""
+  # Wait for the app's relaunch with -UITestSelfTour, then take the newest
+  # process named P1S (the launch itself can show up first under another pid).
   for _ in $(seq 1 600); do
-    APP_PID=$(pgrep -f -- "-UITestSelfTour" | head -n 1 || true)
-    [[ -n "$APP_PID" ]] && break
+    if pgrep -f -- "-UITestSelfTour" >/dev/null 2>&1; then
+      sleep 1
+      APP_PID=$(pgrep -n -x P1S || true)
+      [[ -n "$APP_PID" ]] && break
+    fi
     sleep 0.5
   done
+  ps -o pid,command -p "${APP_PID:-1}" >>"$BUILD/xctrace.log" 2>&1 || true
   echo "==> Profiling app pid ${APP_PID:-none}"
   if [[ -n "$APP_PID" ]]; then
     xcrun xctrace record --template 'Time Profiler' --attach "$APP_PID" --time-limit 70s \
