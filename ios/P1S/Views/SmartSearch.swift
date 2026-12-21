@@ -69,6 +69,18 @@ extension View {
                          prompt: String) -> some View {
         modifier(SmartSearchModifier(state: state, keys: keys, values: values, prompt: prompt))
     }
+
+    /// Search only when there's something to search: an empty list shows
+    /// no search field.
+    @ViewBuilder
+    func smartSearchable(_ state: Binding<SmartSearchState>, keys: [String], values: [String: [String]],
+                         prompt: String, when enabled: Bool) -> some View {
+        if enabled {
+            smartSearchable(state, keys: keys, values: values, prompt: prompt)
+        } else {
+            self
+        }
+    }
 }
 
 private struct SmartSearchModifier: ViewModifier {

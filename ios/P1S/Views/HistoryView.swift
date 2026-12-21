@@ -98,9 +98,11 @@ struct HistoryView: View {
         }
         .screenBackground()
         .animation(.dsSpring, value: list.map(\.id))
-        .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints")
+        .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints",
+                         when: !history.entries.isEmpty)
         .navigationTitle("History")
         .toolbar {
+            if !history.entries.isEmpty {
             ToolbarItem(placement: .principal) {
                 Picker("Show", selection: $filter) {
                     ForEach(Filter.allCases) { Text($0.title).tag($0) }
@@ -119,6 +121,7 @@ struct HistoryView: View {
                     Label("More", systemImage: "ellipsis.circle")
                 }
                 .disabled(history.entries.isEmpty)
+            }
             }
         }
         .confirmationDialog("Clear print history?", isPresented: $confirmClear, titleVisibility: .visible) {

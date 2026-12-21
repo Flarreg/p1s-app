@@ -1041,7 +1041,7 @@ struct ImagePrintTool: View {
                 Section {
                     ToolEmpty(icon: "photo.badge.plus",
                               title: "Choose a picture to turn into a relief",
-                              detail: "Logos and drawings work best. You'll set the size next, then the app makes a print file ready to send.")
+                              detail: "You'll set the size next, then the app makes a print file ready to send.")
                 }
             }
             if picture != nil {

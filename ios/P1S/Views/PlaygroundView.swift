@@ -556,7 +556,7 @@ private struct MusicTool: View {
                 Section {
                     ToolEmpty(icon: "music.quarternote.3",
                               title: "Choose a song for the motors to hum",
-                              detail: "A MIDI file plays note for note. You'll see the notes and how long it runs before anything moves.")
+                              detail: "You'll see the notes and how long it runs before anything moves.")
                 }
             }
             if let tune {

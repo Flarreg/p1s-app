@@ -705,6 +705,9 @@ private struct AppearanceSettings: View {
                 AppearancePreview()
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+            } header: {
+                // Says it's a sample, so its buttons don't read as live.
+                Text("Preview")
             }
 
             Section("Theme") {
