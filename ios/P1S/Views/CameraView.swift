@@ -119,6 +119,7 @@ struct CameraView: View {
                 model.perform("Chamber light") { try await $0.setLight(on: on) }
             } label: {
                 Image(systemName: model.status?.chamberLight == true ? "lightbulb.fill" : "lightbulb")
+                    .contentTransition(.symbolEffect(.replace))
             }
             .accessibilityLabel("Chamber light")
         }

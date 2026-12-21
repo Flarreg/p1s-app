@@ -152,7 +152,12 @@ struct P1SApp: App {
 final class Router {
     /// Opens on the start screen chosen in Settings › Sidebar.
     var section: Section? = Prefs.startScreen {
-        didSet { if section != oldValue, Perf.enabled { sectionChangedAt = CACurrentMediaTime() } }
+        didSet {
+            if section != oldValue, Perf.enabled {
+                sectionChangedAt = CACurrentMediaTime()
+                FrameWatch.watch("screen")
+            }
+        }
     }
     /// When the screen last changed, for the speed tests' screen timings.
     @ObservationIgnored var sectionChangedAt: CFTimeInterval = 0

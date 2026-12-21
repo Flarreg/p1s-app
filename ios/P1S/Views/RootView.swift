@@ -63,6 +63,7 @@ struct RootView: View {
                                         Button { router.showPlayground = true } label: {
                                             Label("Playground", systemImage: "sparkles")
                                                 .foregroundStyle(.primary)
+                                                .tapBounce(router.showPlayground)
                                         }
                                         .accessibilityIdentifier("sidebar.playground")
                                     }
@@ -90,6 +91,7 @@ struct RootView: View {
                             } label: {
                                 Image(systemName: "doc.badge.plus")
                                     .foregroundStyle(.primary)
+                                    .tapBounce(router.showOpenFile)
                             }
                             .accessibilityLabel("Open a model file")
                             .help("Open a model file to print it (⇧⌘O)")
@@ -354,6 +356,8 @@ private struct SidebarRow: View {
     @AppStorage(SettingKey.sidebarBadges) private var showBadges = true
 
     private var current: Bool { router.section == section }
+    /// Counts the times this row was picked, so only the picked icon moves.
+    @State private var picks = 0
 
     var body: some View {
         NavigationLink(value: section) {
@@ -365,11 +369,13 @@ private struct SidebarRow: View {
             } icon: {
                 Image(systemName: section.icon)
                     .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .tapBounce(picks)
             }
             .fontWeight(current ? .semibold : .regular)
         }
         .badge(showBadges ? badge : nil)
         .accessibilityIdentifier("sidebar.\(section.rawValue)")
+        .onChange(of: current) { _, now in if now { picks += 1 } }
         // The screen you're on is always marked, whatever the system's own
         // sidebar highlight does.
         .listRowBackground(
@@ -488,6 +494,7 @@ private struct SettingsGear: View {
         } label: {
             Image(systemName: open ? "gearshape.fill" : "gearshape")
                 .font(.body.weight(.medium))
+                .tapBounce(open)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

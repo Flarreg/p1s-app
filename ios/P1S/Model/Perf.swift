@@ -1,6 +1,7 @@
 import Darwin
 import QuartzCore
 import SwiftUI
+import UIKit
 
 /// Timings for the speed tests. Off unless the app is launched with
 /// -UITestPerf, so an ordinary launch pays nothing for it. The UI tests read
@@ -105,6 +106,7 @@ final class Perf {
         idleStarted = true
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(8))
+            AnimationAudit.run(after: 0, tag: "idle")
             let a = Self.cpuSeconds()
             let before = self.counts
             let watch = MainThreadWatch()
@@ -177,5 +179,82 @@ final class MainThreadWatch {
     func stop() {
         if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
         observer = nil
+    }
+}
+
+/// Lists the animations still running on screen a few seconds after
+/// something opens, for the speed tests: an animation that never ends keeps
+/// the app from settling. Each one found becomes a sample named
+/// "anim.<layer class>.<animation key>" with its duration.
+@MainActor
+enum AnimationAudit {
+    static func run(after seconds: Double, tag: String) {
+        guard Perf.enabled else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            let windows = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+            var found = 0
+            for w in windows { walk(w.layer, tag: tag, found: &found) }
+            Perf.shared.add("anim.\(tag).count", Double(found))
+        }
+    }
+
+    private static func walk(_ layer: CALayer, tag: String, found: inout Int) {
+        for key in layer.animationKeys() ?? [] {
+            guard let a = layer.animation(forKey: key) else { continue }
+            found += 1
+            let name = String(describing: type(of: layer)).replacingOccurrences(of: " ", with: "")
+            let length = a.repeatCount.isInfinite || a.repeatCount > 1000 || a.repeatDuration.isInfinite ? -1 : a.duration
+            Perf.shared.add("anim.\(tag).\(name).\(key)", length)
+        }
+        for sub in layer.sublayers ?? [] { walk(sub, tag: tag, found: &found) }
+    }
+}
+
+/// Frame timing for a short while after something moves on screen, for the
+/// speed tests: the worst gap between frames and how many frames took more
+/// than one and a half times as long as they should. Stored as
+/// "frames.<tag>.worst_ms" and "frames.<tag>.hitches".
+@MainActor
+final class FrameWatch: NSObject {
+    private static var active: [FrameWatch] = []
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    private var worst: CFTimeInterval = 0
+    private var hitches = 0
+    private let tag: String
+    private let until: CFTimeInterval
+
+    private init(tag: String, seconds: Double) {
+        self.tag = tag
+        until = CACurrentMediaTime() + seconds
+    }
+
+    static func watch(_ tag: String, seconds: Double = 1.2) {
+        guard Perf.enabled else { return }
+        let w = FrameWatch(tag: tag, seconds: seconds)
+        let link = CADisplayLink(target: w, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        w.link = link
+        active.append(w)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let now = link.timestamp
+        let expected = max(link.targetTimestamp - link.timestamp, 1.0 / 120)
+        if last > 0 {
+            let gap = now - last
+            worst = max(worst, gap)
+            if gap > expected * 1.5 { hitches += 1 }
+        }
+        last = now
+        if now >= until {
+            link.invalidate()
+            Perf.shared.add("frames.\(tag).worst_ms", worst * 1000)
+            Perf.shared.add("frames.\(tag).hitches", Double(hitches))
+            Self.active.removeAll { $0 === self }
+        }
     }
 }

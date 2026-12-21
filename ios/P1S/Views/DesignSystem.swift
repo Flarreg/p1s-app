@@ -690,3 +690,26 @@ extension View {
         .scrollBounceBehavior(.always)
     }
 }
+
+/// A tapped icon gives one small bounce, the system's own symbol effect as
+/// Apple's apps use it, so a tap visibly lands. Nothing moves under Reduce
+/// Motion or the app's reduced motion setting.
+struct TapBounce<Trigger: Equatable>: ViewModifier {
+    let trigger: Trigger
+    var motion = MotionPreference()
+
+    func body(content: Content) -> some View {
+        if motion.reduced {
+            content
+        } else {
+            content.symbolEffect(.bounce, options: .nonRepeating, value: trigger)
+        }
+    }
+}
+
+extension View {
+    /// One small bounce of this view's symbol each time `trigger` changes.
+    func tapBounce<T: Equatable>(_ trigger: T) -> some View {
+        modifier(TapBounce(trigger: trigger))
+    }
+}

@@ -39,7 +39,7 @@ struct LibraryView: View {
                     ModelTile(model: model, library: library,
                               picked: selecting ? picked.contains(model.id) : nil)
                     .onTapGesture {
-                        if selecting { togglePick(model) } else { Perf.shared.begin("open.\(model.name)"); selected = model }
+                        if selecting { togglePick(model) } else { Perf.shared.begin("open.\(model.name)"); AnimationAudit.run(after: 4, tag: "model"); FrameWatch.watch("open", seconds: 1.5); selected = model }
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
