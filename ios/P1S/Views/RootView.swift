@@ -4,7 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
-    @AppStorage(PrefKey.theme) private var theme = AppTheme.system
+    @AppStorage(PrefKey.theme) private var theme = AppTheme.dark
     @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
     @AppStorage(SettingKey.textSize) private var textSize = "system"
     @AppStorage(SettingKey.fontStyle) private var fontStyle = "default"

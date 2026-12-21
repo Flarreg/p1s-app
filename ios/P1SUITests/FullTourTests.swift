@@ -14,24 +14,32 @@ final class FullTourTests: XCTestCase {
 
     private func launch(_ extra: [String] = [], seed: Bool = true, start: String = "dashboard") {
         app = XCUIApplication()
+        // The app follows the system here, so each picture can be taken in
+        // light and in dark without a relaunch.
         app.launchArguments = ["-UITestReset", "-pref.demo.active", "<true/>", "-pref.sidebar.start", start,
-                               "-pref.viewer.hintSeen", "<true/>"]
+                               "-pref.viewer.hintSeen", "<true/>", "-pref.theme", "system"]
             + (seed ? ["-UITestSeed"] : []) + extra
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         Thread.sleep(forTimeInterval: 4)
     }
 
+    /// Each orientation in light and in dark: "landscape-dark-name" and so on.
     private func shoot(_ name: String, portrait: Bool = true) {
         let turns: [(UIDeviceOrientation, String)] = portrait
             ? [(.landscapeLeft, "landscape"), (.portrait, "portrait")] : [(.landscapeLeft, "landscape")]
         for (orientation, label) in turns {
             XCUIDevice.shared.orientation = orientation
             Thread.sleep(forTimeInterval: 1.0)
-            let shot = uprightScreenshot(app)
-            shot.name = "\(label)-\(name)"
-            shot.lifetime = .keepAlways
-            add(shot)
+            for (mode, modeName) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
+                XCUIDevice.shared.appearance = mode
+                Thread.sleep(forTimeInterval: 0.7)
+                let shot = uprightScreenshot(app)
+                shot.name = "\(label)-\(modeName)-\(name)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            XCUIDevice.shared.appearance = .light
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 0.8)
@@ -295,26 +303,6 @@ final class FullTourTests: XCTestCase {
                 }
             }
             tap(["Don't print"])
-        }
-    }
-
-    // MARK: Dark mode
-
-    func testDarkMode() {
-        launch(["-pref.theme", "dark"])
-        shoot("dark-dashboard")
-        for (title, name) in [("Controls", "controls"), ("Device", "device"), ("Explore", "explore"),
-                              ("Library", "library"), ("CAD", "cad"), ("Print queue", "queue"), ("Settings", "settings")] {
-            if sidebar(title) { shoot("dark-\(name)") }
-            if title == "Library" {
-                let tile = app.descendants(matching: .any)["model.Four test cubes"]
-                if tile.waitForExistence(timeout: 5) {
-                    tile.tap()
-                    Thread.sleep(forTimeInterval: 2.5)
-                    shoot("dark-library-model")
-                    done()
-                }
-            }
         }
     }
 }

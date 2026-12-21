@@ -12,7 +12,7 @@ final class ScreenTourTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-UITestReset", "-UITestSeed", "-UITestPerf",
                                "-pref.demo.active", "<true/>",
-                               "-pref.sidebar.start", "dashboard"]
+                               "-pref.sidebar.start", "dashboard", "-pref.theme", "system"]
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         // Give the demo printer a moment to connect and report.
@@ -33,10 +33,16 @@ final class ScreenTourTests: XCTestCase {
         for (orientation, label) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait")] {
             XCUIDevice.shared.orientation = orientation
             Thread.sleep(forTimeInterval: 1.2)
-            let shot = uprightScreenshot(app)
-            shot.name = "\(label)-\(name)"
-            shot.lifetime = .keepAlways
-            add(shot)
+            // Light and dark, by the simulator's appearance.
+            for (mode, modeName) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
+                XCUIDevice.shared.appearance = mode
+                Thread.sleep(forTimeInterval: 0.7)
+                let shot = uprightScreenshot(app)
+                shot.name = "\(label)-\(modeName)-\(name)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+            XCUIDevice.shared.appearance = .light
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 1.0)

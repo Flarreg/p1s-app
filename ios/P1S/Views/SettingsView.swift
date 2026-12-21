@@ -689,7 +689,7 @@ private struct DemoAlertsView: View {
 // MARK: - Appearance
 
 private struct AppearanceSettings: View {
-    @AppStorage(PrefKey.theme) private var theme = AppTheme.system
+    @AppStorage(PrefKey.theme) private var theme = AppTheme.dark
     @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
     @AppStorage(PrefKey.background) private var background = BackgroundStyle.plain
     @AppStorage(PrefKey.surface) private var surface = SurfaceStyle.glass
