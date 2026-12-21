@@ -429,7 +429,9 @@ private struct ModelDetail: View {
 
     private func preview(height: CGFloat) -> some View {
         ModelPreview(source: .library(id: model.id, plate: plate), name: model.name,
-                     picture: library.thumbnail(for: model), height: max(height, 240))
+                     // The tile already decoded it; reading the cache keeps
+                     // file work off the frame that opens the sheet.
+                     picture: library.cachedThumbnail(for: model), height: max(height, 240))
     }
 
     private var options: some View {
@@ -456,7 +458,7 @@ private struct ModelDetail: View {
             }
             Section {
                 Stepper("Copies: \(copies)", value: $copies, in: 1...50)
-                Toggle("Use AMS", isOn: $request.useAms)
+                Toggle("Use the AMS", isOn: $request.useAms)
                 Toggle("Auto bed leveling", isOn: $request.bedLeveling)
                 Toggle("Timelapse", isOn: $request.timelapse)
             } header: {

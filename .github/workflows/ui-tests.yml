@@ -8,6 +8,10 @@ on:
         description: "Run only this test class, e.g. P1SUITests/ScreenTourTests"
         required: false
         default: ""
+      mode:
+        description: "light or dark: launch in that theme and shoot only it"
+        required: false
+        default: ""
       profile:
         description: "Set to 1 to run the self-driven speed test under Time Profiler"
         required: false
@@ -45,6 +49,7 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
           PROFILE: ${{ inputs.profile }}
+          TOUR_MODE: ${{ inputs.mode }}
       - name: Publish the screenshots and log to a results branch
         if: always()
         env:

@@ -163,13 +163,27 @@ extension View {
             .crispTopEdge()
     }
 
+    /// For full-screen pages: follow the chosen theme even while the screen
+    /// behind is off-screen and not updating.
+    func followsAppTheme() -> some View {
+        modifier(AppThemeFollower())
+    }
+
     /// iOS 26: a firm edge under the top bar once content scrolls beneath
     /// it, so the small title never sits on top of the content.
     @ViewBuilder
     func crispTopEdge() -> some View {
+        crispEdges(.top)
+    }
+
+    /// iOS 26: firm edges where content scrolls under a bar, instead of the
+    /// soft fade that left rows half visible under the sidebar's header and
+    /// footer.
+    @ViewBuilder
+    func crispEdges(_ edges: Edge.Set) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            scrollEdgeEffectStyle(.hard, for: .top)
+            scrollEdgeEffectStyle(.hard, for: edges)
         } else {
             self
         }
@@ -727,5 +741,17 @@ extension View {
     /// One small bounce of this view's symbol each time `trigger` changes.
     func tapBounce<T: Equatable>(_ trigger: T) -> some View {
         modifier(TapBounce(trigger: trigger))
+    }
+}
+
+
+/// Applies Settings › Appearance › Theme to a full-screen page. The page
+/// covers the root view, which doesn't update while hidden, so the page
+/// reads the setting itself.
+private struct AppThemeFollower: ViewModifier {
+    @AppStorage(PrefKey.theme) private var theme = AppTheme.dark
+
+    func body(content: Content) -> some View {
+        content.preferredColorScheme(theme.colorScheme)
     }
 }

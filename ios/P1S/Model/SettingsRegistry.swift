@@ -28,6 +28,9 @@ struct SettingDef: Identifiable {
     var danger: (warning: String, isRisky: (Any) -> Bool)?
     /// Words that should find it besides its title and explanation.
     var keywords: [String] = []
+    /// The key of a switch (off by default) that this setting only matters
+    /// with; the row is greyed while that switch is off.
+    var requires: String?
 
     var id: String { key }
 }
@@ -174,7 +177,7 @@ enum SettingsRegistry {
         SettingDef(key: PrefKey.alertMinorHours, title: "Show maintenance this early", info: "How many print hours before it's due a maintenance job starts to show on the Device badge.",
                    page: .safety, group: "Maintenance alerts", kind: .number(0...200, step: 5, unit: "h", 20),
                    keywords: ["reminder", "due", "upkeep"]),
-        SettingDef(key: PrefKey.alertCriticalShare, title: "Hold printing once overdue by", info: "Once a job is overdue by this much of its interval, printing needs three confirmations, the last with “print anyway” typed.",
+        SettingDef(key: PrefKey.alertCriticalShare, title: "Hold printing when a job is overdue by", info: "Once a job is overdue by this much of its interval, printing needs three confirmations, the last with “print anyway” typed.",
                    page: .safety, group: "Maintenance alerts", kind: .number(0.25...3, step: 0.25, unit: "× interval", 1),
                    keywords: ["critical", "block"]),
         SettingDef(key: PrefKey.alertCriticalGate, title: "Hold printing for critical problems", info: "Critical problems need three confirmations before a print, the last with “print anyway” typed. Off, they ask once like serious ones.",
@@ -198,7 +201,7 @@ enum SettingsRegistry {
                    page: .library, group: "Layout",
                    kind: .choice([("small", "Small"), ("medium", "Medium"), ("large", "Large")], "medium"),
                    keywords: ["grid", "thumbnail"]),
-        SettingDef(key: SettingKey.showFileType, title: "Show file type", info: "A small 3MF or STL label on each tile.",
+        SettingDef(key: SettingKey.showFileType, title: "Show file type", info: "A small 3MF or STL label on each tile, shown once the library has more than one kind of file.",
                    page: .library, group: "Layout", kind: .toggle(true)),
         SettingDef(key: SettingKey.showPrintCount, title: "Show times printed", info: "How often you've printed each model, under its name.",
                    page: .library, group: "Layout", kind: .toggle(true)),
@@ -237,15 +240,15 @@ enum SettingsRegistry {
     static let filament: [SettingDef] = [
         SettingDef(key: SettingKey.spoolTracking, title: "Count what's left on each roll",
                    info: "Takes each print's filament off the roll it used. Only prints started from this app are counted.",
-                   page: .filament, group: "Spools", kind: .toggle(true),
+                   page: .filament, group: "Rolls", kind: .toggle(true),
                    keywords: ["spool", "roll", "grams", "remaining", "left", "tracker"]),
         SettingDef(key: SettingKey.spoolRollGrams, title: "New roll weight",
                    info: "Filament on a new roll, not counting the spool itself. Most rolls are 1 kg.",
-                   page: .filament, group: "Spools", kind: .number(250...3000, step: 50, unit: "g", 1000),
+                   page: .filament, group: "Rolls", kind: .number(250...3000, step: 50, unit: "g", 1000),
                    keywords: ["spool", "kg"]),
         SettingDef(key: SettingKey.spoolLowGrams, title: "Running low at",
                    info: "A roll with less than this left gets a badge. Under 20 g it also asks before printing.",
-                   page: .filament, group: "Spools", kind: .number(20...500, step: 10, unit: "g", 100),
+                   page: .filament, group: "Rolls", kind: .number(20...500, step: 10, unit: "g", 100),
                    keywords: ["spool", "low", "alert", "warning", "empty"]),
         SettingDef(key: SettingKey.costShow, title: "Show print cost",
                    info: "Shows what a print costs on the print screen, from the prices below.",
@@ -271,7 +274,7 @@ enum SettingsRegistry {
                    info: "Lean saves the most filament, but a tint of the last color can show at each change.",
                    page: .filament, group: "Filament saving",
                    kind: .choice([("0.2", "Cautious"), ("0.5", "Balanced"), ("0.8", "Lean")], "0.5"),
-                   keywords: ["purge", "flush", "aggressive"]),
+                   keywords: ["purge", "flush", "aggressive"], requires: SettingKey.purgeEnabled),
         SettingDef(key: SettingKey.purgeIntoInfill, title: "Purge into infill",
                    info: "Uses some purge filament as infill, where nobody sees the mixed color, instead of wasting it.",
                    page: .filament, group: "Filament saving", kind: .toggle(true),

@@ -75,7 +75,7 @@ struct CadView: View {
         .sheet(item: $exportFile) { file in ShareSheet(url: file.url).ignoresSafeArea() }
         .sheet(isPresented: $showParameters) { ParametersView(store: store) }
         .sheet(isPresented: $showInterference) { InterferenceSheet(store: store) }
-        .fullScreenCover(item: $openDrawing) { t in DrawingScreen(store: store, sheetID: t.id) }
+        .fullScreenCover(item: $openDrawing) { t in DrawingScreen(store: store, sheetID: t.id).followsAppTheme() }
         .fileImporter(isPresented: $importing, allowedContentTypes: stepTypes) { result in importSTEP(result) }
         .alert("Rename design", isPresented: $renamingDoc) {
             TextField("Name", text: $docName)

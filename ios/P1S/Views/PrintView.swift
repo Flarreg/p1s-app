@@ -235,7 +235,7 @@ struct PrintView: View {
             }
 
             Section {
-                Toggle("Use AMS", isOn: $options.useAms)
+                Toggle("Use the AMS", isOn: $options.useAms)
                 if options.useAms {
                     ForEach(preview.filaments, id: \.filament) { f in
                         filamentRow(f)

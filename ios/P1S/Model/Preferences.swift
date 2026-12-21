@@ -291,7 +291,7 @@ enum WatchSensitivityChoice: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .low: "Low"
-        case .normal: "Normal"
+        case .normal: "Medium"
         case .high: "High"
         }
     }

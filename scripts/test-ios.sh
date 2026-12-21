@@ -50,6 +50,8 @@ xcrun simctl boot "$UDID" || true
 
 echo "==> UI tests"
 LOG="$BUILD/test.log"
+# xcodebuild hands TEST_RUNNER_* variables to the tests without the prefix.
+if [[ -n "${TOUR_MODE:-}" ]]; then export TEST_RUNNER_TOUR_MODE="$TOUR_MODE"; fi
 ARGS=()
 # Several tests can be named, separated by commas.
 if [[ -n "${ONLY:-}" ]]; then

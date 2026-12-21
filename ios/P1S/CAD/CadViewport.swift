@@ -328,7 +328,7 @@ struct CadViewport: UIViewRepresentable {
             // Drawn with the same screen-width lines as edges: Metal's own
             // lines are one pixel wide and all but vanish on a Retina screen.
             let g = Self.wideLines(pts, idx)
-            let m = Self.lineMaterial(UIColor(white: 0.5, alpha: 0.28), width: 1)
+            let m = Self.lineMaterial(UIColor(white: 0.5, alpha: 0.4), width: 1)  // shows on light and dark backgrounds
             m.writesToDepthBuffer = false
             g.materials = [m]
             let grid = SCNNode(geometry: g)

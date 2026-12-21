@@ -88,6 +88,10 @@ struct ModelPreview: View {
     @State private var showHint = false
     @State private var snapshotID = 0
     @State private var snapshot: Snapshot?
+    /// The 3D view is made once the page has finished opening: the sheet
+    /// slides up with the saved picture (or a quiet placeholder), and the
+    /// GPU setup doesn't land in the middle of the slide.
+    @State private var viewerReady = false
 
     struct Snapshot: Identifiable {
         let id = UUID()
@@ -120,6 +124,11 @@ struct ModelPreview: View {
             .task(id: source.key) {
                 FrameWatch.mark("open", "sheet")
                 await load()
+            }
+            .task {
+                // About the length of a sheet's slide.
+                try? await Task.sleep(for: .milliseconds(350))
+                viewerReady = true
             }
             .onChange(of: mode) { _, new in
                 if new == .layers { Task { await loadPath() } }
@@ -174,13 +183,16 @@ struct ModelPreview: View {
             if case .path = pathState { return true }
             return false
         }
-        return hasShape
+        return hasShape && viewerReady
     }
 
     @ViewBuilder private var model: some View {
         switch state {
         case .loading:
             loading("Reading the model")
+                .accessibilityIdentifier("preview.loading")
+        case .shape where !viewerReady:
+            placeholder
                 .accessibilityIdentifier("preview.loading")
         case .shape(let shape):
             ZStack {
@@ -212,6 +224,19 @@ struct ModelPreview: View {
             fallback(message: "This plate isn't sliced, so there's no print path to show.")
         case .failed(let message):
             fallback(message: message)
+        }
+    }
+
+    /// What shows while the page opens: the saved picture of the model if
+    /// there is one, so the page is never blank.
+    @ViewBuilder private var placeholder: some View {
+        if let picture {
+            Image(uiImage: picture).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
+                .transition(.opacity)
+        } else {
+            Color.clear
         }
     }
 

@@ -747,13 +747,16 @@ private struct AppearanceSettings: View {
                     ForEach(MotionLevel.allCases) { Text($0.title).tag($0) }
                 }
                 .disabled(systemReduceMotion)
-                Toggle("Haptics", isOn: $haptics)
+                // iPads have no vibration motor, so the switch would do nothing there.
+                if UIDevice.current.userInterfaceIdiom != .pad {
+                    Toggle("Haptics", isOn: $haptics)
+                }
             } header: {
-                Text("Motion and feedback")
+                Text("Motion")
             } footer: {
                 Text(systemReduceMotion
                      ? "Reduce Motion is on in iPadOS Settings, so looping animations are already off."
-                     : "Reduced keeps fan icons still and stops the pulse on the live camera dot. Haptics are the taps you feel when a print starts, finishes or fails.")
+                     : "Reduced keeps fan icons still and stops the pulse on the live camera dot.")
             }
 
             RegistryGroups(page: .appearance)
@@ -1052,7 +1055,7 @@ private struct PrintingSettings: View {
             } header: {
                 Text("Explore")
             } footer: {
-                Text("With the 3D model on, Print downloads and slices the model, then shows it on the plate with its size, time and filament, and starts it when you tap Print. Turn both off for one tap: Print downloads, slices and starts the model right away.")
+                Text("With the 3D model on, Print downloads and slices the model, then shows it on the plate with its size, time and filament, and starts it when you tap Print. With both off, one tap on Print downloads, slices and starts the model, with no preview.")
             }
 
             Section {

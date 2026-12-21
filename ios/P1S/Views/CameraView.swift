@@ -103,7 +103,7 @@ struct CameraView: View {
         .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width * 1.1 } action: { tall = $0 }
         .screenBackground()
         .navigationTitle("Camera")
-        .fullScreenCover(isPresented: $fullScreen) { CameraFullScreen() }
+        .fullScreenCover(isPresented: $fullScreen) { CameraFullScreen().followsAppTheme() }
         .toolbar {
             Button { fullScreen = true } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")

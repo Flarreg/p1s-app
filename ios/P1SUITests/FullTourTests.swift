@@ -17,7 +17,7 @@ final class FullTourTests: XCTestCase {
         // The app follows the system here, so each picture can be taken in
         // light and in dark without a relaunch.
         app.launchArguments = ["-UITestReset", "-pref.demo.active", "<true/>", "-pref.sidebar.start", start,
-                               "-pref.viewer.hintSeen", "<true/>", "-UITestThemeHook"]
+                               "-pref.viewer.hintSeen", "<true/>"] + tourThemeArguments()
             + (seed ? ["-UITestSeed"] : []) + extra
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
@@ -31,15 +31,19 @@ final class FullTourTests: XCTestCase {
         for (orientation, label) in turns {
             XCUIDevice.shared.orientation = orientation
             Thread.sleep(forTimeInterval: 1.0)
-            for (mode, modeName) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
-                setAppTheme(dark: mode == .dark)
-                Thread.sleep(forTimeInterval: 1.2)
+            for modeName in tourModes() {
+                if tourFixedMode == nil {
+                    setAppTheme(dark: modeName == "dark")
+                    Thread.sleep(forTimeInterval: 1.2)
+                } else {
+                    Thread.sleep(forTimeInterval: 0.3)
+                }
                 let shot = uprightScreenshot(app)
                 shot.name = "\(label)-\(modeName)-\(name)"
                 shot.lifetime = .keepAlways
                 add(shot)
             }
-            setAppTheme(dark: true)
+            if tourFixedMode == nil { setAppTheme(dark: true) }
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 0.8)

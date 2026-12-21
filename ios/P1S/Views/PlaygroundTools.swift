@@ -511,6 +511,7 @@ struct GhostTool: View {
                 }
                 LabeledContent("Layer", value: "\(Int(layer))")
                 Slider(value: $layer, in: 1...200, step: 1) { editing in if !editing { load() } }
+                    .disabled(modelID == nil)
             } footer: {
                 Text("Replays one layer of a sliced file above the bed, with no filament, simplified to 500 points.")
             }

@@ -103,12 +103,16 @@ struct HistoryView: View {
         .navigationTitle("History")
         .toolbar {
             if !history.entries.isEmpty {
-            ToolbarItem(placement: .principal) {
-                Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases) { Text($0.title).tag($0) }
+            ToolbarItem(placement: .primaryAction) {
+                // A menu, so the bar keeps the page title and the Queue and
+                // History switch.
+                Menu {
+                    Picker("Show", selection: $filter) {
+                        ForEach(Filter.allCases) { Text($0.title).tag($0) }
+                    }
+                } label: {
+                    Label("Show", systemImage: "line.3.horizontal.decrease.circle")
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 420)
                 .disabled(history.entries.isEmpty)
             }
             ToolbarItem(placement: .primaryAction) {

@@ -12,7 +12,7 @@ final class ScreenTourTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-UITestReset", "-UITestSeed", "-UITestPerf",
                                "-pref.demo.active", "<true/>",
-                               "-pref.sidebar.start", "dashboard", "-UITestThemeHook"]
+                               "-pref.sidebar.start", "dashboard"] + tourThemeArguments()
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
         // Give the demo printer a moment to connect and report.
@@ -45,15 +45,17 @@ final class ScreenTourTests: XCTestCase {
             XCUIDevice.shared.orientation = orientation
             Thread.sleep(forTimeInterval: 1.2)
             // Light and dark, switched inside the app (see TestThemeHook).
-            for (mode, modeName) in [(XCUIDevice.Appearance.light, "light"), (.dark, "dark")] {
-                setAppTheme(dark: mode == .dark)
-                Thread.sleep(forTimeInterval: 1.2)
+            for modeName in tourModes() {
+                if tourFixedMode == nil {
+                    setAppTheme(dark: modeName == "dark")
+                    Thread.sleep(forTimeInterval: 1.2)
+                }
                 let shot = uprightScreenshot(app)
                 shot.name = "\(label)-\(modeName)-\(name)"
                 shot.lifetime = .keepAlways
                 add(shot)
             }
-            setAppTheme(dark: true)
+            if tourFixedMode == nil { setAppTheme(dark: true) }
         }
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 1.0)
@@ -157,4 +159,19 @@ func setAppTheme(dark: Bool) {
     let name = dark ? "app.p1s.control.test.theme.dark" : "app.p1s.control.test.theme.light"
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                          CFNotificationName(name as CFString), nil, nil, true)
+}
+
+/// Set by the test run (TEST_RUNNER_TOUR_MODE=light or dark): launch the
+/// app in that theme and shoot only it, so every picture shows the app as
+/// it looks after a cold launch in that theme, with nothing switched live.
+let tourFixedMode: String? = {
+    let mode = ProcessInfo.processInfo.environment["TOUR_MODE"]
+    return mode == "light" || mode == "dark" ? mode : nil
+}()
+
+func tourModes() -> [String] { tourFixedMode.map { [$0] } ?? ["light", "dark"] }
+
+func tourThemeArguments() -> [String] {
+    if let mode = tourFixedMode { return ["-pref.theme", mode] }
+    return ["-UITestThemeHook"]
 }

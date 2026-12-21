@@ -26,7 +26,7 @@ struct RegistrySettingsPage<Extra: View>: View {
             if !advanced.isEmpty {
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showAdvanced) {
-                        ForEach(advanced) { SettingRow(def: $0) }
+                        ForEach(advanced) { SettingRow(def: $0).modifier(RequiresSwitch(key: $0.requires)) }
                     }
                 }
             }
@@ -80,7 +80,7 @@ struct RegistryGroups: View {
         let advanced = defs.filter(\.advanced)
         ForEach(Self.groups(basic), id: \.self) { group in
             Section(group) {
-                ForEach(basic.filter { $0.group == group }) { SettingRow(def: $0) }
+                ForEach(basic.filter { $0.group == group }) { SettingRow(def: $0).modifier(RequiresSwitch(key: $0.requires)) }
             }
         }
         if !advanced.isEmpty {
@@ -96,6 +96,21 @@ struct RegistryGroups: View {
         var seen: [String] = []
         for d in defs where !seen.contains(d.group) { seen.append(d.group) }
         return seen
+    }
+}
+
+/// Greys a setting while the switch it depends on is off.
+private struct RequiresSwitch: ViewModifier {
+    @AppStorage private var on: Bool
+    private let active: Bool
+
+    init(key: String?) {
+        active = key != nil
+        _on = AppStorage(wrappedValue: false, key ?? "pref.unused.requires")
+    }
+
+    func body(content: Content) -> some View {
+        content.disabled(active && !on)
     }
 }
 
@@ -159,7 +174,10 @@ struct SettingRow: View {
     /// "1,000 g", "$20 per kg", "428°F".
     private static func shown(_ value: Double, step: Double, unit: String) -> String {
         if unit == "°C" { return Format.temp(Float(value)) }
-        if unit == "× interval" { return "\(Int((value * 100).rounded()))% of its interval" }
+        if unit == "× interval" {
+            let pct = Int((value * 100).rounded())
+            return pct == 100 ? "one full interval" : "\(pct)% of an interval"
+        }
         let n = value.formatted(.number.precision(.fractionLength(0...(step < 1 ? 2 : 0))))
         if unit.hasPrefix("$ ") { return "$\(n) \(unit.dropFirst(2))" }
         return "\(n) \(unit)"

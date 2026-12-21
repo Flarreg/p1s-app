@@ -370,7 +370,7 @@ private struct MotionPanel: View {
             }
             .panelRow()
         }
-        .fullScreenCover(isPresented: $showRemote) { RemoteControlView() }
+        .fullScreenCover(isPresented: $showRemote) { RemoteControlView().followsAppTheme() }
     }
 
     private func jog(_ axis: String, _ name: String, _ d: (Float, Float, Float)) -> some View {

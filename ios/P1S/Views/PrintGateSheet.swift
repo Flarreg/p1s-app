@@ -186,11 +186,15 @@ struct PrintGateSheet: View {
                 if secondsLeft > 0 { WaitBar(secondsLeft: secondsLeft, total: Self.wait) }
                 dontPrintButton
                 Button(role: .destructive) { step = 3 } label: {
-                    Text("I understand the risk")
-                        .monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 6)
+                    // The count is on the button too, so waiting and ready
+                    // never look alike.
+                    Text(secondsLeft > 0 ? "I understand the risk (\(secondsLeft))" : "I understand the risk")
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
-                .buttonStyle(.bordered)
-                .tint(secondsLeft > 0 ? .gray : .red)
+                .buttonStyle(.borderedProminent)
+                .tint(secondsLeft > 0 ? Color(uiColor: .systemGray3) : .red)
                 .disabled(secondsLeft > 0)
                 .accessibilityIdentifier("gate.next")
                 .accessibilityHint(secondsLeft > 0 ? "Available in \(secondsLeft) seconds" : "")
@@ -255,6 +259,9 @@ struct PrintGateSheet: View {
                         .autocorrectionDisabled()
                         .submitLabel(.done)
                         .focused($typing)
+                        // Once the phrase is right the keyboard goes away, so
+                        // it can't cover the hold button.
+                        .onChange(of: typedOK) { _, ok in if ok { typing = false } }
                         .font(.title3.monospaced())
                         .padding(12)
                         .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
