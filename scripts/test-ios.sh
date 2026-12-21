@@ -81,7 +81,7 @@ if [[ -n "${PROFILE:-}" ]]; then
   ps -o pid,command -p "${APP_PID:-1}" >>"$BUILD/xctrace.log" 2>&1 || true
   echo "==> Profiling app pid ${APP_PID:-none}"
   if [[ -n "$APP_PID" ]]; then
-    xcrun xctrace record --template 'Time Profiler' --attach "$APP_PID" --time-limit 70s \
+    xcrun xctrace record --template 'Time Profiler' --device "$UDID" --attach "$APP_PID" --time-limit 70s \
       --output "$BUILD/prof.trace" >>"$BUILD/xctrace.log" 2>&1 || true
   fi
   wait $TEST_PID
