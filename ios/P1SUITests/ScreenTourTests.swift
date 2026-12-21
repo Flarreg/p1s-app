@@ -36,7 +36,7 @@ final class ScreenTourTests: XCTestCase {
         app.terminate()
         app.launchArguments.append("-UITestSelfTour")
         app.launch()
-        Thread.sleep(forTimeInterval: 58)
+        Thread.sleep(forTimeInterval: 76)
         printPerf(app)
     }
 

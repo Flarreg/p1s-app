@@ -300,6 +300,8 @@ struct RootView: View {
         guard Perf.enabled, ProcessInfo.processInfo.arguments.contains("-UITestSelfTour") else { return }
         try? await Task.sleep(for: .seconds(6))
         let order: [Router.Section] = [.camera, .controls, .device, .explore, .library, .cad, .queue, .files, .settings, .dashboard]
+        // A third time round after the opens, so a profiler that attaches
+        // late still sees screen changes.
         for pass in 1...2 {
             Router.watchPrefix = "self\(pass)."
             for section in order {
@@ -317,6 +319,12 @@ struct RootView: View {
             router.closeModel = true
             try? await Task.sleep(for: .seconds(1.5))
         }
+        Router.watchPrefix = "self3."
+        for section in order {
+            router.section = section
+            try? await Task.sleep(for: .seconds(1.6))
+        }
+        Router.watchPrefix = ""
     }
 
     /// UI tests only (-UITestDemoConditions noSdCard,fatalError): once the
