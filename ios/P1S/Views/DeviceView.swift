@@ -96,10 +96,10 @@ private struct AttentionRow: View {
     // Critical ones start open: what it can damage should be in view.
     @State private var expanded: Bool
 
-    private func labeled(_ label: String, _ text: String) -> some View {
+    private func labeled(_ label: String, _ text: String, color: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.callout).foregroundStyle(color ?? .primary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 2)
     }
@@ -113,8 +113,9 @@ private struct AttentionRow: View {
         DisclosureGroup(isExpanded: $expanded) {
             // The same three labeled parts as the critical popup and card.
             labeled("What's wrong", alert.why)
-            labeled("What it can damage", alert.risk)
+            labeled("What it can damage", alert.risk, color: alert.level == .critical ? .dangerText : nil)
             labeled("How to fix it", alert.fix)
+            Text(origin).font(.caption).foregroundStyle(.secondary)
             if alert.origin == .maintenanceLog, alert.id.hasPrefix("maint:") {
                 Button("I've done it") {
                     MaintenanceStore.shared.markDone(String(alert.id.dropFirst("maint:".count)))
@@ -131,7 +132,11 @@ private struct AttentionRow: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(alert.title)
-                    Text(origin).font(.caption).foregroundStyle(.secondary)
+                    // The same one-line explanation as on the Dashboard;
+                    // where it came from is inside.
+                    if !expanded {
+                        Text(alert.why).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    }
                 }
             }
             .accessibilityElement(children: .combine)

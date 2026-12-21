@@ -202,8 +202,8 @@ struct ExploreView: View {
         // so one query covers every site; the sites themselves do the search.
         SectionHeading(q.isEmpty ? "More sites" : "Search \u{201C}\(q)\u{201D} on more sites",
                        subtitle: q.isEmpty
-                           ? "These sites don't let apps download for you. Open one and tap its Download button: the file opens on the Print page, ready to check and print."
-                           : "Each site's results open in the browser. Tap Download on a model there and it opens on the Print page.")
+                           ? "These sites don't let apps download for you. Open one and tap its Download button: the file opens here, ready to check and print."
+                           : "Each site's results open in the browser. Tap Download on a model there and it opens here, ready to print.")
         // One grouped surface of plain rows, not twelve separate tiles.
         LazyVGrid(columns: siteColumns, spacing: 0) {
             ForEach(explore.browserSources, id: \.id) { source in
@@ -406,7 +406,7 @@ struct ExploreSettingsView: View {
             } header: {
                 Text("P1S slicer on your computer")
             } footer: {
-                Text("Most models are STL or unsliced 3MF files. Run p1s-slicer on your PC or Steam Deck and the app sends those to it to slice. Already-sliced files skip this.")
+                Text("Most models are STL or unsliced 3MF files. Run p1s-server on your PC or Steam Deck and the app sends those to it to slice. Already-sliced files skip this.")
             }
         }
     }
@@ -444,7 +444,7 @@ struct ExploreSettingsView: View {
         defer { testing = false }
         do {
             let status = try await explore.slicerStatus()
-            testResult = "Connected to \(status.slicer) (p1s-slicer \(status.version))."
+            testResult = "Connected to \(status.slicer) (p1s-server \(status.version))."
                 + (status.meshProfiles ? "" : " It has no printer profiles yet, so STL files can't be sliced.")
         } catch {
             testResult = describe(error)

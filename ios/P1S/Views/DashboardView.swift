@@ -424,9 +424,9 @@ private struct ConditionsPanel: View {
                         Button("\(Format.temp(Float(celsius))) for \(name)") { request(which, celsius) }
                     }
                 }
-                if (target ?? 0) > 0 {
-                    Button("Turn off", systemImage: "power") { request(which, 0) }
-                }
+                // Always listed, like the fans' Off, and greyed while it's off.
+                Button("Turn off", systemImage: "power") { request(which, 0) }
+                    .disabled((target ?? 0) == 0)
             }
             Divider()
             Button("Other temperature…", systemImage: "slider.horizontal.3") { router.section = .controls }

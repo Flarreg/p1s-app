@@ -242,7 +242,7 @@ private struct RunnerBar: View {
             .background(.bar)
             .overlay(alignment: .bottomLeading) {
                 Text("Stop lets the last bit already sent finish, a second or two.")
-                    .font(.caption2).foregroundStyle(.secondary).padding(.leading).padding(.bottom, 2)
+                    .font(.caption).foregroundStyle(.secondary).padding(.leading).padding(.bottom, 2)
             }
         }
     }
@@ -400,7 +400,7 @@ private struct OutlineTool: View {
     }
 
     var body: some View {
-        Form {
+        ToolSplit {
             Section {
                 Picker("Model", selection: $modelID) {
                     Text("Choose…").tag(String?.none)
@@ -415,26 +415,25 @@ private struct OutlineTool: View {
             } footer: {
                 Text("Traces a rectangle 2 mm outside every part on the plate, so you can see it fits and clears clips or the plate's edge. Sliced files only.")
             }
-            Section {
-                BedCanvas(path: outline).frame(maxHeight: 360)
-                    .overlay {
-                        if outline.isEmpty {
-                            Text(modelID == nil ? "Choose a sliced model to see its outline here." : "No outline for this plate.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                                .padding(24)
-                        }
+        } preview: {
+            BedCanvas(path: outline).frame(maxHeight: 360)
+                .overlay {
+                    if outline.isEmpty {
+                        Text(modelID == nil ? "Choose a sliced model to see its outline here." : "No outline for this plate.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(24)
                     }
-                Button { confirm = true } label: {
-                    Text("Trace the outline").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!model.playgroundReady || outline.isEmpty || model.commandStates["trace"] == .sending)
-                CommandStatus(key: "trace")
+            CommandStatus(key: "trace")
+        } action: {
+            Button { confirm = true } label: {
+                Text("Trace the outline").frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!model.playgroundReady || outline.isEmpty || model.commandStates["trace"] == .sending)
         }
-        .formStyle(.grouped)
         .onChange(of: modelID) { _, id in load(id) }
         .confirmationDialog("Trace this outline?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Trace it") { trace() }
@@ -507,7 +506,7 @@ private struct DrawTool: View {
             HStack {
                 Button("Undo stroke", systemImage: "arrow.uturn.backward") { _ = strokes.popLast() }
                     .disabled(strokes.isEmpty)
-                Button("Clear", systemImage: "trash") { strokes = [] }
+                Button("Clear", systemImage: "trash", role: .destructive) { strokes = [] }
                     .disabled(strokes.isEmpty)
                 Spacer()
                 Text("\(path.count) points").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)

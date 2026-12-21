@@ -43,6 +43,7 @@ struct RootView: View {
         Group {
             if model.isConfigured {
                 NavigationSplitView(columnVisibility: $columns) {
+                    ScrollViewReader { proxy in
                     List(selection: $router.section) {
                         // At the top of the list, like a chat app's search
                         // field, and part of it, so a pull moves it with the rows.
@@ -77,6 +78,14 @@ struct RootView: View {
                     // Room under the last row for the footer, which the
                     // sidebar list doesn't always leave on its own.
                     .contentMargins(.bottom, 64, for: .scrollContent)
+                    // A screen opened another way (search, a shortcut) brings
+                    // its row into view, so the selected row is never hidden
+                    // under the footer.
+                    .onChange(of: router.section) { _, section in
+                        guard let section else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section) }
+                    }
+                    }
                     .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
                     // The selected row already shows where you are; the
                     // keyboard focus box on top of it only doubled the outline.

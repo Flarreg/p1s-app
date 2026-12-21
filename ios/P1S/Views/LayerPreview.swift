@@ -365,7 +365,7 @@ struct LayerPreview: View {
 
             if let note = simplifiedNote {
                 Text(note)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -455,7 +455,7 @@ struct LayerPreview: View {
         if drawing > 0, rest >= 60 {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.triangle.swap")
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(width: coloring == .features ? 18 : 10)
                 Text("Travel, heating and pauses").font(.footnote).foregroundStyle(.secondary)
@@ -487,7 +487,7 @@ struct LayerPreview: View {
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             Text("Feed rate the slicer set for each line. The slowest and fastest 1% are drawn at the ends.")
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -294,20 +294,29 @@ struct EtchTool: View {
     @State private var armed = false
 
     var body: some View {
-        VStack(spacing: 20) {
-            Toggle("Dials move the toolhead", isOn: $armed)
-                .disabled(!model.playgroundReady)
-                .frame(maxWidth: 420)
-            Text("Turn this on, then turn the dials: left for left and right, right for front and back. 10° is 1 mm. Turn it off and the dials do nothing.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 520)
-            HStack(spacing: 80) {
+        ToolSplit {
+            Section {
+                Toggle("Dials move the toolhead", isOn: $armed)
+                    .disabled(!model.playgroundReady)
+            } footer: {
+                Text("Turn this on, then turn the dials: left for left and right, right for front and back. 10° is 1 mm. Turn it off and the dials do nothing.")
+            }
+        } preview: {
+            HStack(spacing: 60) {
                 Dial(title: "Left · Right", angle: $leftAngle) { delta in nudge(x: delta / 10, y: 0) }
                 Dial(title: "Front · Back", angle: $rightAngle) { delta in nudge(x: 0, y: delta / 10) }
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
             .disabled(!armed || !model.playgroundReady)
-            CommandStatus(key: "move")
+            .opacity(armed && model.playgroundReady ? 1 : 0.5)
+        } action: {
+            // The dials act as you turn them, so the bottom shows what the
+            // printer did with the last turn rather than a start button.
+            CommandStatus(key: "move", idle: "Turn a dial to move the toolhead.")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .padding()
         .onDisappear { armed = false }
     }
 
@@ -574,33 +583,13 @@ struct ShakeTool: View {
     private static let frequencies = Array(stride(from: 10, through: 100, by: 10))
 
     var body: some View {
-        Form {
+        ToolSplit {
             Section {
-                PlaygroundStart(title: "Start the sweep", detail: "The toolhead shakes left and right by half a millimeter at the center of the bed, from 10 to 100 shakes a second, two seconds each.") {
-                    Self.frequencies.map { f -> PlaygroundRunner.Step in
-                        let a: Float = 0.5
-                        let v = Double(4 * a) * Double(f)
-                        let n = max(2, Int(2 * Double(f) * 2))
-                        let pts = (0...n).map { k in BedPoint(x: 128 + (k % 2 == 0 ? -a : a), y: 128) }
-                        let step: PlaygroundRunner.Step = (2.0, { try await $0.tracePath(points: pts, liftMm: 0, feedMmMin: feed(v)) })
-                        return step
-                    }
-                }
-                if runner.running, runner.total > 0 {
-                    let f = Self.frequencies[min(runner.done, Self.frequencies.count - 1)]
-                    LabeledContent("Now", value: "about \(f) Hz")
-                    Button("It rattles at this speed") { if !marked.contains(f) { marked.append(f) } }
-                }
+                LabeledContent("Speeds", value: "10 to 100 shakes a second")
+                LabeledContent("Steps", value: "\(Self.frequencies.count), two seconds each")
+                LabeledContent("Takes", value: "about \(Self.frequencies.count * 2) s")
             } footer: {
                 Text("Listen and tap when something rattles. Frequencies are what the app asks for; the printer's acceleration limits soften the higher ones.")
-            }
-            if !runner.running && marked.isEmpty {
-                Section("The sweep") {
-                    // What's coming, so the page isn't blank before it starts.
-                    LabeledContent("Speeds", value: "10 to 100 shakes a second")
-                    LabeledContent("Steps", value: "\(Self.frequencies.count), two seconds each")
-                    LabeledContent("Takes", value: "about \(Self.frequencies.count * 2) s")
-                }
             }
             if !marked.isEmpty {
                 Section("Rattled at") {
@@ -608,8 +597,34 @@ struct ShakeTool: View {
                     Button("Clear") { marked = [] }
                 }
             }
+        } preview: {
+            if runner.running, runner.total > 0 {
+                let f = Self.frequencies[min(runner.done, Self.frequencies.count - 1)]
+                VStack(spacing: 14) {
+                    Text("About \(f) shakes a second").font(.title2.weight(.semibold)).monospacedDigit()
+                    Button("It rattles at this speed") { if !marked.contains(f) { marked.append(f) } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                ToolEmpty(icon: "waveform.path",
+                          title: "Find what rattles",
+                          detail: "The toolhead shakes half a millimeter at the center of the bed, faster every two seconds.")
+            }
+        } action: {
+            PlaygroundStart(title: "Start the sweep", detail: "The toolhead shakes left and right by half a millimeter at the center of the bed, from 10 to 100 shakes a second, two seconds each.") {
+                Self.frequencies.map { f -> PlaygroundRunner.Step in
+                    let a: Float = 0.5
+                    let v = Double(4 * a) * Double(f)
+                    let n = max(2, Int(2 * Double(f) * 2))
+                    let pts = (0...n).map { k in BedPoint(x: 128 + (k % 2 == 0 ? -a : a), y: 128) }
+                    let step: PlaygroundRunner.Step = (2.0, { try await $0.tracePath(points: pts, liftMm: 0, feedMmMin: feed(v)) })
+                    return step
+                }
+            }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -629,6 +644,14 @@ struct MakeFilament {
         if let s = status, let i = s.activeTray {
             tray = i == 254 ? s.externalSpool : s.ams.flatMap(\.trays).first { $0.index == i }
         }
+        // Nothing in the nozzle yet: the first AMS slot with filament in it
+        // is what the printer would load.
+        var firstLoaded = false
+        if tray == nil, let s = status,
+           let t = s.ams.flatMap(\.trays).first(where: { $0.loaded && ($0.material ?? "").isEmpty == false }) {
+            tray = t
+            firstLoaded = true
+        }
         let kind = (tray?.material ?? "PLA").uppercased()
         let petg = kind.hasPrefix("PETG")
         let nozzle: UInt32
@@ -641,9 +664,11 @@ struct MakeFilament {
                                 nozzleC: nozzle, bedC: petg ? 70 : 55)
         if let tray {
             let slot = tray.index == 254 ? "the external spool" : "AMS slot \(tray.index % 4 + 1)"
-            source = "\(tray.material ?? "Unknown"), from \(slot)"
+            source = firstLoaded
+                ? "\(tray.material ?? "Unknown"), from \(slot), the first slot with filament"
+                : "\(tray.material ?? "Unknown"), from \(slot)"
         } else {
-            source = "PLA, assumed: the printer hasn't reported what's loaded"
+            source = "PLA: no filament is loaded yet, so it's set up for PLA"
         }
         problem = kind.hasPrefix("PLA") || petg ? nil
             : "These quick prints are set up for PLA or PETG, and \(tray?.material ?? "this filament") is loaded. Load PLA or PETG first."
@@ -857,9 +882,9 @@ struct DrawPrintTool: View {
                     HStack {
                         Button("Undo stroke", systemImage: "arrow.uturn.backward") { _ = strokes.popLast(); job.clear() }
                             .disabled(strokes.isEmpty)
-                        Spacer()
                         Button("Clear", systemImage: "trash", role: .destructive) { strokes = []; job.clear() }
                             .disabled(strokes.isEmpty)
+                        Spacer()
                     }
                     .buttonStyle(.borderless)
                     Text("The square is the bed, 256 mm across, drawn to scale. Each line becomes a raised ridge printed flat on the plate.")
@@ -875,7 +900,6 @@ struct DrawPrintTool: View {
                         LabeledContent("Height", value: "\(Format.number(heightMM, digits: 1)) mm")
                         Slider(value: $heightMM, in: 0.6...5, step: 0.2)
                         FilamentLine(filament: filament)
-                        makeButton
                     }
                     .onChange(of: lineMM) { job.clear() }
                     .onChange(of: heightMM) { job.clear() }
@@ -885,6 +909,14 @@ struct DrawPrintTool: View {
                 .formStyle(.grouped)
                 .scrollContentBackground(.hidden)
             }
+        }
+        // The main button at the bottom, as on the other Playground tools.
+        .safeAreaInset(edge: .bottom) {
+            makeButton
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(Color(uiColor: .systemGroupedBackground))
         }
     }
 

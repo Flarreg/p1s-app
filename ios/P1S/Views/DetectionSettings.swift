@@ -42,7 +42,9 @@ struct FailureDetectionSettings: View {
                 }
 
                 Section {
-                    Toggle("Let the PC measure frames", isOn: $usePC)
+                    // Off, not a greyed "on", while there's no PC to use.
+                    Toggle("Let the PC measure frames",
+                           isOn: PCServerClient.shared.current == nil ? .constant(false) : $usePC)
                         .disabled(PCServerClient.shared.current == nil)
                 } footer: {
                     Text(PCServerClient.shared.current == nil

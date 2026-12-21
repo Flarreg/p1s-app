@@ -435,7 +435,7 @@ private struct ModelDetail: View {
     private var options: some View {
         Form {
             Section {
-                LabeledContent("Size", value: Format.bytes(model.fileSize))
+                LabeledContent("File size", value: Format.bytes(model.fileSize))
                 if let minutes = model.plates.first(where: { $0.index == plate })?.printMinutes {
                     LabeledContent("Print time", value: Format.duration(minutes: minutes))
                 }

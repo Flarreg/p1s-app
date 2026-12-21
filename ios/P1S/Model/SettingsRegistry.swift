@@ -174,7 +174,7 @@ enum SettingsRegistry {
         SettingDef(key: PrefKey.alertMinorHours, title: "Show maintenance this early", info: "How many print hours before it's due a maintenance job starts to show on the Device badge.",
                    page: .safety, group: "Maintenance alerts", kind: .number(0...200, step: 5, unit: "h", 20),
                    keywords: ["reminder", "due", "upkeep"]),
-        SettingDef(key: PrefKey.alertCriticalShare, title: "Hold printing when overdue by", info: "Once a job is overdue by this much of its interval, printing needs three confirmations, the last with “print anyway” typed.",
+        SettingDef(key: PrefKey.alertCriticalShare, title: "Hold printing once overdue by", info: "Once a job is overdue by this much of its interval, printing needs three confirmations, the last with “print anyway” typed.",
                    page: .safety, group: "Maintenance alerts", kind: .number(0.25...3, step: 0.25, unit: "× interval", 1),
                    keywords: ["critical", "block"]),
         SettingDef(key: PrefKey.alertCriticalGate, title: "Hold printing for critical problems", info: "Critical problems need three confirmations before a print, the last with “print anyway” typed. Off, they ask once like serious ones.",

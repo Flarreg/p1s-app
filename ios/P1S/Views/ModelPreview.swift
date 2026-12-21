@@ -248,7 +248,7 @@ struct ModelPreview: View {
                         .font(.footnote.monospacedDigit().weight(.medium))
                     if shape.sourceTriangles > UInt64(shape.triangleCount) {
                         Text("Simplified to \(Self.count(UInt64(shape.triangleCount))) of \(Self.count(shape.sourceTriangles)) triangles")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)

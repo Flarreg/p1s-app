@@ -142,7 +142,7 @@ final class EmergencyStop {
     static let shared = EmergencyStop()
 
     /// What it does, in the one place it's described.
-    static let summary = "Stops the print for good, turns both heaters off, runs every fan at full to cool the printer and turns the light on. Power stays on."
+    static let summary = "Turns both heaters off, runs every fan at full to cool the printer and turns the light on. A running print is stopped for good. Power stays on."
 
     struct Step: Identifiable {
         let id: String

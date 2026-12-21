@@ -862,11 +862,21 @@ private struct SidebarSettings: View {
     private var order: [Router.Section] { Prefs.sectionOrder(orderRaw) }
     private var hidden: Set<Router.Section> { Prefs.hiddenSections(hiddenRaw) }
 
+    /// A screen that can't be hidden says so in words, rather than with a
+    /// greyed-out switch that looks broken.
+    @ViewBuilder
     private func row(_ section: Router.Section) -> some View {
-        Toggle(isOn: visibility(section)) {
-            Label(section.title, systemImage: section.icon)
+        if Router.Section.alwaysShown.contains(section) {
+            LabeledContent {
+                Text("Always shown").foregroundStyle(.secondary)
+            } label: {
+                Label(section.title, systemImage: section.icon)
+            }
+        } else {
+            Toggle(isOn: visibility(section)) {
+                Label(section.title, systemImage: section.icon)
+            }
         }
-        .disabled(Router.Section.alwaysShown.contains(section))
     }
 
     /// Reorders one group and writes the full order back, other groups and
