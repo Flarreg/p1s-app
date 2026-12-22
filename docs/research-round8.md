@@ -2689,3 +2689,31 @@ Applied:
   at a compact window to see what breaks. XCUITest can't drag the window
   corner reliably, so the tour would launch with a forced compact size
   class in a test-only hook. Research run, later.
+
+### D3.15 Wording: plain-language rules checked against the app
+The user's rule is human-sounding text, not Apple-style wording, so the
+reference here is a plain-language guide rather than the HIG.
+Source: GOV.UK Service Manual, "Writing for user interfaces" (read
+2026-12-22): "One idea per sentence"; front-load and cut filler ("Total
+cost", not "This is the total cost"); drop "now" unless offering a choice;
+errors short ("Wrong password"), no "sorry" in validation errors and no
+humour; usually no "please" or "please note"; sentence case except proper
+nouns; spell out acronyms; write so people who struggle with reading can
+use it.
+Checked in the app's Swift strings:
+- "please": 0. "sorry", "oops", "successfully", "simply": 0. "just": 2,
+  both natural ("Puts back what you just changed").
+- Sentence case: only "Skip 2 Parts" breaks it (D2.16).
+- Acronyms shown to people: AMS, MQTT (only in errors, D3.9), FTP (only
+  in errors), G-code (domain term printer owners know), STL/3MF (file
+  types), PC. Fine except the error ones, which the error mapper removes.
+- Long text: 5 strings run past 220 characters, all settings footers or
+  explanations (Demo printer 396, Explore preview options 246, Surfaces
+  245, the heater warning 235, print path 223). The heater warning is in a
+  safety dialog: "That's above the 518 °F you set as the warning point.
+  Stay nearby: parts near the nozzle get very hot, and most filaments burn
+  well below this." Two ideas plus a reason; fine for a safety dialog.
+  The Explore footer packs three modes into one paragraph; candidate: one
+  line per mode.
+- "It speaks the same protocols as a real P1S" (Demo printer footer):
+  jargon for "It works like a real P1S, so every screen works".
