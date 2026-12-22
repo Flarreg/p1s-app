@@ -146,11 +146,12 @@ struct RootView: View {
             // built, and stuttered on a busy first frame.
     }
 
-    var body: some View {
-        let _ = Perf.shared.markOnce("launch.rootBody")
-        let _ = Perf.shared.count("root.body")
+    /// The screens with what sits over them: the palette, banners, the
+    /// Playground, sheets and the file picker. Apart from the body so the
+    /// compiler can check each part in reasonable time.
+    private var presented: some View {
         @Bindable var router = router
-        Group {
+        return Group {
             if model.isConfigured {
                 NavigationSplitView(columnVisibility: $columns) {
                     sidebar
@@ -225,6 +226,13 @@ struct RootView: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        let _ = Perf.shared.markOnce("launch.rootBody")
+        let _ = Perf.shared.count("root.body")
+        @Bindable var router = router
+        presented
         .tint(accent.color)
         // UIKit parts (sheets, alerts, menus, toolbar buttons) take the
         // window's tint, not SwiftUI's, so set both.
