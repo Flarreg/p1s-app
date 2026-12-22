@@ -2193,3 +2193,41 @@ Settings number rows
   as the Controls heater steppers (D2.3). Candidate: when the unit is °F,
   step in 10 °F and store the converted °C value, so the shown numbers are
   round.
+
+### D2.25 CAD inspector number rows (CadInspector.swift 1080-1150)
+- The best number control in the app: drag sideways on the name to scrub
+  (0.1 mm or 0.5° per point, rounded to the step, as in Fusion), type an
+  exact value or an expression ("= 42.5" shown under it), commit on
+  return or on leaving the field, and a VoiceOver adjustable action on the
+  name.
+- VoiceOver gap: the TextField's only text is its placeholder ("0"), so
+  it reads as "12.5, text field" without saying Width or Depth; the name
+  is a separate element. Candidate: .accessibilityLabel(title) on the
+  field, or combine the row into one adjustable element with the field as
+  its edit action.
+- This row is the model for the shared number row proposed in D2.24
+  (field + adjust), so Settings and Maintenance would gain typing without
+  a new design.
+
+### D2.26 Command palette (CommandPalette.swift)
+- Opened by Cmd-K or by tapping the sidebar's search field, so many opens
+  are by touch. The "esc" key chip shows either way; with no keyboard it
+  means nothing. Candidate: show it only when a hardware keyboard is
+  attached (GCKeyboard.coalesced != nil), and otherwise rely on tap
+  outside plus a visible Cancel, like Spotlight on iPad.
+- Rows are tap gestures with the button trait added and children
+  combined: VoiceOver reads them as buttons, but Full Keyboard Access and
+  Switch Control can't focus a tap gesture. Candidate: real Buttons with a
+  plain style.
+- Empty result: "Nothing matches "xyz"". Candidate: add a way forward,
+  "Search the library for "xyz"" or "Search Explore", since the palette
+  already searches models.
+- Shadow 24 pt at 18% black: heavier than Spotlight (see D2.17).
+- The dimmed background closes the palette on tap, but VoiceOver users get
+  no close element except the hidden cancel button (accessibilityHidden).
+  Candidate: .accessibilityAction(.escape) (two-finger scrub) on the
+  palette to close it.
+- The palette is an overlay, not a presentation, and isn't marked modal
+  (.accessibilityAddTraits(.isModal)), so VoiceOver can swipe past it into
+  the sidebar and screen behind, which are still live. Candidate: mark the
+  palette container modal.
