@@ -2260,7 +2260,8 @@ Settings number rows
   the per-app dyld closure, skipping the scan. The closure isn't always
   used, e.g. when the app is launched from Xcode.
 - What it means here: our profiles launch the app through xcodebuild test
-  with the Main Thread Checker on, so the 91 ms of first-time conformance
+  (Corrected: the Main Thread Checker is already off for tests,
+  project.yml disableMainThreadChecker), so the 91 ms of first-time conformance
   checks in Profile 2's model open (and part of launch) is likely smaller
   in the sideloaded .ipa. It is first-time cost only (cached after), which
   matches the model sheet going 1358 ms then 635 ms on the second open.
