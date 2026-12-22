@@ -2567,7 +2567,15 @@ Applied:
 - Candidate: hide the Haptics row on devices that can't play haptics
   (CHHapticEngine.capabilitiesForHardware().supportsHaptics == false),
   removing a dead setting. Also, feedback that relies on haptics alone
-  on iPhone must have a visual partner; checked: every dsHaptic call sits
-  on a change that also shows something (banner, toggle, selection).
+  on iPhone must have a visual partner. Checked all 15 call sites: each
+  sits on a change that also shows (sidebar selection, banner, layer
+  scrub, star, print state, queue's clear-plate prompt, gate steps).
+- Four call sites bypass the Haptics setting by using .sensoryFeedback
+  directly: CriticalAlerts 308 and PrintGateSheet 425 (press-and-hold
+  warning), PrintGateSheet 70 (gate steps), SettingRows 131 (selection
+  tick). HIG says make haptics optional. The safety ones may be
+  deliberate; the SettingRows one is an oversight. Candidate: route all
+  through dsHaptic, keeping the safety ones on even with haptics off only
+  if that's stated next to the switch.
 - The reviewer grades on screenshots, so this changes nothing in the
   score, but it is one less meaningless control.
