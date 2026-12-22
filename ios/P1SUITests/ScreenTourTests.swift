@@ -165,13 +165,18 @@ func setAppTheme(dark: Bool) {
 /// app in that theme and shoot only it, so every picture shows the app as
 /// it looks after a cold launch in that theme, with nothing switched live.
 let tourFixedMode: String? = {
-    let mode = ProcessInfo.processInfo.environment["TOUR_MODE"]
+    let mode = (ProcessInfo.processInfo.environment["TOUR_MODE"] ?? "").replacingOccurrences(of: "-ax", with: "")
     return mode == "light" || mode == "dark" ? mode : nil
 }()
+
+/// TOUR_MODE ending in "-ax" (e.g. dark-ax): the largest accessibility text
+/// size, for the research notes' text-size check.
+let tourLargestText = (ProcessInfo.processInfo.environment["TOUR_MODE"] ?? "").hasSuffix("-ax")
 
 func tourModes() -> [String] { tourFixedMode.map { [$0] } ?? ["light", "dark"] }
 
 func tourThemeArguments() -> [String] {
-    if let mode = tourFixedMode { return ["-pref.theme", mode] }
-    return ["-UITestThemeHook"]
+    let size = tourLargestText ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+    if let mode = tourFixedMode { return ["-pref.theme", mode] + size }
+    return ["-UITestThemeHook"] + size
 }
