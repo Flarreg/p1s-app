@@ -2465,9 +2465,15 @@ Sources:
 - WWDC23 "Build accessible apps with SwiftUI and UIKit" (10036, via
   Orange's a11y notes): iOS 17 added priority levels for queued
   announcements, and the isToggle trait for button-like toggles.
-- WCAG 2.2.1 Timing Adjustable (from the first pass's WCAG reading): a
-  time limit on content the person needs to act on should be adjustable or
-  extendable.
+- W3C, Understanding SC 2.2.1 Timing Adjustable (Level A, read
+  2026-12-22): for each time limit, the person can turn it off, adjust it
+  "over a wide range that is at least ten times the length of the default
+  setting", or extend it. A toast that disappears is fine "if users can get
+  the same information another way"; otherwise it must meet the criterion.
+  PrintDeck's banner durations are 2/3/6 s (errors x2): Long is 2x Normal,
+  not 10x, and the Undo in a banner can't be reached any other way, so the
+  Undo banners don't meet 2.2.1 today. An "Until I close it" duration
+  option would meet the turn-off rule.
 Audit:
 - The app posts no announcements at all (searched for
   AccessibilityNotification, UIAccessibility.post: none). Banners
