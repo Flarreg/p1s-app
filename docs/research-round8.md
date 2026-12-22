@@ -2663,3 +2663,29 @@ Applied:
 - D4 command (simulator, from the workflow): xcrun xctrace record
   --template 'App Launch' --device $UDID --launch -- <installed app
   path>, without -UITestSeed, three cold launches, report the median.
+
+### D3.14 Layout: resizable windows on every iPad
+Source: Apple TN3192, "Migrating your app from the deprecated
+UIRequiresFullScreen key" (revised 2026-10-09): since iPadOS 26 the
+full-screen opt-out is deprecated, and with the iOS 27 SDK it no longer
+stops resizing at all. Apps "may experience broken layouts ... when the
+system resizes their scenes". It recommends responding to size class and
+geometry changes, and in SwiftUI .windowResizability(.contentMinSize) with
+a min frame to state a minimum window size;
+onInteractiveResizeChange to avoid expensive redraws while dragging.
+Applied:
+- PrintDeck doesn't set UIRequiresFullScreen (good) and sets no minimum
+  window size, so on iPadOS 26+ a person can drag its window down to the
+  smallest size the system allows. Only 3 views read the horizontal size
+  class (Dashboard, History, Ready to print).
+- The screenshots show the window's resize corner arc (D1.1), so windowing
+  is on in the test simulator too.
+- Not yet tested: the Library grid, Controls, Camera HUD, CAD panels and
+  the print gate at a narrow window. The CAD workspace with two side
+  panels (CadView 50/63) is the likeliest to break.
+- Candidates: (1) a minimum window size via
+  .windowResizability(.contentMinSize) + .frame(minWidth: ~700, minHeight:
+  ~500) on the root, which keeps the sidebar layout sane; (2) one tour pass
+  at a compact window to see what breaks. XCUITest can't drag the window
+  corner reliably, so the tour would launch with a forced compact size
+  class in a test-only hook. Research run, later.
