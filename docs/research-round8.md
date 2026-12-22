@@ -2455,3 +2455,37 @@ variants for status colours (orange C93400 5.28:1, green 248A3D 4.40:1,
 red D70015 5.38:1), which pass both 1.4.3 for large text and 1.4.11, and
 for small text green 248A3D (4.40) still falls just short of 4.5, so
 status text keeps a label word next to the colour ("Due", "Low").
+
+### D3.8 Accessibility: VoiceOver announcements and timed banners
+Sources:
+- Apple, AccessibilityNotification.Announcement.post() (iOS 17+): "Your
+  application might need to post accessibility notifications if you need
+  assistive technologies to make announcements, or have user interface
+  components that change very frequently or that appear and disappear."
+- WWDC23 "Build accessible apps with SwiftUI and UIKit" (10036, via
+  Orange's a11y notes): iOS 17 added priority levels for queued
+  announcements, and the isToggle trait for button-like toggles.
+- WCAG 2.2.1 Timing Adjustable (from the first pass's WCAG reading): a
+  time limit on content the person needs to act on should be adjustable or
+  extendable.
+Audit:
+- The app posts no announcements at all (searched for
+  AccessibilityNotification, UIAccessibility.post: none). Banners
+  ("Sent to the printer", errors, deletes with Undo) appear at the top and
+  vanish after 2/3/6 s (errors double), set in Settings. With VoiceOver,
+  focus stays where it was and the banner is never read unless the person
+  swipes to it in time. The Undo button in it is the only undo for several
+  deletes.
+- Candidates:
+  1. Post an announcement with each banner (errors at high priority,
+     confirmations at default), text plus ", Undo available" when it has
+     Undo.
+  2. While VoiceOver or Switch Control is running, keep banners with Undo
+     until dismissed (or at least the Long duration), meeting 2.2.1, and
+     add a Magic Tap / escape action to undo the last change.
+  3. isToggle on the custom on/off buttons (chamber light tile, CAD tool
+     strip toggles that use isSelected today, Library select mode) so
+     VoiceOver says "switch button, on".
+- Also announce: print started, print finished/failed (if the app is open),
+  connection lost/restored, and a critical alert (the popup sheet does get
+  focus, so that one is read already).
