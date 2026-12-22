@@ -2536,3 +2536,12 @@ Candidate (round 8, top-15 item 11 "error mapper"):
 - One name for the printer setting the camera needs (check the current
   Bambu firmware name: Developer Mode on recent firmware with LAN Only
   Mode under it) used in both Setup and the camera error.
+Checked the setting names (SimplyPrint help "Bambu Lab LAN Only Mode and
+Developer Mode: how to enable", read 2026-12-22): on P1 printers it's
+Settings > WLAN, turn on LAN-only Mode, restart the printer, then a
+Developer Mode switch appears in the same menu (P1 firmware 01.08.02.00 or
+later). Bambu's own wiki page "Enable developer mode" says it exposes
+MQTT, the live stream and FTP, but gives no menu path. So the camera
+error should name both in order: "Check the access code, and that LAN-only
+Mode and Developer Mode are on (printer Settings, WLAN)."
+Setup's four steps already match this order and wording.
