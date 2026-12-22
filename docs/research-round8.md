@@ -2785,3 +2785,30 @@ Gaps against the session:
   future) into a Date, sort by that; better, give SdFile a parsed
   timestamp from Rust (UInt64 seconds) and keep the text for display.
   Add a unit test with entries across a year boundary.
+
+### D3.17 Polish and launch: a white flash before a dark app
+Sources:
+- Apple HIG, Launching: "Design a launch screen that's nearly identical to
+  the first screen"; "If you include elements that look different when
+  launching completes, people may experience an unpleasant flash";
+  "If your app ... displays a solid color before transitioning to the
+  first screen, create a launch screen that displays only that solid
+  color"; "make sure that your launch screen matches the device's current
+  orientation and appearance mode"; no text, no logos.
+- juniperphoton, "A simple trick to enhance your Camera App's launch
+  experience": the app's own preferredColorScheme doesn't reach the launch
+  screen; set UILaunchScreen › UIColorName to a dark colour from the asset
+  catalog so the app fades in from black instead of flashing white.
+Applied:
+- Info.plist has UILaunchScreen as an empty dict, so the launch screen is
+  the system background of the iPad's own appearance. The app's theme
+  defaults to dark (the user's preference) and can differ from the
+  system's. On an iPad in Light appearance, every launch shows a white
+  screen, then the dark Dashboard: the "unpleasant flash" the HIG
+  describes, and part of why launch feels slower than Discord's.
+- Candidate: a LaunchBackground colour set in the asset catalog (Any and
+  Dark both the dark grouped background, matching the app's dark
+  default), referenced by UILaunchScreen › UIColorName. If the person
+  picks Light in the app, the launch is dark then light, a smaller jump;
+  the default case, dark, becomes seamless. No logo or text, per the HIG.
+  Size: an asset and two plist lines.
