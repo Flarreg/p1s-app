@@ -2231,3 +2231,77 @@ Settings number rows
   (.accessibilityAddTraits(.isModal)), so VoiceOver can swipe past it into
   the sidebar and screen behind, which are still live. Candidate: mark the
   palette container modal.
+
+### D2.27 Design system (DesignSystem.swift)
+- Radii: card 20, tile 14, inner 10; spacing 16; two springs (0.32/0.86
+  and 0.25/0.9). Concentric check: a tile inside a card with 16 pt padding
+  "should" have 20 - 16 = 4 pt corners to share the card's centre; the app
+  uses 14, so nested corners look slightly fat at the inside edge. Apple's
+  fix on iOS 26 is ConcentricRectangle / .containerShape (nilcoalescing,
+  "ConcentricRectangle in SwiftUI"), which sheets and popovers already
+  supply. The app targets iOS 17, so it would need an availability check.
+  Low priority: real Apple apps nest 10-12 pt tiles inside 20+ pt cards
+  too; note only.
+- Surfaces: contentSurface (cards), glassSurface (floating controls),
+  solidSurface and materialSurface (settings-driven fallbacks). One clear
+  rule per use; matches D2.17.
+
+## D3 Sources per sub-part (deep pass)
+
+### D3.1 Speed: the 91 ms of swift_conformsToProtocol on first model open
+- Emerge Tools, "The Surprising Cost of Protocol Conformances in Swift":
+  each uncached conformance lookup scans every conformance record in every
+  loaded image (O(n)); measured on an iPhone 7 / iOS 15.1: first check
+  about 20 ms (page-ins), cache miss about 3.8 ms, negative result about
+  0.9 ms, cache hit about 0.0004 ms. Large apps (Uber, DoorDash, Grab) spent
+  over 100 ms in these checks at launch. Advice: fewer runtime casts
+  (as?/as!), fewer unused conformances in release builds.
+- Emerge Tools, "iOS 16 launch time": iOS 16 precomputes conformances in
+  the per-app dyld closure, skipping the scan. The closure isn't always
+  used, e.g. when the app is launched from Xcode.
+- What it means here: our profiles launch the app through xcodebuild test
+  with the Main Thread Checker on, so the 91 ms of first-time conformance
+  checks in Profile 2's model open (and part of launch) is likely smaller
+  in the sideloaded .ipa. It is first-time cost only (cached after), which
+  matches the model sheet going 1358 ms then 635 ms on the second open.
+- Action: no code change for conformances themselves. The D4 run should
+  profile a Release build launched normally (not under xcodebuild test) to
+  get honest numbers; plan: xctrace record --launch on the installed app
+  in the simulator from the workflow, with -UITestSeed passed only to the
+  test runs.
+
+### D3.2 Speed: views that redraw on every printer report
+Source: Apple, "Understanding and improving SwiftUI performance" (Xcode
+docs, read 2026-12-22). Key points:
+- "Keep your view bodies fast. The code in a view body needs to be
+  efficient and rely on limited dependencies."
+- Too-frequent updates come from a view that "observes properties on an
+  object that has other observable properties"; @Observable tracks only
+  the properties a body reads.
+- "Reduce the scope of simultaneous layout and state updates by moving
+  views with state dependencies that don't affect the layout into a
+  separate view hierarchy."
+- Stored closures that capture self make a view update whenever the parent
+  changes; action closures (Button) are fine. The app's 10 stored
+  closures are all action closures, so this rule is already met.
+- Instruments' SwiftUI template marks body updates over 500 µs orange and
+  over 1 ms red, and has a cause graph ("Show Causes"). Our profiles use
+  Time Profiler only; the D4 run should add the SwiftUI instrument
+  (xctrace record --template SwiftUI) to get per-view update counts.
+Applied to PrintDeck:
+- PrinterModel.status is one optional struct, so any view that reads
+  model.status (or a field through it) depends on the whole report. 4 views
+  read it only to redraw (AlertBadge in the sidebar, CriticalAlertPresenter,
+  CriticalAlertCard, DeviceView), because AlertCenter.alerts is a computed,
+  memoised value (memo is @ObservationIgnored, inputs compared by value).
+  Each report then re-runs those bodies and rebuilds the maintenance list
+  and Inputs to compare, even when the alert list didn't change.
+- Candidate: make AlertCenter store the alert list as a real observed
+  property, recomputed once per report by PrinterModel (one evaluation),
+  and assigned only when it differs. Views then read alerts and stop
+  reading status. Expected: the sidebar badge, the hidden presenter and
+  the Device header stop redrawing on every report; the sidebar List
+  re-diff (15-171 ms per segment in Profile 2) loses one cause.
+- Dashboard reads model.status in 9 places; D2.1 already lists splitting
+  the cards into child views that take only their own fields (Equatable
+  inputs), so only the card whose numbers changed redraws.
