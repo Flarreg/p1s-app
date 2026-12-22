@@ -2431,3 +2431,27 @@ Audit of PrintDeck's long waits:
 - Camera first frame: a spinner with no time limit (D2.2). Candidate from
   the first pass stands: after 8 s say it's still trying and offer
   Reconnect.
+
+### D3.7 Accessibility: contrast for icons, bars and state (WCAG 1.4.11)
+Source: W3C, Understanding SC 1.4.11 Non-text Contrast (WCAG 2.2, AA):
+"The visual presentation of the following have a contrast ratio of at
+least 3:1 against adjacent color(s)": the parts of a control needed to
+see and use it, state indicators (selected, focused), and graphical
+objects needed to understand the content (icons, chart lines). Disabled
+controls, decorative parts and logos are exempt. A hue-only state change
+like "yellow versus white stars" is called out as likely to fail 1.4.1
+Use of Color too.
+Applied (light mode, against white, values from D1.5):
+- Favourite star, yellow, 1.51:1: fails 1.4.11 as a state indicator.
+  Candidate: a darker gold in light mode (system yellow's Increase
+  Contrast variant, or a filled star with an outline), and the filled vs
+  outline shape already differs, which helps 1.4.1.
+- Orange (2.2:1) and green (2.2:1) used for status dots, the Maintenance
+  "Due" bar and the tray bars: fail 3:1. Red (3.55:1) passes 1.4.11
+  but fails 4.5:1 as text (1.4.3).
+- Dark mode: all of these pass 3:1 on the dark grouped background.
+Fix direction (same as D1.5): in light mode use the Increase Contrast
+variants for status colours (orange C93400 5.28:1, green 248A3D 4.40:1,
+red D70015 5.38:1), which pass both 1.4.3 for large text and 1.4.11, and
+for small text green 248A3D (4.40) still falls just short of 4.5, so
+status text keeps a label word next to the colour ("Due", "Low").
