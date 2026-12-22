@@ -316,9 +316,9 @@ Toggles (77)
   visible without colour alone (the system switch does that).
 - Dashboard Light and Timelapse, Controls Chamber light: inside panel rows, so
   they fit.
-- Bug found while reading: the Dashboard Light toggle has the accessibility
-  hint "Opens Device, where the nozzle is set." (DashboardView ~394), copied
-  from the nozzle row. VoiceOver reads the wrong thing. Fix in the bug sweep.
+- (Corrected in the deep pass: a suspected wrong VoiceOver hint on the
+  Dashboard Light toggle was a misreading of two excerpts printed together;
+  the hint belongs to the Nozzle size row, where it is right.)
 
 ### 2.3 Shape, spacing and alignment consistency
 - See 1.5 (14 ad-hoc corner radii) and 1.6 (ad-hoc paddings).
@@ -778,11 +778,13 @@ serious than the last ("like GitHub's final chance").
      the shared UndoHistory like Library removals.
   3. Controls macro "Delete" and Playground "Clear" drawing: no undo.
      Candidate: undo (both are cheap to keep in memory).
-  4. Explore has three alerts in a row on one path ("Print this model?",
-     "Check before printing", "Is the build plate clear?"). Each is useful
-     alone; together they train people to tap through. Candidate: fold them
-     into the one Ready-to-print sheet that already exists, with the checks
-     listed in it.
+  4. (Corrected in the deep pass.) Explore's three alerts are alternatives,
+     not a chain, with the defaults: "Print this model?" only when the
+     person turns on Ask first (off by default); "Check before printing"
+     only when they turn off the preview (on by default, the preview lists
+     warnings instead). Default path: Print, the Ready-to-print sheet, and
+     the plate question only when the printer still thinks a print is on
+     the plate. Fine as it is.
 
 ### 6.2 Alert content
 
@@ -819,14 +821,14 @@ serious than the last ("like GitHub's final chance").
   with a red "Run it".
 - Emergency stop has only been tried on the demo printer (must be said in the
   final report).
-- Candidate: the macro dialog shows the first lines of the G-code, so people
-  see what they are about to send, not only its name.
+- (Corrected in the deep pass: the macro dialog already shows the full
+  G-code, "Sends this to the printer as it is: ...", ControlsView 621.)
 
 ### 6.4 Alerts and safety candidates, ranked
 1. Confirm or make undoable the CAD design delete (data loss today).
 2. Undo for single history deletes, macro deletes, Playground clear.
-3. One Ready-to-print sheet instead of three Explore alerts in a row.
-4. Show the macro's G-code in its run dialog.
+3. (Withdrawn, see 6.1.2 item 4.)
+4. (Withdrawn: the run dialog already shows the G-code.)
 5. "Skip 2 parts" capitalisation.
 
 ## 7. Empty and error states
@@ -969,14 +971,14 @@ from Apple's published system colour values.
   tell VoiceOver about changes; support the rotor.
 #### 8.3.2 PrintDeck audit
 - 87 labels, 20 hints, 25 hidden, 25 combined groups, 10 values, 4 custom
-  actions. Icon-only buttons without a label: 2 (sidebar footer RootView
-  606, SD card refresh FilesView 93).
+  actions. Icon-only buttons without a label: 1, the SD card refresh
+  (FilesView 93). (Corrected in the deep pass: the sidebar footer button is
+  the Settings gear, which has a label.)
 - Headings: 0 header traits. Panel titles ("Temperatures", "Speed and
   light"...) are plain text, so the rotor can't jump by heading. Candidate:
   .accessibilityAddTraits(.isHeader) on Panel and section titles.
 - Changes: 0 announcements (see 5.2.2 and 7.2): banners, command results and
   empty/error states are silent.
-- Wrong hint: Dashboard Light toggle says it opens Device (see 2.2.5).
 - Camera: the live picture needs a label ("Live camera, printing layer 12
   of 240") and the readings tiles should group label+value (check).
 - 3D model views: need a label naming the model and a hint for the gestures,
@@ -1017,8 +1019,7 @@ from Apple's published system colour values.
 
 ### 8.6 Candidates, ranked
 1. Status colours that pass in light mode; tertiary only for decoration.
-2. Header traits on panel titles; labels on the 2 icon buttons; fix the
-   wrong hint.
+2. Header traits on panel titles; a label on the SD card refresh.
 3. VoiceOver announcements (shared with 5.2.2).
 4. AX3 screenshot run to find clipped text.
 5. Dim white thumbnails in dark mode.
@@ -1332,12 +1333,12 @@ before risk, fast on iPad 10th gen).
 - Share from the button as a popover — see 3.4.2.
 
 ### 10.2 Small faults found while researching (bug-sweep list)
-1. Dashboard Light toggle's VoiceOver hint is the nozzle row's text.
+1. (Withdrawn: the Light toggle hint was a misreading, see 2.2.5.)
 2. "Skip 2 Parts" capital P.
 3. "Pair with my PC" vs "Pair with your PC".
 4. Library ⌘O and the menu's ⇧⌘O do near-identical things.
 5. CAD design delete with no confirmation or undo (data loss).
-6. 2 icon-only buttons without labels (sidebar footer, SD card refresh).
+6. 1 icon-only button without a label (SD card refresh).
 7. Timelapse errors without retry.
 8. Camera spinner with no time limit.
 9. Haptics setting on a device with no haptics.
@@ -1354,13 +1355,634 @@ before risk, fast on iPad 10th gen).
 9. Ask before swipe-dismissing edited sheets. (Navigation/Safety)
 10. One verb and one shortcut for adding files. (Wording)
 11. Plain-language network error mapper. (Wording/Errors)
-12. Header traits; fix the wrong hint; label 2 icons. (A11y)
+12. Header traits; label the SD card refresh. (A11y)
 13. Close (x) on view-only sheets. (Navigation/Polish)
 14. Undo for history, macro and drawing deletes. (Safety)
-15. Explore's three alerts folded into the Ready-to-print sheet. (Alerts)
+15. (Withdrawn: Explore's alerts are alternatives, see 6.1.2.)
 Plus the small faults in 10.2 and Profile 2's findings.
 
 Next: the deep pass (user's ask on 2026-12-22, "go 10x deeper then
 everything so far combined"). Each section gets a "Deep pass" part below
 with more sources per sub-part, screen-by-screen audits and measurements.
 
+
+---
+
+# Deep pass (started 2026-12-22, user: "go 10x deeper then eveyrhting so far combined")
+
+Method for this pass:
+- D1 Measure: pixels of the latest screenshots (dark screens build d5b1116,
+  light tour d5b1116), contrast sampling, fresh screenshots of the current
+  build once runners free up, Profile 2, an AX3 text-size run, a launch split.
+- D2 Read every view file in full, screen by screen, and record each finding
+  with file:line, the category it hurts, and a candidate fix.
+- D3 More sources for each sub-part where the first pass had one or none.
+- Corrections to the first pass are marked "Corrected".
+
+## D1 Measurements so far
+
+### D1.1 Screenshot sources
+- ui-results branches are overwritten per run. Available now: 22 dark
+  screens (screen-dark, build d5b1116, before round 7's fixes) and 125 light
+  tour shots (tour-full, build d5b1116, 67 states x orientations). tour-dark
+  and main hold no images (runs were cancelled by runner capacity).
+- Screenshots are JPEG at 1400x973 for a 2360x1640 screen (about 0.59x),
+  so thin text is blurred: pixel contrast reads lower than real. Use them to
+  find where dim text is, and the WCAG table in 8.2.2 for the real ratio.
+
+### D1.2 Things seen in the dark screenshots
+- A grey quarter-circle in the bottom-right corner of every screen is the
+  iPadOS 26 window resize handle, not an app element. (Tell the reviewer so
+  it is not graded as a stray spinner.)
+- Camera (d5b1116): the sidebar row has a blue keyboard focus ring; round 7
+  turned sidebar focus off. Fresh shots needed to confirm.
+- Camera readings strip ("State", "Nozzle", "Bed", "Chamber") labels are
+  caption-size grey over a dark card: smallest text on the screen.
+- Dashboard AMS: material name, then "85%" or the spool name ("PETG HF") in
+  caption grey under it; "Empty" in secondary. "Heater off" in secondary
+  beside the value. "Speed 100% Standard": percent dimmer than the word.
+
+## D2 Screen-by-screen audit
+
+### D2.1 Dashboard (DashboardView.swift, 811 lines, read in full)
+Speed
+- body reads model.status at the top (line 32) and passes the whole
+  StatusSnapshot by value to JobHeader, ConditionsPanel, FilamentPanel,
+  PrinterPanel. Every printer report (about 1 per second while connected)
+  re-runs DashboardView.body and every panel body, even when only one
+  number changed. Perf counters dashboard.body, job.body, conditions.body,
+  filament.body exist; read their rates from the next perf JSON.
+  Apple (forums 806786, WWDC25 306): move fast-changing reads into small
+  child views so only they update. Candidate: each panel reads the fields
+  it shows from the model itself (or gets an Equatable slice), and the
+  dashboard body reads only hasData/jobActive.
+- .id(unit) (line 54) rebuilds the content when the unit changes: rare, fine.
+Accessibility
+- TrayView (line 679) sets its own accessibilityLabel, which replaces the
+  combined children, so VoiceOver never hears the remaining percent or the
+  spool name ("Slot 1, PLA, in use" but not "85% left"). Candidate: include
+  remaining/name in the label.
+- JobHeader separators Text("·") (lines 227, 234) are read aloud inside a
+  .contain group. Candidate: accessibilityHidden on the dots.
+- Humidity text turns orange at level 2 or below (line 613); SD "Missing"
+  uses an orange tint (line 754): both fail contrast in light mode (8.2.2).
+Navigation
+- Every row in "Needs attention" goes to Device (line 569) whatever the
+  alert is about (humidity, maintenance due, nozzle). Candidate: open the
+  exact place (Maintenance list, AMS slot, nozzle row) and scroll to it.
+Feedback
+- Haptics on job state changes (line 63): no-op on iPad 10th gen (5.3).
+Errors
+- Camera panel while waiting for the first frame: spinner with no limit
+  (line 710), same as the Camera screen (7.2).
+- WaitingView "See the sidebar for how to fix it." (line 186) (7.2).
+Wording
+- "Takes three confirmations until the problem above is fixed" (line 249):
+  matches the round 7 single safety sentence. Good.
+- Heat confirmation message (line 400) names the user's own warning point.
+  Good.
+
+### D2.2 Camera (CameraView.swift, 319 lines, read in full)
+Speed
+- CameraShareButton (line 217) reads model.cameraImage in its body to build
+  the ShareLink item, so this toolbar item re-runs on every camera frame
+  (up to the stream rate). Round 7 kept the button from appearing late, but
+  it still changes every frame, and toolbar changes are expensive under
+  Liquid Glass (forums 794154). Candidate: a Transferable that fetches the
+  latest frame when sharing starts (ShareLink(item: CameraSnapshot(model)))
+  and reads only hasCameraImage for .disabled, so the bar never changes
+  while frames arrive.
+- The body reads model.status for the HUD and readings, so the whole screen
+  body re-runs on each printer report (about 1 s). The picture itself is
+  isolated (CameraFrame). Candidate: HUD and readings as child views that
+  read the model themselves.
+Accessibility
+- Light button (line 86) has the label "Chamber light" but no value, so
+  VoiceOver doesn't say whether it is on. Candidate: accessibilityValue
+  "On"/"Off".
+- Full screen zoom is pinch and double tap only (lines 249-257). Candidate:
+  accessibilityAdjustableAction to zoom in/out, and a zoom menu or +/-
+  buttons for people who can't pinch (HIG: offer alternatives to gestures).
+- HUD slides in from the bottom (line 58) whatever Reduce Motion says (5.1.2).
+Navigation
+- Full screen uses a filled "Done" button top right (line 266). It only
+  views, so the iOS 26 Close (x) fits better (3.4.2); keep Esc (it has
+  .cancelAction already).
+Wording
+- Off state says "Camera is off" here (line 24) and "Camera off" on the
+  Dashboard (DashboardView 721). Candidate: one phrase.
+Errors
+- Spinner with no time limit when the stream starts but no frame arrives
+  (line 33) (7.2).
+
+### D2.3 Controls (ControlsView.swift, 660 lines, read in full)
+Layout and controls
+- Heater - and + buttons have 32x28 pt labels in a bordered style
+  (lines 247, 253); the HIG default target is 44x44 (minimum 28). Candidate:
+  44 pt tall.
+- Heater setpoint moves in 5 °C steps (lines 247-253) but shows °F by
+  default (the user's unit): each tap jumps 9 °F to odd values (428, 437,
+  446 °F). 0 to 482 °F (250 °C) is 50 taps. HIG Steppers: pair with a field
+  for large changes. Candidate: steps of 10 °F in °F mode, tap the value to
+  type one, and keep the preset chips as the quick path.
+- Macro buttons are 32 pt tall (line 558). Candidate: 44.
+- Macro delete is only in a long-press menu (line 566), with no undo (6.1.2).
+Wording
+- Fan names differ by screen: Controls says "Part cooling", "Auxiliary",
+  "Chamber"; the Dashboard says "Part fan", "Aux fan", "Chamber fan".
+  Candidate: "Part fan", "Aux fan", "Chamber fan" everywhere.
+- Good: every control has a plain reason when it can't be used ("Home
+  first, so the printer knows where the toolhead is.", "Heat the nozzle to
+  at least 338°F first. It reads 77°F.", "Speed can be changed while
+  printing."). The not-connected line at the top explains disabled panels.
+  This answers 5.2.2 gap 3 for Controls; the gap remains elsewhere.
+Accessibility
+- G-code warning is orange footnote text (line 579): fails light contrast.
+- Preset chip second line uses primary at 62% opacity (line 202): about the
+  secondary-label level; dark passes, light borderline. Use .secondary.
+- Jog buttons have full spoken labels ("Back, Y+, 10 millimeters"). Good.
+Safety
+- Run macro: dialog shows the G-code and warns when a print is running.
+  Send in the console: no dialog, only the orange warning above the field;
+  the console can be switched off in Settings. Acceptable for an expert
+  tool; candidate: confirm only commands that move or heat (G0/G1/G28,
+  M104/M109/M140/M190) while a print runs.
+Speed
+- ControlsView.body reads model.status and passes it down, so all six
+  panels re-run on every report, same pattern as the Dashboard (D2.1).
+
+### D1.3 Profile 2 (run 51160340791, build 4848fad: CAD no longer hides the sidebar; camera toolbar fixed; images prepared off the main thread)
+The recording attaches after launch and catches the last tour pass, two
+model opens and part of a repeat pass. The hardware-keyboard change
+(752339f) was not in this build.
+
+Frame metrics from the self tour (worst frame in the 1.2 s after a switch):
+| Screen | Profile 1 first visit | Profile 2 worst of 3 |
+|---|---|---|
+| Camera | 1378 | 392 |
+| CAD | 980 | 355 |
+| Library | 696 | 606 |
+| Print queue | 670 | 237 |
+| Controls | n/a | 490 |
+| Device | n/a | 423 |
+| Explore | n/a | 586 |
+| SD card | n/a | 276 |
+| Settings | n/a | 371 |
+| Dashboard | n/a | 321 |
+- All screens together: worst-frame p50 276 ms, p95 586, max 606 (31
+  switches); first frame p50 101 ms, p95 264.
+- Model sheet: first open worst frame 1358 ms, second 635 ms.
+
+Main-thread busy time per segment (profiler samples = ms):
+- Screen switches now 220-455 ms each (Profile 1: 285-1464). No split view
+  transition anywhere; CAD 434 (was 1464).
+- Focus search fell to 3-45 ms per switch (was 586 in CAD) even without the
+  keyboard change, so most of it came with the split view animation.
+  Decision for 8.4: revert allowsFocus = false on the sidebar after the
+  keyboard-less run confirms; arrow-key and Full Keyboard Access navigation
+  are worth more than 30 ms.
+- Accessibility + XCTest: 28-224 ms per switch, up to 550 ms per sheet. Test
+  machine only.
+- libMainThreadChecker appears in leaves: the test run has the Main Thread
+  Checker on, which adds cost to every Objective-C call. Another test-only
+  inflation.
+- Sidebar list re-diff (UICollectionViewListCoordinatorBase.performUpdates)
+  shows up in every segment: 15-60 ms per switch and 168 ms during the first
+  model open, when nothing in the sidebar changed. RootView.sidebar is a
+  computed property, so it is part of RootView.body; any RootView
+  invalidation (router.section, a presented sheet flag, banner) re-diffs
+  the whole List. WWDC26 8006: extract subviews as View structs so they get
+  their own invalidation. Candidate: Sidebar as its own struct that reads
+  only router.section, the visible sections and the two badges.
+- Model sheet first open (6.44-8.87 s, 1591 ms): hosting layout 897, sheet
+  presentation 363, accessibility/XCTest 553, sidebar re-diff 171. Leaves
+  are dominated by swift_conformsToProtocolMaybeInstantiateSuperclasses
+  (91 ms) and metadata cache lookups: first-time protocol conformance
+  checks for the sheet's many view types. Second open is 635 ms. Candidate:
+  warm the sheet's view types once after launch (build ModelDetail offscreen
+  for a sample model while idle), and cut view-type variety in ModelDetail
+  (ViewThatFits, safeAreaInset, options builder).
+- Navigation bar hide on CAD (navBarHide 88 ms): CAD uses ShellFirst(title:
+  nil) and hides the bar; switching to and from a screen without a bar
+  re-lays out the bar each time. Candidate: keep a bar on CAD (inline title
+  "CAD" with its own toolbar) so the bar never hides.
+- Perf.summary.getter runs on the main thread during the tour (test-only
+  perf export). Make sure it runs only when the test asks.
+
+Launch (from Perf marks, same run, includes profiler attach and XCTest):
+| Mark | ms after process start |
+|---|---|
+| before main | 1807 |
+| models created (printer, library, explore) | 1827-1833 |
+| scene body | 3812 |
+| root body | 4107 |
+| dashboard body | 4435 |
+| sidebar appear | 5032 |
+| first status (demo) | 7755 |
+- Two gaps: 1.8 s before main (static initializers, dylibs: OCCT suspect,
+  9.2) and 2.0 s between the models being created and the first scene body.
+  The second gap is new information: something between App.init and the
+  first WindowGroup body takes 2 s. Found by reading P1SApp.init: with
+  -UITestSeed the init calls library.seedForUITests() after the "explore"
+  mark, which builds the demo and test sample prints and writes them into
+  the library on the main thread. So most of this gap is the test's own
+  seeding, not what a person sees. Candidate for honest numbers: add a
+  launch mark after seeding and report scene-body time from that mark; and
+  a launch recording (xctrace --launch) without -UITestSeed for the real
+  path. Pre-main 1.8 s stays the real launch question (OCCT, 9.2).
+
+### D2.4 Device (DeviceView.swift, 703 lines, read in full)
+Errors and feedback
+- The whole Form is disabled when not connected (line 48) with no line
+  saying why; Controls shows "Not connected to the printer. Controls show
+  again once it reports." Candidate: the same line at the top of Device.
+- Firmware page error (line 668) shows the message with no Try again;
+  pull-to-refresh works but is hidden. Candidate: a Try again button.
+Wording
+- Slot menu item "Load into the Nozzle" (line 260) has a capital N; every
+  other label is sentence case. Candidate: "Load into the nozzle".
+- Plain explanations under each calibration step and nozzle material
+  ("Hardened steel is for abrasive filaments like carbon fiber...") are
+  strong; Print options footer says honestly that the P1S doesn't report
+  these back.
+Layout
+- AMS slot tiles draw their own background (secondary at 8%, radius 10,
+  line 282) inside a Form row: an ad-hoc radius and fill (1.5). Candidate:
+  DS.inner radius and tertiarySystemFill like other tiles.
+- Filament editor nozzle range steppers move 5 °C (9 °F) per tap (lines
+  397-398), same as Controls (D2.3).
+Accessibility
+- AMS header humidity turns orange with "Dry the desiccant." (line 191):
+  light-mode contrast (8.2.2).
+- Slot tiles combine into one spoken label with material, range and amount
+  left (line 288). Good, and better than the Dashboard tiles (D2.1).
+Speed
+- Device is one Form with 6-8 sections; Profile 1 showed commit 343 ms and
+  cell sizing 81 ms on entering it; Profile 2 worst frame 340-423 ms.
+  Form rows are self-sizing collection view cells; long explanatory rows
+  (calibration) measure text each time. Keep-alive (9.3.2) is the main
+  lever; secondary: move the calibration explanations into the footer or a
+  disclosure so fewer rows measure multi-line text on entry.
+
+### D2.5 Explore (ExploreView.swift, 461 lines, read in full)
+Safety
+- Corrected 6.1.2: with the defaults (preview on, ask first off), Print on a
+  card downloads, slices and opens the Ready-to-print sheet; nothing reaches
+  the printer without a second press there. Good.
+Layout and visual
+- Explore settings as a sheet (line 366) uses AmbientBackground. With the
+  default plain background it is the grouped background; with the "tinted"
+  option it adds an accent gradient from the top. The user rejects the AI
+  look; a coloured gradient behind a settings form is one of its markers.
+  Candidate: drop the tinted option, or keep it off sheets.
+- Model cards: picture, name, creator and likes, small capsule Print: the
+  App Store pattern the user asked for. Good.
+Wording
+- Section header "PC server (p1s-server)" (line 415) and "Slicer token":
+  the program's file name is jargon to anyone but the user, but the user
+  runs it and knows it by that name. Keep, but explain once in the footer
+  (it does: "Run p1s-server on your PC or Steam Deck...").
+- "Search “x” on more sites" heading changes with the query: clear.
+Navigation
+- The same Explore settings form saves as you go inside Settings
+  (embedded, line 361) and has Cancel/Save as a sheet (lines 370-372). Two
+  behaviours for one form; HIG allows both, but a sheet that loses typed
+  tokens on swipe-down should ask first (3.4.2).
+Errors
+- Address error shows in red text (line 405): system red on white is about
+  3.6:1 (below 4.5 for small text) in light mode. Candidate: red only on an
+  icon, text in primary; or the darker accessible red.
+- Search error uses InlineError with retry. Good. No-results uses the
+  system search empty state. Good.
+Speed
+- prewarmBrowser 1 s after the tab draws (line 58): keeps the first site
+  open fast. Explore worst frame 586 ms in Profile 2 (first visit with
+  results grid and 12 site rows). LazyVGrid with RemoteThumbnail; check the
+  thumbnails decode off the main thread (next item).
+
+### D2.6 Library (LibraryView.swift, 528 lines, read in full)
+Speed
+- ModelDetail's Print… button reads the whole model file on the main
+  thread when tapped (line 513, library.data(for:) calls modelBytes
+  synchronously), then switches screens. A 20-50 MB 3MF stalls that tap.
+  Candidate: read off the main actor (Task.detached) and switch when done,
+  with the button showing progress.
+- Every tile checks whether the library mixes file types by scanning all
+  models (line 330: library.models.contains(where:) inside each tile's
+  overlay). That is n x n string work on every grid render: 100 models =
+  10,000 checks. Candidate: compute "mixed types" once in LibraryModel when
+  models change.
+- Each tile has a context menu and a zoom source (lines 48-50); forum
+  661910 found per-item context menus add cost when a sheet presents.
+  Keep (they are the right UI) but measure after the sheet warm-up idea.
+- Perf hooks in the tap handler (line 42) are guarded by Perf.enabled
+  (only with -UITestPerf), so no cost for real users.
+Accessibility
+- Tiles open with onTapGesture plus the button trait (lines 41-45).
+  VoiceOver double-tap works; Full Keyboard Access and a hardware keyboard
+  can't activate a tap gesture. Candidate: a Button with a plain style.
+- Favourite star is system yellow (line 353): 1.51:1 on the light tile, under
+  the 3:1 WCAG 1.4.11 minimum for meaningful graphics (dark: 12:1, fine).
+  Candidate: orange-yellow with an outline in light mode, or the star in
+  the meta line as text ("Favorite").
+Navigation
+- Model sheet: "Done" only (line 426); it holds options but nothing is
+  saved by Done, so it acts as Close (3.4.2).
+Wording
+- Selection bar: "1 selected" / "3 selected", "Favorite"/"Unfavorite",
+  "Add to queue", "Remove": short verb labels. Good.
+
+### D1.4 More contrast numbers (WCAG formula, Apple's published colours)
+| Pair | Ratio |
+|---|---|
+| System yellow FFCC00 on white | 1.51 |
+| System red FF3B30 on white (text) | 3.55 |
+| Increase Contrast red D70015 on white | 5.38 |
+| Increase Contrast orange C93400 on white | 5.28 |
+| Increase Contrast green 248A3D on white | 4.40 |
+| Increase Contrast blue 0040DD on white | 7.56 |
+| Yellow FFD60A on #1C1C1E (dark) | 12.05 |
+| White on system blue 0A84FF (dark prominent button) | 3.65 |
+| White on system blue 007AFF (light prominent button) | 4.02 |
+- Prominent button labels are semibold body (17 pt bold counts as large),
+  so 3:1 applies and both pass.
+- The Increase Contrast variants are what iOS swaps in when that setting is
+  on; using them for status text in light mode by default (8.2.2 candidate
+  2) gives 4.4-5.4:1. Green 4.40 is just under 4.5 for small text, so status
+  text in green should be at least 17 pt semibold or use a darker green
+  (about 1E7B34).
+
+### D2.7 3D preview (ModelPreview.swift, 539 lines, read in full)
+Visual and speed
+- Up to four separate glass surfaces float over the 3D view at once: the
+  Model/Layers picker (line 264), the size label (280), the build-volume
+  warning (287) and the control capsule (325), plus the hint (160). Each
+  glass element has its own backdrop pass (juniperphoton Liquid Glass
+  write-up; HIG Materials: avoid glass on glass, group controls).
+  Candidate: wrap the overlay in one GlassEffectContainer (iOS 26) so
+  neighbouring glass shares a pass, and draw the size label as plain text
+  with a shadow instead of glass.
+- The viewer is created 350 ms after the sheet starts (line 130), showing
+  the saved picture first: good practice, keeps GPU setup out of the slide.
+Navigation
+- Share is two steps: the share icon makes a picture, opens a second sheet
+  (SnapshotSheet, line 136) over the model sheet, and its own Share button
+  opens the share view. Sheet over sheet (HIG Sheets). Candidate: make the
+  picture and open the share view as a popover from the same button.
+- Full-screen preview and snapshot sheets use "Done"; the snapshot puts it
+  on the leading side (line 531), the others on the trailing side. One
+  rule: Close (x) leading for view-only sheets (3.4.2).
+Accessibility
+- The 3D view has a label, its size as the value and a hint (lines
+  202-204); the View-from menu offers fixed angles and Reset, so turning has
+  a non-gesture path. Zoom has none. Candidate: Zoom in / Zoom out items in
+  the View-from menu.
+- "Bigger than the 256 mm build volume" in orange (line 285) on glass:
+  light-mode contrast (8.2.2).
+Wording
+- Fallbacks explain plainly: "This file holds only the print instructions,
+  so there's no 3D shape to show." Good.
+
+### D2.8 Print queue (QueueView.swift 168) and History (HistoryView.swift 315), read in full
+Wording
+- History's Show menu lists "All, Finished, Failed, Cancelled" because the
+  titles come from rawValue.capitalized (HistoryView line 21) and the case
+  is spelled "cancelled". Everywhere else (PrintHistory.Outcome.title, the
+  empty state) says "Canceled" (US). Bug: one British spelling in the UI.
+  Candidate: use the Outcome titles.
+- Summary details "Where the start was seen" and "Cancels not counted"
+  (lines 229-231) are clipped phrases; "Only prints the app saw start" and
+  "Canceled prints aren't counted" read as plain sentences.
+Safety and feedback
+- Single history Delete (swipe, menu) has no undo (6.1.2). Clear history
+  asks first by default (setting on).
+- History "Print again" reads the file on the main thread like Library's
+  Print… (D2.6).
+Navigation and gestures
+- Queue: Remove and Try again exist only as swipe actions (lines 17-24); SD
+  card puts the same actions "in plain sight" in a ⋯ menu (FilesView 38).
+  HIG Accessibility: offer alternatives to gestures. Candidate: a context
+  menu on queue rows with Try again and Remove (and the ⋯ menu like SD card).
+- Reordering needs Edit mode (EditButton); drag in place works on iPad with
+  a long press too. Fine.
+Accessibility
+- Done (green checkmark) and failed (orange triangle) icons in light mode:
+  system green and orange are 2.2:1 on white, under 3:1 for meaningful
+  graphics (WCAG 1.4.11). Icon shapes differ, so colour isn't the only cue;
+  still, the darker variants pass.
+- History rows combine into "name, outcome, duration". Good.
+Layout
+- History becomes a sortable Table in regular width (line 161), a grouped
+  list in compact: the Files/Mail pattern. Good.
+
+### D2.9 SD card (FilesView.swift 207, read in full)
+- Folders are listed (folder icon) but tapping one does nothing and they
+  have no menu (lines 21-36): a dead end. Candidate: open folders as a
+  pushed list, or leave them out.
+- Leading swipe "Save to library" is tinted yellow (line 70): white label on
+  system yellow is about 1.5:1. Candidate: indigo or orange.
+- Refresh toolbar button has no label (line 93); add "Refresh" (8.3.2).
+- Empty card: "SD card is empty" with no description (7.2).
+- Print again asks first, checks the printer isn't busy and goes through
+  the fault gate (AlertCenter.clearToPrint), then opens the Dashboard. Good.
+- Delete asks first by default (Settings > Safety); can't delete a file
+  that is printing. Good.
+
+### D2.10 Root, sidebar and footer (RootView.swift, 876 lines; body, sidebar, footer, banner read in full)
+Speed
+- RootView.body is `presented`, a computed property that holds the split
+  view, the sidebar (also computed) and all overlays. Any change RootView
+  reads (router.section, showPalette, showPlayground, showOpenFile,
+  showSkipParts, model.isConfigured, model.settings, sidebar prefs) re-runs
+  the whole body and re-diffs the sidebar List (Profile 2: 15-171 ms per
+  event, D1.3). Candidate: Sidebar, Detail and Overlays as separate View
+  structs, each reading only its own inputs. The file's own comment already
+  keeps model.status out of RootView; this goes one step further.
+- ScreenPrewarm builds Controls, Device, Print queue, Settings and CAD once,
+  hidden, after launch (line 192); ViewerWarmup builds the 3D programs at
+  2 s. Good ideas; the model sheet (1.4 s first open) is not prewarmed and
+  should join (D1.3).
+- Drop handler reads the dropped file on the main thread (line 294); the
+  comment explains why (temporary copy). A large file stalls the drop.
+  Candidate: copy the file to a temporary URL synchronously (fast), then
+  read it off the main actor.
+Safety and security
+- "Trust the printer again" in the sidebar footer (line ~650) accepts a
+  changed printer certificate with one tap. A changed certificate can mean
+  a reset printer or someone in the middle of the connection. Candidate: a
+  confirmation that says when it is expected (printer reset or replaced,
+  firmware update) and what it means otherwise, ideally with the new and
+  old fingerprints' first characters.
+Errors
+- Wrong access code: the footer says where to read the code on the printer,
+  and the Dashboard says "See the sidebar", but neither has a button to
+  type the new code. Candidate: "Enter the access code" opening Settings >
+  Printer with the field focused (ties 7.2 item 1).
+- "No update for 25 s. The status may be out of date." with Check now: good,
+  but orange caption text (light contrast).
+Navigation
+- Playground sits in the sidebar's Printer group as a button that opens a
+  full-screen page (line 64), while every other row is a place. HIG
+  Sidebars: rows are areas. Candidate: keep it as a row but make it look
+  like the others' selection-free action (an arrow.up.forward accessory),
+  or move it to Controls' More menu only (it is also there).
+- History is a tab of Print queue and its row stays selected (line 326):
+  matches the App Store pattern. Fine.
+Accessibility
+- .focusEffectDisabled() on the sidebar (line 97) plus allowsFocus = false
+  (round 7): see 8.4 decision.
+
+### D2.11 CAD (CadView.swift 765, main view, toolbar, overlays, document menu read)
+Safety
+- "Delete design" sits in the title menu (tap the design name, line 478),
+  below New, Duplicate, Rename and Open, and deletes the file with no
+  confirmation or undo (CadStore.deleteDocument removes it from disk).
+  Confirms 6.1.2 item 1 as the top fix.
+Accessibility
+- View bar buttons show one word under the icon but VoiceOver and Voice
+  Control use a different name: "Fit" is labelled "Reset view" (line 279).
+  WCAG 2.5.3 Label in Name: the spoken name must contain the visible
+  words, or "Tap Fit" in Voice Control does nothing. Others pass by
+  containing the word ("View angle", "Hide edges", "Show grid"). Candidate:
+  label "Fit" as "Fit view" or show "Reset".
+- View bar icons use a fixed 15 pt symbol and caption text (line 298)
+  that don't scale with Dynamic Type; targets 48x42 (just under 44).
+Feedback
+- CAD has its own toast (store.message, capsule, auto-hides after 4 s,
+  line 215) separate from the app banner (BannerView): two message styles
+  and positions in one app, and the CAD one is not announced either.
+  Candidate: CAD messages through the app banner.
+Speed
+- Profile 2 still shows 88 ms of navigation bar hide/show on entering CAD.
+  ShellFirst(title: nil) draws a bare background with no title for the
+  first frame, then CadView sets an inline title, so the bar goes from
+  large (previous screen) to none to inline. Candidate: ShellFirst with the
+  design name and inline mode so the bar changes once.
+Layout
+- Toolbar mixes a text "Print" with icon menus (2.2.2); the empty part card
+  ("Empty part. Draw a sketch on the ground plane, then extrude it into a
+  solid." + Start a sketch) is a good first-use state.
+
+### D2.12 Print a file (PrintView.swift 468, read in full)
+Speed
+- Parsing the 3MF (model.preview, Rust) runs on the main thread: on load
+  (line 151), on every plate change (166) and whenever the AMS count
+  changes (rematch, 174, called from onChange of status.ams.count). A
+  multi-plate 3MF of tens of MB re-parses on each plate tap. The file picker
+  also reads the file on the main thread (74). Candidate: parse once off
+  the main actor into a per-plate cache; plate taps read the cache.
+Feedback
+- Upload shows a determinate ring and percent (good), but has no Cancel
+  (HIG Progress indicators: let people stop when it's safe). Candidate:
+  Cancel during upload (before the print command is sent).
+Accessibility
+- "Choose tray" in red text (line 383) and the red footer (251): light
+  contrast (D1.4 red 3.55). The Print button's reason line explains why it
+  is disabled ("Choose a tray for every filament."). Good.
+Safety
+- Confirmation names the plate and time ("Print plate 2 (1 h 20 min)?")
+  and asks to check the plate; then the fault gate (clearToPrint). Good.
+
+### D2.13 Settings (SettingsView.swift 1558; structure, groups, pages, search read; PC server page read)
+Navigation (information architecture)
+- Path to a setting: Settings, then one of 4 groups, then one of 23 pages,
+  then sometimes a sub-page (Saved printers > Add a printer; Demo printer >
+  Try the alerts; Diagnostics > report). Every setting costs one more tap
+  than iPadOS Settings, whose first page lists all pages in sections.
+  Search (with "in: page" and typo tolerance) offsets it. Candidate to
+  weigh: list all 23 pages in titled sections on the first page and drop
+  the group level (the round 6 regroup made groups; ask before changing).
+- The PC server appears twice: "PC server" (pair with a QR code, pinned
+  certificate, health, unpair) and "Explore and slicer" (a raw "Computer
+  address" and "Slicer token" under the header "PC server (p1s-server)").
+  Pairing fills the slicer address by itself (useForSlicing), so the raw
+  fields are a second, weaker way in. Candidate: Explore and slicer shows
+  "Slicing on <paired PC name>" with a link to the PC server page, and
+  keeps the manual address only under an "Enter address by hand" disclosure.
+Wording
+- Group and page titles are plain ("Print defaults", "Warnings and
+  safety", "Alerts and banners"). Good. "Pair with my PC" vs the sheet
+  title "Pair with your PC" (4.1.2).
+- Setup steps show the exact commands (makepkg -si, systemctl --user enable
+  --now p1s-server, p1s-server pair) with copy buttons: right for the user,
+  who runs Arch.
+Visual
+- 23 page icons in about 15 colours, iPadOS Settings style. Colours repeat
+  without meaning (green for Printer connection and Filament; red for
+  Warnings and Alerts; orange for Units, Library and Failure detection).
+  That is Apple's own pattern, so it reads native; keep.
+Feedback
+- PC server status uses green and orange text (light contrast, D1.4).
+
+### D1.5 Fixed font sizes, re-counted
+- 15 `.font(.system(size:))` uses: 13 are SF Symbols (icons in empty
+  states, the gate, the CAD tool strip, the site browser) and 1 is a perf
+  probe; the Settings header icon and the icon tiles too. No body text uses
+  a fixed size. (Refines 1.1: the fixed sizes are icons; the text scale
+  finding stands for caption and caption2 use, not fixed text.) Icons in
+  text rows should still scale (Image with .font(.title2) or
+  @ScaledMetric) so they keep up with text at large sizes.
+
+### D2.14 First run and printer connection (SetupView.swift 262, read in full)
+Layout
+- First run shows the navigation title "Welcome" and, under it, a large
+  "Connect your P1S" heading with an icon (lines 37-44): two titles at the
+  top. Candidate: title "Connect your P1S" in the bar (large) and drop the
+  in-form heading, or no bar title.
+- The primary action "Connect" is a plain text button in its own Form
+  section (line 106). On a first-run form it is the one thing to do.
+  Candidate: a prominent full-width button pinned at the bottom
+  (safeAreaInset), like Print a file and the model sheet.
+- "How to get these details" (Developer Mode steps) is a closed disclosure
+  under the heading: good progressive disclosure, and it warns that
+  Developer Mode turns off Bambu Handy and cloud printing.
+Security
+- "Trust the printer's certificate again" (line 125) has no confirmation,
+  same as the sidebar footer (D2.10). Candidate: the same confirmation.
+Errors
+- Port validation gives a fixable message ("The MQTT port must be a number
+  from 1 to 65535."). The error row is red text (light contrast).
+Wording
+- "This app talks to the printer directly on your home network. No Bambu
+  account or cloud is involved." Plain and reassuring.
+
+### D2.15 Alerts presented from the root while a sheet is open (suspected bugs, to verify)
+Reading CriticalAlerts.swift, PrintGateSheet.swift, AlertCenter.swift,
+ReadyToPrintView.swift and ExploreModel together:
+1. Print gate behind a sheet. Explore's Ready-to-print sheet (presented by
+   ExploreView) has Print, which calls explore.send, then
+   library.printNow, then AlertCenter.clearToPrint(). When a serious or
+   critical alert stands, clearToPrint sets AlertCenter.gate and waits on a
+   continuation for the answer. The gate sheet is presented by
+   PrintGatePresenter, a background of RootView. RootView's window is
+   already presenting the Ready-to-print sheet, and UIKit allows one
+   presentation per presenter: SwiftUI normally logs "already presenting"
+   and shows nothing. Then the continuation never resumes, the Print button
+   stays in its sending state, and interactiveDismissDisabled(sending)
+   (ReadyToPrintView line 53) stops the sheet from being swiped away. The
+   person would be stuck until they force-quit. The UI tests reach the gate
+   through Print a file, which is not a sheet, so this path is untested.
+   Candidate: verify with a UI test (demo printer with a serious condition,
+   Explore import, Print in the sheet). Fix options: present the gate from
+   the topmost presenter (a UIKit helper that finds the top view
+   controller), or have the sheet dismiss itself before asking, or show the
+   gate inside the sheet that asked.
+2. Critical popup behind a sheet. CriticalAlertPresenter marks an alert as
+   shown (shown.formUnion) before presenting its sheet. If a sheet is open
+   at that moment (model sheet, settings sheet, any editor), the popup can
+   fail to present the same way, and because the alert is already marked
+   shown it never pops up later. The red Dashboard card and the sidebar
+   badge still show it, so it is not invisible, but the "gets in the way on
+   purpose" popup is lost. Candidate: mark shown only once the sheet
+   appears (onAppear inside CriticalAlertSheet), or present from the top
+   view controller, and verify with a test that opens the model sheet and
+   then triggers a demo critical condition.
+3. Watch alert (WatchViews.swift line 15, failure detection finding) is
+   presented the same way from a background view: same risk while a sheet
+   is open. A spaghetti warning that never appears is a real-world miss.
+These go to the top of the bug sweep list, after verification.
+Sources for D2.15: Apple forums 725965 (SwiftUI logs "Attempt to present
+... which is already presenting" and the new sheet fails; later sheets can
+fail too), 762087 (a global sheet presented while another sheet shows fails
+to appear; the workaround dismisses or suppresses the other sheet first).
+Both support the suspicion; a UI test on the demo printer will settle it.
