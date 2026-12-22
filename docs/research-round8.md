@@ -2495,3 +2495,44 @@ Audit:
 - Also announce: print started, print finished/failed (if the app is open),
   connection lost/restored, and a critical alert (the popup sheet does get
   focus, so that one is read already).
+
+### D3.9 Errors: what the person reads when something fails
+Source: NN/g, "Error-Message Guidelines" (read 2026-12-22): plain language,
+"Avoid technical jargon"; be specific about what happened; "offer some
+potential remedies"; don't blame; keep input so they fix rather than
+restart; never colour alone; modal dialogs only for serious problems.
+How errors reach the screen: Rust error text goes through describe()
+(PrinterModel.swift), which only capitalises the first letter. So these
+texts from the crates are shown as they are:
+| Source (crate) | Shown as | Problem |
+|---|---|---|
+| bambu-ftps | "Network error: Connection refused (os error 61)" | OS jargon, no remedy |
+| bambu-ftps | "The printer's FTP server didn't answer within 30s" | "FTP server", "30s" |
+| bambu-ftps | "FTP server said 550: ..." / "Unexpected FTP reply: ..." | protocol codes |
+| bambu-mqtt | "MQTT client error: ..." / "Connection closed" | jargon / no remedy |
+| bambu-mqtt | "The printer refused `pause`: ..." | backticks, raw command name |
+| bambu-cam | "...check the access code and that LAN Only Mode is on" | Setup says Developer Mode; two names for the setting |
+| p1s-core | "Camera: <inner error>" | prefix plus raw text |
+| p1s-library | "Damaged 3MF: invalid Zip archive: ..." / "The glTF JSON is damaged: expected value at line 1" | parser text |
+| p1s-explore | "No connection: <reqwest error>" | library text |
+| bambu-tls | "Fingerprint must be 64 hexadecimal digits" | only reachable by typing a fingerprint; fine for that screen |
+Good ones already: "The printer didn't answer within 10s; the command may
+still have worked" (honest), "There's no microSD card in the printer",
+"Plate 2 isn't sliced in this file", "Copies must be between 1 and 50".
+Candidate (round 8, top-15 item 11 "error mapper"):
+- In describe(), map by error case plus known inner kinds to a plain
+  sentence and a remedy, keeping the raw text in Diagnostics (and behind a
+  "Details" disclosure where an error has its own screen):
+  - connection refused / timed out / host unreachable: "Can't reach the
+    printer at 192.168.1.40. Check it's on and on the same Wi-Fi." +
+    Try again.
+  - FTP 550 on upload: "The printer couldn't save the file. The microSD
+    card may be full or locked."
+  - access code rejected: "The printer turned down the access code. It
+    changes when the printer restarts after an update." + Fix in Settings
+    (top-15 item 6).
+  - damaged file: "This file is damaged or isn't a 3MF the app can read."
+  - durations: "within 30 seconds", not "30s".
+- One name for the printer setting the camera needs (check the current
+  Bambu firmware name: Developer Mode on recent firmware with LAN Only
+  Mode under it) used in both Setup and the camera error.
