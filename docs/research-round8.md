@@ -2745,3 +2745,43 @@ Gaps against the session:
 - No File menu items: "Open a model file" belongs in File (CommandGroup
   (after: .newItem) or replacing: .importExport).
 - These match top-15 item 5 from the first pass; now with the source.
+
+## D4 Code-wide speed and correctness sweep (deep pass)
+
+### D4.1 Main-thread work and formatters, searched across Views, CAD, Model
+- Data(contentsOf:) in views, all on the main actor:
+  - PrintView 133: reads a picked file (a 3MF can be 50+ MB) then parses
+    it (D2.12). Candidate: read and parse in a detached task with the
+    file name shown and a spinner.
+  - CadView 511/524 (import a STEP/STL into CAD): same pattern.
+  - PlaygroundView 607, PlaygroundTools 750: MIDI/audio files, small, fine.
+  - TimelapseView 145: memory-mapped, fine; the write is the problem
+    (D2.18).
+- CadStore.init (CadStore 166-177): decodes the design index and the last
+  design's JSON synchronously the first time CadStore.shared is touched.
+  The menu bar's Edit commands touch CadStore.shared whenever the CAD tab
+  is selected, and the CAD screen does on open. rebuild() itself runs the
+  kernel in a Task (Kernel.run), so only the decode is on the main thread.
+  Size depends on the design; note for the CAD first-visit cost (980 ms in
+  Profile 1, 355 ms in Profile 2).
+- Sketch dragging (CadModel 288-300): each solve encodes the sketch to
+  JSON, calls the Rust solver, and decodes the result, on every drag
+  change. Fine for small sketches; candidate to measure with a large
+  sketch in the D5 run before changing.
+- Formatters: Format.listingDate makes a DateFormatter per new string but
+  caches the result per string, CAD number formatters are created once,
+  and Diagnostics' formatters are only used when exporting. No per-frame
+  formatter creation found. ByteCountFormatter.string(fromByteCount:) is a
+  class method with an internal shared formatter: fine.
+### D4.2 Bug found: timelapses listed in the wrong order
+- TimelapseView 49 sorts files with `$0.modified > $1.modified`, but
+  `modified` is the printer's raw listing text ("Dec 14 10:02" or
+  "Dec 14 2025", bambu-ftps lib.rs 481). That compares strings, so the
+  list is in reverse alphabetical order of month names (Sep, Oct, Nov, May,
+  Mar, Jun, Jul, Jan, Feb, Dec, Aug, Apr), not newest first, and within a
+  month by day as text ("9" after "30").
+- Candidate: parse the listing date once (the same rules Format.listingDate
+  already has: this year for "HH:mm" entries, rolled back a year if in the
+  future) into a Date, sort by that; better, give SdFile a parsed
+  timestamp from Rust (UInt64 seconds) and keep the text for display.
+  Add a unit test with entries across a year boundary.
