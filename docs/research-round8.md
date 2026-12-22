@@ -2944,3 +2944,13 @@ D6. Small faults: "Skip 2 Parts", "Close tab" not red, "Change it"/"Run
 ### Then
 Speed pass with numbers (profile run), bug sweep, push, tours light and
 dark, round 8 review. If the lowest is 7.2 or less: stop and report.
+
+### D2.28 Symbols, app-wide
+- 120 distinct SF Symbols across Views and CAD. Same meaning, same
+  symbol: trash for delete, xmark for close, arrow.counterclockwise for
+  reset (model view and setting rows), exclamationmark.triangle for
+  serious, octagon for critical, gearshape for settings. Printer
+  variants: printer for print actions, printer.dotmatrix for the demo
+  printer (a deliberate "not your real printer" mark), the Settings row
+  icon uses printer.dotmatrix.filled.and.paper. STEP export uses
+  gearshape.2 (mechanical part): fine. No change needed.
