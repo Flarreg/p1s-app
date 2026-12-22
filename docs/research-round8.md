@@ -1986,3 +1986,177 @@ Sources for D2.15: Apple forums 725965 (SwiftUI logs "Attempt to present
 fail too), 762087 (a global sheet presented while another sheet shows fails
 to appear; the workaround dismisses or suppresses the other sheet first).
 Both support the suspicion; a UI test on the demo printer will settle it.
+
+### D2.16 Skip parts (SkipPartsView 309) and Playground (PlaygroundView 693), skimmed for labels, states and safety
+- Skip parts: plain reasons for every empty and error state ("This print
+  file doesn't name its parts, so they can't be skipped one by one. Files
+  sliced in Bambu Studio or OrcaSlicer name them."), Try again, a confirm
+  that says it can't be undone, parts spoken by name with Selected/Skipped
+  values. Only fault: "Skip 2 Parts" capital P (6.2.2).
+- Playground: every tool says why it can't run (not connected, a print is
+  loaded, home first, with a Home now button) and what the printer will do
+  ("The bed lowers 5 mm, then the nozzle..."). Drawing has Undo stroke;
+  Clear has no undo. Done is on the trailing side and also stops a running
+  tool (line 103): that is a real action, so Done is right here.
+
+### D2.17 AI-look markers, app-wide scan
+- Gradients: 3 uses. The optional tinted background (DesignSystem 371,
+  off by default), the speed colour ramp legend in the layer preview (data,
+  fine) and an edge fade in the CAD tool strip (scroll hint, fine).
+- Glass: 27 uses, all on floating overlays (camera HUD, viewer controls,
+  banner, selection bar, CAD panels), none on lists or content: matches the
+  HIG Materials rule.
+- Shadow: one custom shadow, on the command palette (radius 24, 18%
+  black). System popovers draw their own; a palette is not a system
+  popover, so a shadow is needed, but 24/18% is heavier than Spotlight's.
+  Candidate: radius 16, 12%.
+- No emoji, no sparkle icons in content (the Playground sidebar row uses
+  "sparkles", the system symbol for creative tools), no gradient text, no
+  glowing borders. The app reads native on this axis; the risk is only the
+  tinted background option.
+
+### D5 tool: Xcode's automated accessibility audit
+- XCUIApplication.performAccessibilityAudit() (Xcode 15+, WWDC23 session
+  10035 "Perform accessibility audits for your app") checks the current
+  screen for contrast, element detection, hit region size, Dynamic Type
+  clipping and unsupported Dynamic Type, missing descriptions and
+  traits. It fails the test with one issue per problem, and takes a
+  handler to ignore known false positives.
+- Plan: add one audit test that visits every sidebar screen and the main
+  sheets in light and dark, and run it in the D5 run. It gives a count per
+  screen instead of my reading of screenshots, and it covers contrast and
+  text clipping at large sizes, the two weakest sub-parts found so far.
+- Do not add the test to the normal suite yet: research only. It goes in
+  the round 8 build list as a measuring tool.
+
+### D2.18 Timelapses (TimelapseView.swift 293, read list, player and loading)
+Speed
+- After downloading a clip (50-200 MB by the file's own comment), load()
+  writes it to the cache with data.write(options: .atomic) on the main
+  actor (a View's async method runs there). A 200 MB write on the iPad 10th
+  gen's storage is on the order of a few hundred ms, enough to freeze the
+  screen right as the clip appears. Candidate: write in a detached task,
+  or have the Rust side download straight to the file.
+- The whole clip is held in memory as Data (up to 200 MB) while playing.
+  The cached copy is memory-mapped (.mappedIfSafe), which is cheap; the
+  freshly downloaded one is not. Candidate: after writing, reopen the file
+  mapped and drop the downloaded Data.
+- Playback paces itself with Task.sleep(1/fps) plus decode time, so it
+  runs slow and drifts; fine for a timelapse, note only.
+Feedback
+- Download shows an indeterminate "Downloading 143 MB…" spinner with no
+  percent and no Cancel. Leaving the screen cancels the SwiftUI task, but
+  nothing says so. Candidate: a determinate bar if the FTP download can
+  report progress, plus "Leaving this screen stops the download."
+Wording and layout
+- Rows and the player's title show the raw file name
+  ("video_2025-12-20_10-30-00.avi" style). Candidate: the date and time as
+  the title, size and length as the subtitle, file name only in a detail
+  line.
+Empty and error states
+- "Can't read the SD card" and "Can't open this timelapse" have no Try
+  again button; the list has pull to refresh, the player has nothing.
+  Candidate: Try again in both (Skip parts already does this).
+- Offline error text "Not connected to the printer" has no full stop and
+  no way to connect; other screens use the shared offline state.
+
+### D2.19 Maintenance (MaintenanceView.swift 142)
+- "Hours before this iPad" is a Stepper from 0 to 20,000 in steps of 10.
+  A printer with 1,500 hours needs 150 taps (or a long press that races
+  past). Candidate: a number field with the number pad, the way Settings
+  rows edit numbers (SettingRows), keeping +/- for small changes.
+- Per-task "Every 200 h" uses the same Stepper (10-5000 step 10): fine for
+  small nudges, same issue for big ones.
+- "Mark as done" acts at once with no undo; a mistaken tap resets that
+  countdown. Candidate: a toast with Undo (the app has an undo toast for
+  library deletes).
+- "Mark everything as done now" asks first and says intervals go back to
+  the defaults: the confirm is right, but resetting the intervals is a
+  second, unrelated effect folded into one button. Candidate: keep the
+  person's intervals.
+- Progress bars show how much of each interval is used; check their colour
+  turns orange or red near due (read next lines).
+- Checked: "Due" is orange text and an orange bar. Orange text on white
+  is 2.2:1 (D1.5), so in light mode "Due" is the hardest word to read on
+  the screen. Folds into the light-mode status colour fix. The row's
+  VoiceOver reading is the title, an unlabeled progress value and "Due" or
+  "120 h"; candidate: one combined label "Clean the carbon rods, due" or
+  "..., 120 hours left".
+
+### D2.20 Site browser (SiteBrowserView 321) and Jog pad (RemoteControlView 295)
+Site browser
+- Every icon button has a label (Back, Forward, Reload/Stop loading,
+  Share, Clear, More, Open another site, Close <site>), the address field
+  reads "Address, <host>", the files button reads "3 model files on this
+  page". Safari's shortcuts are there (Cmd-L, Cmd-R, Cmd-[, Cmd-], close
+  tab, close browser). Best-labelled screen in the app.
+- "Close tab" in the More menu uses role .destructive (red). Closing a tab
+  loses nothing worth a warning colour; Safari shows it plain. Candidate:
+  plain role.
+Jog pad
+- Clear direction labels for VoiceOver ("Back, Y plus", "Bed up, Z
+  minus"), position read as "X 128.0 millimeters", every disabled state
+  says why (offline, print loaded, home first), Home asks first and says
+  what will move, Park explains itself. Arrow keys and Page Up/Down jog.
+- The help line says "set in Settings › Controls": checked, that page
+  exists with that title. The other in-app paths checked the same way
+  (PC server, Demo printer, Failure detection) also exist.
+- Z moves are capped at 10 mm a tap even with the 50 mm step chosen, and
+  the footer says so. Good.
+
+### D2.21 Filament helpers (FilamentHelpersView 145): heater left on (safety)
+- Purge heats the nozzle to 220 °C (428 °F) and Cold pull to 250 °C
+  (482 °F). The sheet's Done button only closes it; nothing turns the
+  heater off or reminds the person when they leave mid-way. Cold pull's
+  own "Done, turn the heater off" appears only at step 3. The Playground
+  and Controls screens set temperatures the same way.
+- Does the printer turn an idle heater off by itself? Sources disagree:
+  Bambu forum "Thermal auto shut off needed" (42888): a P1 held the bed at
+  85 °C for an hour unattended, others report hours, and posters ask for a
+  timeout; "After manually loading filament, temp does not set to 0"
+  (8791): the hotend stays at 250 °C after a manual load, with one poster
+  saying a 15-minute idle timeout turns heaters off. So the app can't rely
+  on the firmware.
+- The app has no alert for "heater on, nothing printing" (searched the
+  Rust crates and Swift for an idle-heater check: none).
+- Candidates (round 8, Alerts and safety):
+  1. Closing Filament helpers while it set a temperature asks "Leave the
+     nozzle at 482 °F?" with Turn it off (default) and Keep it hot.
+  2. A serious alert after 15 minutes idle with a heater target above
+     zero: "The nozzle has been at 428 °F for 15 minutes with nothing
+     printing", with Turn off in the alert. Off for a set temperature the
+     person chose in the last minute; fits AlertCenter's serious level
+     (badge, no popup).
+- Light mode: the green "Pull the filament out firmly in one go" line is
+  green on white (2.2:1, D1.5).
+
+### D2.22 Failure detection and PC server settings (DetectionSettings.swift)
+- Honest limits section ("It measures the picture; it isn't a trained
+  model. It needs the chamber light on, can miss filament the same color
+  as the plate..."): exactly the kind of plain caveat the user asked for.
+- Two wordings for the same iPadOS path: "Turn them on in the Settings app
+  › Notifications › P1S." here, "iPadOS Settings › Notifications › P1S"
+  in SettingsView 1150. Candidate: one wording, and a button that opens
+  the app's page in iPadOS Settings (UIApplication.openNotificationSettingsURLString,
+  iOS 16+) instead of describing the path.
+- "Connected, version 1.2" in green text: light contrast again.
+- Unpair asks first and says what happens on the PC side. Good.
+
+### D2.23 CAD editors: undo (CadStore, SketchEditor, CadDrawing)
+- CAD keeps its own undo and redo stacks (document steps with names,
+  sketch steps capped at 200) and wires Cmd-Z / Shift-Cmd-Z to toolbar
+  buttons in the drawing view. It doesn't register with the system
+  UndoManager, so iPadOS's three-finger swipe and tap undo gestures, and
+  the Edit menu's Undo line on a hardware keyboard, do nothing in CAD.
+  Apple HIG (Undo and redo): "Consider supporting the undo and redo
+  gestures"; people expect three-finger swipe left to undo on iPad.
+  Candidate: forward CadStore's undo/redo to the scene's UndoManager
+  (@Environment(\.undoManager)) with the step names, keeping the stacks.
+- Sketch steps are all named "Sketch edit", so the Undo button's menu
+  and VoiceOver say "Undo Sketch edit" whatever the step was. Document
+  steps carry real names. Candidate: name sketch steps by tool ("Add
+  line", "Trim", "Dimension").
+- Sketch undo clears the selection each time: fine.
+- Destructive actions: Delete in the drawing toolbar has role destructive
+  and is undoable; the design delete in the CAD title menu (D2.11) is the
+  one that isn't.
