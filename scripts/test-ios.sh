@@ -62,11 +62,12 @@ set +e
 if [[ -n "${PROFILE:-}" ]]; then
   # Time Profiler on the app while the self-driven speed test runs: build
   # first, then attach to the app once it relaunches for that test.
-  SETTINGS=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" ENABLE_TESTABILITY=YES)
+  SETTINGS=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" ENABLE_TESTABILITY=YES
+    DEBUG_INFORMATION_FORMAT=dwarf-with-dsym)
   xcodebuild build-for-testing -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
-    -destination "id=$UDID" "${SETTINGS[@]}" >"$LOG" 2>&1
+    -derivedDataPath "$BUILD/dd" -destination "id=$UDID" "${SETTINGS[@]}" >"$LOG" 2>&1
   xcodebuild test-without-building -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
-    -destination "id=$UDID" -resultBundlePath "$BUILD/tests.xcresult" \
+    -derivedDataPath "$BUILD/dd" -destination "id=$UDID" -resultBundlePath "$BUILD/tests.xcresult" \
     -only-testing:P1SUITests/ScreenTourTests/testSelfTour "${SETTINGS[@]}" >>"$LOG" 2>&1 &
   TEST_PID=$!
   APP_PID=""
@@ -89,6 +90,14 @@ if [[ -n "${PROFILE:-}" ]]; then
   wait $TEST_PID
   STATUS=$?
   if [[ -d "$BUILD/prof.trace" ]]; then
+    # Put the app's own function names in the trace; without its dSYM most
+    # of the app's frames export as "?".
+    DSYM=$(find "$BUILD/dd/Build/Products" -name 'P1S.app.dSYM' -maxdepth 3 | head -1)
+    if [[ -n "$DSYM" ]]; then
+      xcrun xctrace symbolicate --input "$BUILD/prof.trace" --output "$BUILD/prof-sym.trace" \
+        --dsym "$DSYM" >>"$BUILD/xctrace.log" 2>&1 && rm -rf "$BUILD/prof.trace" && mv "$BUILD/prof-sym.trace" "$BUILD/prof.trace"
+    fi
+    echo "dSYM: ${DSYM:-none}" >>"$BUILD/xctrace.log"
     xcrun xctrace export --input "$BUILD/prof.trace" --toc >"$BUILD/prof-toc.xml" 2>>"$BUILD/xctrace.log" || true
     xcrun xctrace export --input "$BUILD/prof.trace" \
       --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \

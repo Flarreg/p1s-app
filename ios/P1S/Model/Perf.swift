@@ -225,6 +225,7 @@ final class FrameWatch: NSObject {
     private var worst: CFTimeInterval = 0
     private var hitches = 0
     private var worstAt: CFTimeInterval = 0
+    private var sawFirst = false
     private let tag: String
     private let start: CFTimeInterval
     private let until: CFTimeInterval
@@ -260,6 +261,11 @@ final class FrameWatch: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
         let expected = max(link.targetTimestamp - link.timestamp, 1.0 / 120)
+        if !sawFirst {
+            // How soon the tap showed anything: the first frame after it.
+            sawFirst = true
+            Perf.shared.add("frames.\(tag).first_ms", (now - start) * 1000)
+        }
         if last > 0 {
             let gap = now - last
             if gap > worst { worst = gap; worstAt = last - start }
