@@ -2812,3 +2812,50 @@ Applied:
   picks Light in the app, the launch is dark then light, a smaller jump;
   the default case, dark, becomes seamless. No logo or text, per the HIG.
   Size: an asset and two plist lines.
+
+## D5 Measuring runs (research branch, nothing shipped)
+
+### D5.1 Xcode accessibility audit, dark mode, 11 screens (run 51171194572, build c07f35b)
+Totals: 280 issues: contrast 126 (115 failed, 11 nearly passed), text
+clipped 94, Dynamic Type partially unsupported 50, hit area 5, label 5.
+Read against the screenshots before believing them:
+- Most contrast failures are the sidebar (its rows, section headers and
+  ⌘K hint repeat on all 11 screens: 11 × ~9). Measured on the undimmed
+  dark Dashboard screenshot (pixel extremes, WCAG formula): sidebar rows
+  white on black about 21:1, section headers "Printer/Models/Printing"
+  about 9.7:1, search placeholder about 7.5:1. Those are audit false
+  positives (Apple forums 758261: developers report the same on tab bars
+  and Dynamic Type, no Apple fix). The one real failure there: the "⌘K"
+  hint in the search field, about 2.9:1 (needs 4.5:1 as text). Candidate:
+  secondary instead of tertiary colour, or hide it with no keyboard
+  (D2.26).
+- CAD tool strip: the disabled tools (Extrude, Revolve, Fillet...) are
+  grey and fail, but WCAG 1.4.11 exempts inactive controls; they read as
+  disabled on purpose. Fine.
+- Text clipped: the sidebar labels (Search, Playground, Demo printer,
+  Demo P1S) on every screen, the CAD tool labels and Explore's source
+  lines. None are cut off in the screenshots (dark Explore, dark CAD
+  viewed). Treated as false positives at the default size; the D5.2
+  largest-text run will show real clipping.
+- Dynamic Type partially unsupported: Explore's site names and lines,
+  the filament material names (PLA, PETG, ABS, ASA, TPU), temperature
+  presets ("500°F / 203°F"), single-letter monograms (C, S, G, M, Y).
+  The app caps text size only through its own Text size setting
+  (RootView 742-744), so these may be fixed-size fonts or the audit's
+  false positives; D5.2 decides.
+- Real small ones:
+  - "cube.transparent" read as a label: a decorative symbol in the model
+    sheet's empty state (ModelPreview 333) isn't hidden from VoiceOver, so
+    it reads the symbol name. Candidate: .accessibilityHidden(true).
+  - Hit area too small: "Edit filament" (AMS slot), the demo camera
+    picture, and 3 unlabeled elements. Candidate: 44 pt targets.
+  - Library tiles' labels are the file names ("four-test-cubes.gcode.3mf")
+    for the seeded models; the audit calls them not human-readable.
+    Candidate: label tiles with the model name without the extension.
+### D5.1b Critical popup with a sheet open (first try inconclusive)
+- With no sheet open the critical popup appeared (control passed).
+- The over-sheet test didn't get the Playground open (-UITestOpen
+  playground set it before the screen was ready), so it proved nothing.
+  Rewritten to open the Playground from Controls and delay the demo fault
+  by 14 s (-UITestConditionsDelay, test-only hook on the research
+  branch). Running with D5.2.
