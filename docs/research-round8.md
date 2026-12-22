@@ -2148,8 +2148,11 @@ Jog pad
 - CAD keeps its own undo and redo stacks (document steps with names,
   sketch steps capped at 200) and wires Cmd-Z / Shift-Cmd-Z to toolbar
   buttons in the drawing view. It doesn't register with the system
-  UndoManager, so iPadOS's three-finger swipe and tap undo gestures, and
-  the Edit menu's Undo line on a hardware keyboard, do nothing in CAD.
+  UndoManager, so iPadOS's three-finger swipe and tap undo gestures do
+  nothing in CAD. (Corrected: the Edit menu's Undo/Redo is wired, in
+  P1SApp.commands, CommandGroup(replacing: .undoRedo), switching to the
+  CAD history on the CAD tab with step names, so Cmd-Z works everywhere.
+  Only the gestures, which go through UndoManager, miss.)
   Apple HIG, Undo and redo (read 2026-12-22): "people can use a
   three-finger swipe to initiate an undo or redo", and "People generally
   expect to initiate undo and redo in system-supported ways, such as ...
@@ -2717,3 +2720,28 @@ Checked in the app's Swift strings:
   line per mode.
 - "It speaks the same protocols as a real P1S" (Demo printer footer):
   jargon for "It works like a real P1S, so every screen works".
+
+### D3.16 Navigation: the iPadOS 26 menu bar
+Source: WWDC25 "Elevate the design of your iPad app" (208): every app gets
+a menu bar (pointer to the top edge or swipe down); order custom items "by
+frequency of use, and not alphabetically"; put secondary actions in
+submenus; give common actions shortcuts; "Populate the View menu with your
+tabs (with shortcuts) and a sidebar toggle"; "Menu items should always
+remain in the same place, even when inactive" (dim, don't hide).
+What PrintDeck has (P1SApp.swift 64-130):
+- Edit: Undo/Redo with step names, CAD-aware. Good.
+- Printer menu: Refresh status (Cmd-R), Turn light on/off (Cmd-L),
+  Pause/Resume print (Shift-Cmd-P, one slot whose title flips; stays in
+  place, so fine), Skip parts (dimmed when no job). Good.
+- Go menu: Search everything (Cmd-K), Settings (Cmd-,), Open a model file
+  (Shift-Cmd-O), then screens Cmd-1...9.
+Gaps against the session:
+- The screens and a sidebar toggle belong in the View menu, not a custom
+  "Go" menu. Candidate: CommandGroup(after: .sidebar) in View with the
+  screens and their Cmd-number shortcuts; keep Search everything there too
+  or in Go.
+- Settings belongs in the app menu (CommandGroup(replacing: .appSettings)),
+  where iPad apps with a menu bar put it.
+- No File menu items: "Open a model file" belongs in File (CommandGroup
+  (after: .newItem) or replacing: .importExport).
+- These match top-15 item 5 from the first pass; now with the source.
