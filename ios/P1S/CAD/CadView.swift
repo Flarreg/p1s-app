@@ -519,13 +519,21 @@ struct CadView: View {
 
     private func importSTEP(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else {
-            store.message = "Couldn't read \(url.lastPathComponent)"
-            return
+        working = "Reading \(url.lastPathComponent)…"
+        Task {
+            // Read away from the main thread: STEP files can be large.
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try? Data(contentsOf: url)
+            }.value
+            working = nil
+            guard let data else {
+                store.message = "Couldn't read \(url.lastPathComponent)"
+                return
+            }
+            store.importSTEP(data, name: url.deletingPathExtension().lastPathComponent)
         }
-        store.importSTEP(data, name: url.deletingPathExtension().lastPathComponent)
     }
 }
 

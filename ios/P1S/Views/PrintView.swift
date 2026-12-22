@@ -21,6 +21,8 @@ struct PrintView: View {
     @State private var uploadProgress: Double?
     @State private var confirm = false
     @State private var error: String?
+    /// The name of a file being read, while it's read.
+    @State private var reading: String?
     @State private var show3D = false
     /// The upload in flight. Progress reports hop to the main actor one by
     /// one, so a late one can arrive after the upload ended; it is dropped
@@ -28,8 +30,13 @@ struct PrintView: View {
     @State private var uploadID: UUID?
 
     struct LoadedFile: Equatable {
+        let id = UUID()
         let name: String
         let data: Data
+
+        /// By identity: comparing the bytes of a 50 MB file on every redraw
+        /// (the animation below compares it) was wasted work.
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     }
 
     var body: some View {
@@ -37,6 +44,10 @@ struct PrintView: View {
             if let file, let preview {
                 form(file: file, preview: preview)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if let reading {
+                ProgressView("Reading \(displayName(reading))…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
             } else {
                 picker
                     .transition(.opacity)
@@ -127,14 +138,23 @@ struct PrintView: View {
     }
 
     private func load(_ url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do {
-            load(try Data(contentsOf: url), name: url.lastPathComponent)
-        } catch {
-            self.error = describe(error)
-            file = nil
-            preview = nil
+        let name = url.lastPathComponent
+        reading = name
+        Task {
+            let result: Result<Data, Error> = await Task.detached(priority: .userInitiated) {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return Result { try Data(contentsOf: url) }
+            }.value
+            switch result {
+            case .success(let data):
+                load(data, name: name)
+            case .failure(let e):
+                reading = nil
+                self.error = describe(e)
+                file = nil
+                preview = nil
+            }
         }
     }
 
@@ -147,27 +167,35 @@ struct PrintView: View {
     }
 
     private func load(_ data: Data, name: String) {
-        do {
-            let p = try model.preview(data, plate: nil)
-            file = LoadedFile(name: name, data: data)
-            preview = p
-            plate = p.plate
-            options = preferredPrintRequest(plate: p.plate)
-            applyAutoTrays(p)
-            error = nil
-        } catch {
-            self.error = describe(error)
-            file = nil
-            preview = nil
+        reading = name
+        Task {
+            do {
+                let p = try await model.previewInBackground(data, plate: nil)
+                file = LoadedFile(name: name, data: data)
+                preview = p
+                plate = p.plate
+                options = preferredPrintRequest(plate: p.plate)
+                applyAutoTrays(p)
+                error = nil
+            } catch {
+                self.error = describe(error)
+                file = nil
+                preview = nil
+            }
+            reading = nil
         }
     }
 
     private func selectPlate(_ index: UInt32) {
-        guard let file, let p = try? model.preview(file.data, plate: index) else { return }
+        guard let file else { return }
         plate = index
-        preview = p
         options.plate = index
-        applyAutoTrays(p)
+        Task {
+            guard let p = try? await model.previewInBackground(file.data, plate: index),
+                  plate == index, self.file == file else { return }
+            preview = p
+            applyAutoTrays(p)
+        }
     }
 
     private func rematch() {

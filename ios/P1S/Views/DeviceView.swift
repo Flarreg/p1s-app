@@ -62,8 +62,7 @@ private struct AttentionSection: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
-        let _ = model.status
-        let alerts = AlertCenter.shared.alerts
+        let alerts = AlertCenter.shared.current
         if !alerts.isEmpty {
             Section {
                 ForEach(alerts, id: \.id) { a in

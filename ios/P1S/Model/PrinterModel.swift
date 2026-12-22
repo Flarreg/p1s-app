@@ -528,6 +528,16 @@ final class PrinterModel {
         return try previewFile(bytes: data, plate: plate)
     }
 
+    /// The same, read away from the main thread: a large 3MF took long
+    /// enough to parse that the screen froze while it did.
+    func previewInBackground(_ data: Data, plate: UInt32?) async throws -> PrintPreview {
+        let session = session
+        return try await Task.detached(priority: .userInitiated) {
+            if let session { return try session.previewPrint(bytes: data, plate: plate) }
+            return try previewFile(bytes: data, plate: plate)
+        }.value
+    }
+
     func startPrint(_ data: Data, fileName: String, request: PrintRequest,
                     progress: @escaping @MainActor (Double) -> Void) async throws -> CommandResult {
         guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }

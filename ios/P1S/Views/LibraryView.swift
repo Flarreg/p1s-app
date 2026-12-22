@@ -327,7 +327,7 @@ private struct ModelTile: View {
             .overlay(alignment: .topLeading) {
                 // Only worth a badge when the library mixes types; a row
                 // of identical "3MF" labels says nothing.
-                if showFileType, library.models.contains(where: { LibraryModel.fileType($0.name) != LibraryModel.fileType(model.name) }) {
+                if showFileType, library.mixedFileTypes {
                     Text(LibraryModel.fileType(model.name))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -389,6 +389,7 @@ private struct ModelDetail: View {
 
     @State private var plate: UInt32
     @State private var copies = 1
+    @State private var opening = false
     @State private var request: PrintRequest
 
     init(model: SavedModel) {
@@ -510,17 +511,26 @@ private struct ModelDetail: View {
     /// options are set before it goes to the printer.
     private var printButton: some View {
         Button {
-            if let data = library.data(for: model) {
-                router.incomingData = .init(data: data, name: model.name + ".gcode.3mf")
-                router.section = .print
+            opening = true
+            Task {
+                if let data = await library.loadData(for: model) {
+                    router.incomingData = .init(data: data, name: model.name + ".gcode.3mf")
+                    router.section = .print
+                }
+                opening = false
+                dismiss()
             }
-            dismiss()
         } label: {
-            Label("Print…", systemImage: "printer")
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity, minHeight: 30)
+            Label {
+                Text("Print…")
+            } icon: {
+                if opening { ProgressView().controlSize(.small) } else { Image(systemName: "printer") }
+            }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity, minHeight: 30)
         }
+        .disabled(opening)
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .accessibilityHint("Opens the print page with every setting.")

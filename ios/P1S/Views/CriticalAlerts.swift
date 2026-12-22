@@ -17,9 +17,7 @@ struct CriticalAlertPresenter: View {
     }
 
     var body: some View {
-        let _ = model.status
-        let _ = AlertCenter.shared.revision
-        let critical = AlertCenter.shared.alerts.filter { $0.level == .critical }
+        let critical = AlertCenter.shared.current.filter { $0.level == .critical }
         Color.clear
             .onChange(of: critical.map(\.id), initial: true) { _, ids in
                 // Forget ones that cleared, so a comeback pops up again.
@@ -122,8 +120,7 @@ struct CriticalAlertCard: View {
     @Environment(Router.self) private var router
 
     var body: some View {
-        let _ = model.status
-        let critical = AlertCenter.shared.alerts.filter { $0.level == .critical }
+        let critical = AlertCenter.shared.current.filter { $0.level == .critical }
         if !critical.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {

@@ -90,7 +90,35 @@ final class AlertCenter {
         return sorted
     }
 
-    var worst: AlertLevel? { alerts.first?.level }
+    var worst: AlertLevel? { current.first?.level }
+
+    /// The alert list as last worked out. Views read this, not `alerts`,
+    /// so they redraw when the list changes rather than on every status
+    /// report: the list is worked out once per change of its inputs here,
+    /// instead of once in each view that shows it.
+    private(set) var current: [IssueAlert] = []
+    @ObservationIgnored private var tracking = false
+
+    /// Starts keeping `current` up to date. Called once at launch.
+    func startTracking() {
+        guard !tracking else { return }
+        tracking = true
+        track()
+    }
+
+    private func track() {
+        // Reading `alerts` here records what it depends on (status,
+        // maintenance, rolls, demo options, revision); any change to those
+        // runs this again once.
+        let next = withObservationTracking { alerts } onChange: { [weak self] in
+            Task { @MainActor in self?.track() }
+        }
+        if Self.key(next) != Self.key(current) { current = next }
+    }
+
+    private static func key(_ list: [IssueAlert]) -> [String] {
+        list.map { "\($0.id)|\(rank($0.level))|\($0.title)|\($0.why)|\($0.risk)|\($0.fix)" }
+    }
 
     private static func rank(_ l: AlertLevel) -> Int {
         switch l {

@@ -6,6 +6,7 @@ struct QueueView: View {
     @Environment(LibraryModel.self) private var library
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
+    @Environment(\.screenActive) private var screenActive
     @State private var confirmClear = false
 
     var body: some View {
@@ -59,6 +60,8 @@ struct QueueView: View {
             if !library.queue.isEmpty { EditButton() }
         }
         .onAppear { library.reloadQueue() }
+        // Kept built while hidden: read the queue again on each return.
+        .onChange(of: screenActive) { _, active in if active { library.reloadQueue() } }
         .confirmationDialog("Is the build plate clear?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("The plate is clear, start next") {
                 Task { await library.plateIsClearStartNext() }

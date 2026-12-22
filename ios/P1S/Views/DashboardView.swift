@@ -37,7 +37,7 @@ struct DashboardView: View {
                     JobHeader(status: s, following: $following)
                         .disabled(model.statusIsCached)
                     let _ = AlertCenter.shared.revision
-                    let lesser = AlertCenter.shared.alerts.filter { $0.level != .critical }
+                    let lesser = AlertCenter.shared.current.filter { $0.level != .critical }
                     if !lesser.isEmpty || s.errorCode != nil {
                         AlertsPanel(status: s, alerts: lesser)
                             .transition(.opacity)
@@ -138,15 +138,15 @@ struct DashboardView: View {
     @ViewBuilder
     private func wide(_ s: StatusSnapshot) -> some View {
         if showCamera { CameraPanel() }
-        if showAMS { FilamentPanel(status: s) }
-        if showDetails && detailsOnLeft && twoColumns { PrinterPanel(status: s) }
+        if showAMS { FilamentPanel(status: s).equatable() }
+        if showDetails && detailsOnLeft && twoColumns { PrinterPanel(status: s).equatable() }
     }
 
     @ViewBuilder
     private func narrow(_ s: StatusSnapshot) -> some View {
         if s.jobActive { WatchPanel() }
         ConditionsPanel(status: s, showFans: showFans)
-        if showDetails && !(detailsOnLeft && twoColumns) { PrinterPanel(status: s) }
+        if showDetails && !(detailsOnLeft && twoColumns) { PrinterPanel(status: s).equatable() }
     }
 
     private var twoColumns: Bool {
@@ -241,7 +241,7 @@ private struct JobHeader: View {
                     // An idle printer: the next thing to do is start one.
                     // While a critical problem stands, printing goes through the
                     // three-step warning; the card above says why.
-                    let held = AlertCenter.shared.alerts.contains { $0.level == .critical }
+                    let held = AlertCenter.shared.current.contains { $0.level == .critical }
                     VStack(alignment: .trailing, spacing: 4) {
                         Button("Start a print", systemImage: "play.fill") { router.section = .print }
                             .primaryActionStyle()
@@ -589,9 +589,16 @@ private struct AlertsPanel: View {
     }
 }
 
-struct FilamentPanel: View {
+struct FilamentPanel: View, Equatable {
     @Environment(PrinterModel.self) private var model
     let status: StatusSnapshot
+
+    /// Only what the panel shows, so a report that changes temperatures or
+    /// progress doesn't redraw the filament.
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.status.ams == b.status.ams && a.status.activeTray == b.status.activeTray
+            && a.status.externalSpool == b.status.externalSpool && a.status.jobActive == b.status.jobActive
+    }
     @State private var editing: DeviceView.EditTarget?
 
     var body: some View {
@@ -682,6 +689,7 @@ struct TrayView: View {
 
 private struct CameraPanel: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(\.screenActive) private var screenActive
     @State private var id = UUID()
 
     var body: some View {
@@ -732,13 +740,23 @@ private struct CameraPanel: View {
         // Decoding frames nobody sees costs battery: stop when the dashboard
         // goes away, unless another screen has the camera by then.
         .onDisappear { model.stopCamera(owner: id) }
+        // The Dashboard stays built while another screen shows; that counts
+        // as going away too.
+        .onChange(of: screenActive) { _, active in if !active { model.stopCamera(owner: id) } }
     }
 }
 
-private struct PrinterPanel: View {
+private struct PrinterPanel: View, Equatable {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
     let status: StatusSnapshot
+
+    /// Only what the panel shows (see FilamentPanel).
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.status.nozzleDiameter == b.status.nozzleDiameter && a.status.sdCard == b.status.sdCard
+            && a.status.wifiSignal == b.status.wifiSignal && a.status.timelapse == b.status.timelapse
+            && a.status.jobActive == b.status.jobActive
+    }
 
     var body: some View {
         Panel("Printer") {

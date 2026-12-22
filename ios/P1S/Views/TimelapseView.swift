@@ -146,9 +146,14 @@ struct TimelapsePlayerView: View {
                 data = cached
             } else {
                 guard let session = model.currentSession else { throw TimelapseError.offline }
-                data = try await session.downloadFile(name: "/timelapse/\(file.name)")
-                try? data.write(to: local, options: .atomic)
-                Self.prune(dir, keeping: local)
+                let downloaded = try await session.downloadFile(name: "/timelapse/\(file.name)")
+                // Up to 200 MB: write it away from the main thread, then play
+                // from the memory-mapped copy instead of holding the download.
+                data = await Task.detached(priority: .userInitiated) { () -> Data in
+                    try? downloaded.write(to: local, options: .atomic)
+                    Self.prune(dir, keeping: local)
+                    return (try? Data(contentsOf: local, options: .mappedIfSafe)) ?? downloaded
+                }.value
             }
             let index = try await Task.detached(priority: .userInitiated) { try timelapseIndex(bytes: data) }.value
             guard !index.offsets.isEmpty else { throw TimelapseError.empty }
@@ -161,7 +166,7 @@ struct TimelapsePlayerView: View {
 
     /// Each clip is 50 to 200 MB, so the cache keeps the newest few and
     /// their exported MP4s, about 1 GB at most.
-    private static func prune(_ dir: URL, keeping current: URL) {
+    nonisolated private static func prune(_ dir: URL, keeping current: URL) {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys) else { return }
         let dated = files.compactMap { url -> (URL, Date, Int)? in

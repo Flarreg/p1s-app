@@ -24,6 +24,7 @@ struct P1SApp: App {
         let printer = PrinterModel()
         Self.mark("launch.printer")
         AlertCenter.shared.printer = printer
+        AlertCenter.shared.startTracking()
         _model = State(initialValue: printer)
         let history = UndoHistory()
         _history = State(initialValue: history)

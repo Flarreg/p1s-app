@@ -125,8 +125,14 @@ struct ModelViewer: UIViewRepresentable {
             let x: Float = onPlate ? shape.centerXMm : 128
             let y: Float = onPlate ? shape.centerYMm : 128
             model.position = SCNVector3(x, y, Float(0))
-            world.addChildNode(model)
             frame(centerX: x, centerY: y, width: shape.widthMm, depth: shape.depthMm, height: shape.heightMm)
+            // Send the mesh to the GPU on SceneKit's own thread first, then
+            // show it: a large model added straight away was uploaded during
+            // the first frame, which held up the sheet opening.
+            let world = world
+            view.prepare([model]) { _ in
+                DispatchQueue.main.async { world.addChildNode(model) }
+            }
         }
 
         static func geometry(_ shape: ModelShape, color: UIColor) -> SCNGeometry {

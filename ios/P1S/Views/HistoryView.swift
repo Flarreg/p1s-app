@@ -200,9 +200,11 @@ struct HistoryView: View {
     private func menu(for entry: PrintHistory.Entry) -> some View {
         if let saved = library.model(matchingJob: entry.name) {
             Button("Print again", systemImage: "printer") {
-                guard let data = library.data(for: saved) else { return }
-                router.incomingData = .init(data: data, name: saved.name + ".gcode.3mf")
-                router.section = .print
+                Task {
+                    guard let data = await library.loadData(for: saved) else { return }
+                    router.incomingData = .init(data: data, name: saved.name + ".gcode.3mf")
+                    router.section = .print
+                }
             }
         }
         Button("Copy name", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.name }

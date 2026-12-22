@@ -12,23 +12,13 @@ struct RootView: View {
     @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
     @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
     @State private var dropTargeted = false
+    /// Screens kept built, oldest first; the current one is last.
+    @State private var kept: [Router.Section] = []
     /// Shown unless the person hides it with the sidebar button. CAD used to
     /// hide it by itself, but that animated the whole split view in and out
     /// on every visit (the slowest part of opening CAD and of leaving it),
     /// and Apple's guidelines advise against hiding the sidebar by default.
     @State private var columns = NavigationSplitViewVisibility.automatic
-    @AppStorage("pref.sidebar.collapsed") private var collapsedRaw = ""
-
-    private func expanded(_ group: Router.Section.Group) -> Binding<Bool> {
-        Binding {
-            !collapsedRaw.split(separator: ",").contains(Substring(group.title)) || router.section?.group == group
-        } set: { open in
-            var set = Set(collapsedRaw.split(separator: ",").map(String.init))
-            if open { set.remove(group.title) } else { set.insert(group.title) }
-            collapsedRaw = set.sorted().joined(separator: ",")
-        }
-    }
-
     // This view reads no printer status on purpose: the printer sends a new
     // report about once a second while printing, and anything that reads
     // `model.status` here would make the whole split view re-run its body
@@ -39,117 +29,74 @@ struct RootView: View {
         Router.Section.visible(order: sidebarOrder, hidden: sidebarHidden)
     }
 
-    /// The sidebar column, apart from the body so the compiler can check
-    /// each half in reasonable time.
-    private var sidebar: some View {
-        @Bindable var router = router
-        return ScrollViewReader { proxy in
-            List(selection: $router.section) {
-                // At the top of the list, like a chat app's search
-                // field, and part of it, so a pull moves it with the rows.
-                SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 6, trailing: 12))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                ForEach(Router.Section.Group.allCases, id: \.self) { group in
-                    let rows = sections.filter { $0.group == group }
-                    if !rows.isEmpty {
-                        // Collapsible, as in Files and Mail; a collapsed
-                        // group stays open while one of its screens shows.
-                        Section(isExpanded: expanded(group)) {
-                            ForEach(rows) { SidebarRow(section: $0, current: router.section == $0) }
-                            // The Playground opens over the app, so it's a
-                            // button rather than a screen of its own.
-                            if group == .printer {
-                                Button { router.showPlayground = true } label: {
-                                    Label("Playground", systemImage: "sparkles")
-                                        .foregroundStyle(.primary)
-                                        .tapBounce(router.showPlayground)
-                                }
-                                .accessibilityIdentifier("sidebar.playground")
-                            }
-                        } header: {
-                            Text(group.title)
-                        }
-                    }
+    /// The screen beside the sidebar. The last few screens visited stay
+    /// built, hidden, so going back to one is one frame instead of a fresh
+    /// build (and keeps its scroll position and any page opened in it), the
+    /// way chat apps keep recent conversations ready.
+    private var detailColumn: some View {
+        let current = router.section ?? .dashboard
+        let shown = kept.contains(current) ? kept : kept + [current]
+        return ZStack {
+            ForEach(shown, id: \.self) { section in
+                let active = section == current
+                screenStack(section)
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(active)
+                    .accessibilityHidden(!active)
+                    // Hidden screens' keyboard shortcuts stay off.
+                    .disabled(!active)
+                    .zIndex(active ? 1 : 0)
+                    .environment(\.screenActive, active)
+            }
+        }
+        // No fade between screens, as in Settings and Files: a fade keeps
+        // the old screen drawing while the new one is built, and stuttered
+        // on a busy first frame.
+        .onChange(of: router.section, initial: true) { _, section in
+            let now = section ?? .dashboard
+            let wasKept = kept.contains(now)
+            var list = kept.filter { $0 != now && Self.keepable.contains($0) }
+            list.append(now)
+            // The current screen plus the last two keepable ones before it.
+            while list.filter({ $0 != now }).count > 2, let i = list.firstIndex(where: { $0 != now }) {
+                list.remove(at: i)
+            }
+            kept = list
+            // A switch back to a kept screen is timed here; a new build is
+            // timed by its own onAppear.
+            if wasKept, Perf.enabled {
+                let since = router.sectionChangedAt
+                Task { @MainActor in
+                    let ms = (CACurrentMediaTime() - since) * 1000
+                    if since > 0, ms < 5000 { Perf.shared.add("screen.\(now.rawValue)", ms) }
                 }
             }
-            .listStyle(.sidebar)
-            // Tighter gaps between groups, so every row fits in
-            // landscape without scrolling.
-            .listSectionSpacing(.compact)
-            .environment(\.defaultMinListRowHeight, 40)
-            // Room under the last row for the footer, which the
-            // sidebar list doesn't always leave on its own.
-            .contentMargins(.bottom, 64, for: .scrollContent)
-            .crispEdges([.top, .bottom])
-            // A screen opened another way (search, a shortcut) brings
-            // its row into view, so the selected row is never hidden
-            // under the footer.
-            .onChange(of: router.section) { _, section in
-                guard let section else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section.id) }
-            }
-            }
-            .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
-            // The selected row already shows where you are; the
-            // keyboard focus box on top of it only doubled the outline.
-            .focusEffectDisabled()
-            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
-            .dsHaptic(.selection, trigger: router.section)
-            .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        router.showOpenFile = true
-                    } label: {
-                        Image(systemName: "doc.badge.plus")
-                            .foregroundStyle(.primary)
-                            .tapBounce(router.showOpenFile)
-                    }
-                    .accessibilityLabel("Open a model file")
-                    .help("Open a model file to print it (⇧⌘O)")
-                }
-            }
-            // A solid bar, so rows scrolling under the footer don't
-            // show through its text.
-            .safeAreaInset(edge: .bottom) {
-                ConnectionFooter()
-                    .padding(.leading, 16)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.bar)
-                    .overlay(alignment: .top) { Divider() }
-            }
-            // The keyboard covers the footer rather than lifting it
-            // over the list.
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
     }
 
-    /// The screen beside the sidebar.
-    private var detailColumn: some View {
+    /// Screens that can stay built while hidden: none of them streams the
+    /// camera, holds a file waiting to print or lists the SD card, which
+    /// must be read fresh on each visit.
+    private static let keepable: Set<Router.Section> = [.dashboard, .controls, .device, .explore, .library, .cad, .queue]
+
+    private func screenStack(_ section: Router.Section) -> some View {
         NavigationStack {
-                detail(for: router.section ?? .dashboard)
-                    // Every top-level screen opens with the same large
-                    // title, on a cold launch as much as after a switch.
-                    .navigationBarTitleDisplayMode(.large)
-                    .id(router.section)
-                    .onAppear {
-                        // The next turn of the run loop is after the
-                        // first layout, close to the first frame.
-                        guard Perf.enabled else { return }
-                        let key = "screen.\((router.section ?? .dashboard).rawValue)"
-                        let since = router.sectionChangedAt
-                        Task { @MainActor in
-                            let ms = (CACurrentMediaTime() - since) * 1000
-                            if since > 0, ms < 5000 { Perf.shared.add(key, ms) }
-                        }
+            detail(for: section)
+                // Every top-level screen opens with the same large title,
+                // on a cold launch as much as after a switch.
+                .navigationBarTitleDisplayMode(.large)
+                .onAppear {
+                    // The next turn of the run loop is after the first
+                    // layout, close to the first frame.
+                    guard Perf.enabled else { return }
+                    let key = "screen.\(section.rawValue)"
+                    let since = router.sectionChangedAt
+                    Task { @MainActor in
+                        let ms = (CACurrentMediaTime() - since) * 1000
+                        if since > 0, ms < 5000 { Perf.shared.add(key, ms) }
                     }
-            }
-            // No fade between screens, as in Settings and Files: a
-            // fade keeps the old screen drawing while the new one is
-            // built, and stuttered on a busy first frame.
+                }
+        }
     }
 
     /// The screens with what sits over them: the palette, banners, the
@@ -160,7 +107,7 @@ struct RootView: View {
         return Group {
             if model.isConfigured {
                 NavigationSplitView(columnVisibility: $columns) {
-                    sidebar
+                    SidebarColumn()
                 } detail: {
                     detailColumn
                 }
@@ -520,9 +467,7 @@ struct AlertBadge: View {
     @Environment(PrinterModel.self) private var model
 
     var body: some View {
-        // Reads status so it redraws with each report.
-        let _ = model.status
-        let alerts = AlertCenter.shared.alerts
+        let alerts = AlertCenter.shared.current
         if let worst = alerts.first?.level {
             Spacer(minLength: 4)
             HStack(spacing: 3) {
@@ -807,6 +752,122 @@ private struct SidebarFocusOff: UIViewRepresentable {
 }
 
 
+
+/// The sidebar column, as a view of its own: RootView's body re-runs when
+/// anything it reads changes (sheets, banners, the palette), and as a
+/// computed part of it the sidebar's List was rebuilt and re-diffed every
+/// time (15 to 171 ms per screen switch in Profile 2). On its own it redraws
+/// only when what it reads changes.
+private struct SidebarColumn: View {
+    @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
+    @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
+    @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
+    @AppStorage("pref.sidebar.collapsed") private var collapsedRaw = ""
+
+    private func expanded(_ group: Router.Section.Group) -> Binding<Bool> {
+        Binding {
+            !collapsedRaw.split(separator: ",").contains(Substring(group.title)) || router.section?.group == group
+        } set: { open in
+            var set = Set(collapsedRaw.split(separator: ",").map(String.init))
+            if open { set.remove(group.title) } else { set.insert(group.title) }
+            collapsedRaw = set.sorted().joined(separator: ",")
+        }
+    }
+
+
+    private var sections: [Router.Section] {
+        Router.Section.visible(order: sidebarOrder, hidden: sidebarHidden)
+    }
+
+    var body: some View {
+        @Bindable var router = router
+        return ScrollViewReader { proxy in
+            List(selection: $router.section) {
+                // At the top of the list, like a chat app's search
+                // field, and part of it, so a pull moves it with the rows.
+                SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 6, trailing: 12))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                ForEach(Router.Section.Group.allCases, id: \.self) { group in
+                    let rows = sections.filter { $0.group == group }
+                    if !rows.isEmpty {
+                        // Collapsible, as in Files and Mail; a collapsed
+                        // group stays open while one of its screens shows.
+                        Section(isExpanded: expanded(group)) {
+                            ForEach(rows) { SidebarRow(section: $0, current: router.section == $0) }
+                            // The Playground opens over the app, so it's a
+                            // button rather than a screen of its own.
+                            if group == .printer {
+                                Button { router.showPlayground = true } label: {
+                                    Label("Playground", systemImage: "sparkles")
+                                        .foregroundStyle(.primary)
+                                        .tapBounce(router.showPlayground)
+                                }
+                                .accessibilityIdentifier("sidebar.playground")
+                            }
+                        } header: {
+                            Text(group.title)
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            // Tighter gaps between groups, so every row fits in
+            // landscape without scrolling.
+            .listSectionSpacing(.compact)
+            .environment(\.defaultMinListRowHeight, 40)
+            // Room under the last row for the footer, which the
+            // sidebar list doesn't always leave on its own.
+            .contentMargins(.bottom, 64, for: .scrollContent)
+            .crispEdges([.top, .bottom])
+            // A screen opened another way (search, a shortcut) brings
+            // its row into view, so the selected row is never hidden
+            // under the footer.
+            .onChange(of: router.section) { _, section in
+                guard let section else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section.id) }
+            }
+            }
+            .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
+            // The selected row already shows where you are; the
+            // keyboard focus box on top of it only doubled the outline.
+            .focusEffectDisabled()
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
+            .dsHaptic(.selection, trigger: router.section)
+            .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        router.showOpenFile = true
+                    } label: {
+                        Image(systemName: "doc.badge.plus")
+                            .foregroundStyle(.primary)
+                            .tapBounce(router.showOpenFile)
+                    }
+                    .accessibilityLabel("Open a model file")
+                    .help("Open a model file to print it (⇧⌘O)")
+                }
+            }
+            // A solid bar, so rows scrolling under the footer don't
+            // show through its text.
+            .safeAreaInset(edge: .bottom) {
+                ConnectionFooter()
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.bar)
+                    .overlay(alignment: .top) { Divider() }
+            }
+            // The keyboard covers the footer rather than lifting it
+            // over the list.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+}
+
 /// Puts each listed screen on screen for a moment, invisible, a couple of
 /// seconds after launch, then removes it: the first visit then finds its
 /// view types, fonts and symbols already loaded. Only screens with no side
@@ -872,5 +933,19 @@ private struct ShellFirst<Content: View>: View {
             try? await Task.sleep(for: .milliseconds(20))
             ready = true
         }
+    }
+}
+
+
+private struct ScreenActiveKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False for a screen kept built but hidden behind the current one.
+    /// Screens stop work nobody sees (the camera) and refresh on return.
+    var screenActive: Bool {
+        get { self[ScreenActiveKey.self] }
+        set { self[ScreenActiveKey.self] = newValue }
     }
 }

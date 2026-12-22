@@ -11,7 +11,12 @@ import UIKit
 @MainActor
 @Observable
 final class LibraryModel {
-    private(set) var models: [SavedModel] = []
+    private(set) var models: [SavedModel] = [] {
+        didSet { mixedFileTypes = Set(models.map { Self.fileType($0.name) }).count > 1 }
+    }
+    /// True when the library holds more than one file type, so the tiles
+    /// show a type badge. Worked out once per change, not by every tile.
+    private(set) var mixedFileTypes = false
     private(set) var queue: [QueueEntry] = []
     private(set) var next: QueueNext = .empty
     private(set) var uploadProgress: Double?
@@ -358,6 +363,14 @@ final class LibraryModel {
 
     func data(for model: SavedModel) -> Data? {
         try? library?.modelBytes(id: model.id)
+    }
+
+    /// The model's file, read away from the main thread: a 3MF can be tens
+    /// of megabytes, and reading it on the tap froze the sheet.
+    func loadData(for model: SavedModel) async -> Data? {
+        let library = library
+        let id = model.id
+        return await Task.detached(priority: .userInitiated) { try? library?.modelBytes(id: id) }.value
     }
 
     /// The plate render saved with a model, decoded at 400 px (tiles are
