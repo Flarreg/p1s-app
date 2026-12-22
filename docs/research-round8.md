@@ -2859,3 +2859,12 @@ Read against the screenshots before believing them:
   Rewritten to open the Playground from Controls and delay the demo fault
   by 14 s (-UITestConditionsDelay, test-only hook on the research
   branch). Running with D5.2.
+- Follow-up on "Dynamic Type partially unsupported": the flagged texts
+  match the app's 10 uses of .minimumScaleFactor with .lineLimit(1)
+  (filament names on the Dashboard 670, the sidebar's "Demo printer" line
+  RootView 637, CAD tool labels CadToolStrip 82/139, heater presets
+  ControlsView 200, camera HUD 173...). Shrink-to-fit text doesn't grow
+  with the person's text size the way the rest does, which is what the
+  audit means. Not all false positives, then. Candidate: let these wrap
+  to two lines (or switch to a vertical layout) at accessibility sizes
+  instead of shrinking, checked in D5.2's screenshots.
