@@ -2625,3 +2625,41 @@ unchanged, focus ring for free, Return opens), keeping the context menus.
 For the Library grid, arrow keys between tiles come with focusable Buttons
 in a LazyVGrid on iPadOS 17+ (to verify in the D5 run with a keyboard
 test: press Tab into the grid, arrow right, Return opens the model sheet).
+
+### D3.13 Speed: launch, from Apple's own guide
+Source: Apple, "Reducing your app's launch time" (Xcode docs, read
+2026-12-22):
+- Launch is measured "from the user tapping the app icon ... to the app
+  drawing its first frame"; work after the first frame (a spinner, a
+  document rendering) isn't in the metric but "still contribute[s] to the
+  user's perception".
+- Code that runs before main(): "C++ static constructors", +load,
+  __attribute__((constructor)), __mod_init_func; "move the code to a later
+  stage" and use the "dyld Activity instrument" to measure static
+  initializer time.
+- "Each additional third-party framework that your app loads adds to the
+  launch time"; mergeable libraries (Xcode 15+) give static-like launch.
+- App delegate / init work runs synchronously on the main thread: "Do only
+  the work necessary to prepare your app's initial display"; initialise
+  storage and services "on first use rather than on app launch".
+- "Reduce the complexity of your initial views."
+- Measure with the App Launch template (time profile + thread states) or
+  the Time Profile template's App Life Cycle timeline (process init, UIKit
+  init, initial scene rendering, initial frame rendering), and mark later
+  startup work with os_signpost in the pointsOfInterest category.
+Checked: the profile and tour runs build -configuration Release
+(scripts/test-ios.sh 72-74, 113), with dead code stripping on, so the
+launch numbers aren't debug-build numbers.
+Applied:
+- The 1.8 s before main is the part this guide targets. OCCT is linked
+  statically (-lOCCT) and its C++ static constructors all run before main
+  (9.2.2). D4's run uses the App Launch template with the dyld Activity
+  instrument to measure static initializer time directly, before any
+  decision on loading OCCT lazily.
+- After main: the Dashboard is the initial view; D3.2's split of its cards
+  helps here too. The demo connection (first status at 7.8 s in the test
+  run) is after first frame and shows its own connecting state, so it is
+  "perceived" time, not the metric.
+- D4 command (simulator, from the workflow): xcrun xctrace record
+  --template 'App Launch' --device $UDID --launch -- <installed app
+  path>, without -UITestSeed, three cold launches, report the median.
