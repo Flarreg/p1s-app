@@ -122,9 +122,9 @@ struct PCServerSettings: View {
                     }
                     LabeledContent("Status") {
                         if let health {
-                            Text("Connected, version \(health.version)").foregroundStyle(.green)
+                            Text("Connected, version \(health.version)").foregroundStyle(.statusGreen)
                         } else if let healthError {
-                            Text(healthError).foregroundStyle(.orange).multilineTextAlignment(.trailing)
+                            Text(healthError).foregroundStyle(.statusOrange).multilineTextAlignment(.trailing)
                         } else {
                             ProgressView()
                         }
@@ -302,7 +302,7 @@ struct PairSheet: View {
                     Text(canScan ? "Or type them" : "Address and code")
                 } footer: {
                     if let error {
-                        Text(error).foregroundStyle(.red)
+                        Text(error).foregroundStyle(.statusRed)
                     } else {
                         Text("Both are printed by p1s-server pair. The code works once, for 10 minutes.")
                     }

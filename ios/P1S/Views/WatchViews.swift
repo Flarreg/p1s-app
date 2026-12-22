@@ -45,7 +45,7 @@ struct WatchAlertSheet: View {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: finding.kind.icon)
                     .font(.title2.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.statusRed)
                     .frame(width: 34)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(finding.title).font(.title3.weight(.semibold))
@@ -134,7 +134,7 @@ struct WatchPanel: View {
                         RowDivider()
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: f.kind.icon)
-                                .foregroundStyle(f.level == .alert ? Color.red : f.level == .watch ? Color.orange : Color.secondary)
+                                .foregroundStyle(f.level == .alert ? Color.statusRed : f.level == .watch ? Color.statusOrange : Color.secondary)
                                 .frame(width: 22)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(f.title).font(.subheadline.weight(.medium))
@@ -153,10 +153,10 @@ struct WatchPanel: View {
     }
 
     private func color(for v: WatchVerdict) -> Color {
-        if v.findings.contains(where: { $0.level == .alert }) { return .red }
-        if v.findings.contains(where: { $0.level == .watch }) { return .orange }
+        if v.findings.contains(where: { $0.level == .alert }) { return .statusRed }
+        if v.findings.contains(where: { $0.level == .watch }) { return .statusOrange }
         switch v.mode {
-        case .watching: return .green
+        case .watching: return .statusGreen
         case .learning, .reportsOnly: return .yellow
         case .idle: return .gray
         }

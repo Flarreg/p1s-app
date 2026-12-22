@@ -1,3 +1,4 @@
+import GameController
 import QuartzCore
 import SwiftUI
 
@@ -490,8 +491,8 @@ struct AlertBadge: View {
         let safe = SettingsRegistry.string(SettingKey.alertColors) == "safe"
         switch level {
         case .minor: return safe ? .blue : .yellow
-        case .serious: return .orange
-        case .critical: return safe ? .purple : .red
+        case .serious: return .statusOrange
+        case .critical: return safe ? .purple : .statusRed
         }
     }
 
@@ -580,8 +581,7 @@ struct ConnectionFooter: View {
                 // squeezed in beside it.
                 Text(model.isDemo && model.isConnected ? "Demo printer" : Format.connection(model.connection))
                     .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .oneLineOrWrap(shrinkingTo: 0.85)
                     .layoutPriority(1)
                     .contentTransition(.interpolate)
                 Spacer(minLength: 0)
@@ -613,7 +613,7 @@ struct ConnectionFooter: View {
                     if let age = model.secondsSinceUpdate(), age >= 20 {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("No update for \(age) s. The status may be out of date.")
-                                .font(.caption).foregroundStyle(.orange)
+                                .font(.caption).foregroundStyle(.statusOrange)
                             Button("Check now") { model.wake() }.font(.caption.weight(.semibold))
                         }
                     }
@@ -641,9 +641,9 @@ struct ConnectionFooter: View {
 
     private var color: Color {
         switch model.connection {
-        case .connected: .green
-        case .connecting, .reconnecting: .orange
-        case .wrongAccessCode, .certificateChanged: .red
+        case .connected: .statusGreen
+        case .connecting, .reconnecting: .statusOrange
+        case .wrongAccessCode, .certificateChanged: .statusRed
         case .closed: .gray
         }
     }
@@ -660,7 +660,7 @@ struct BannerView: View {
                         Text(banner.text).lineLimit(3)
                     } icon: {
                         Image(systemName: banner.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .foregroundStyle(banner.isError ? Color.red : Color.green)
+                            .foregroundStyle(banner.isError ? Color.statusRed : Color.statusGreen)
                     }
                     if banner.canUndo, let history = banner.undo {
                         Button("Undo") {
@@ -673,11 +673,11 @@ struct BannerView: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .glassSurface(in: Capsule(), tint: banner.isError ? Color.red.opacity(0.3) : nil)
+                .glassSurface(in: Capsule(), tint: banner.isError ? Color.statusRed.opacity(0.3) : nil)
                 .padding(.top, 8)
                 .padding(.horizontal)
                 .id(banner.id)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .dsTransition(.move(edge: .top).combined(with: .opacity))
                 .onTapGesture { model.banner = nil }
                 .accessibilityAddTraits(.isStaticText)
                 .dsHaptic(banner.isError ? .error : .success, trigger: banner.id)
@@ -712,7 +712,11 @@ private struct SidebarSearchField: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 Text("Search").foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Text("⌘K").font(.caption.monospaced()).foregroundStyle(.tertiary)
+                // The shortcut means something only with a keyboard, and
+                // tertiary grey was under 3:1.
+                if GCKeyboard.coalesced != nil {
+                    Text("⌘K").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
             }
             .font(.body)
             .padding(.horizontal, 10)

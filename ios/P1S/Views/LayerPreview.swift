@@ -87,7 +87,7 @@ struct LayerPreview: View {
                 Spacer(minLength: 56)
                 if showKey {
                     key
-                        .transition(.move(edge: .leading).combined(with: .opacity))
+                        .dsTransition(.move(edge: .leading).combined(with: .opacity))
                 }
                 Spacer(minLength: 0)
                 bar
@@ -154,8 +154,8 @@ struct LayerPreview: View {
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 10)
                             .frame(height: 28)
-                            .background(Capsule().fill((following ? Color.red : Color.appAccent).opacity(0.18)))
-                            .foregroundStyle(following ? Color.red : Color.appAccent)
+                            .background(Capsule().fill((following ? Color.statusRed : Color.appAccent).opacity(0.18)))
+                            .foregroundStyle(following ? Color.statusRed : Color.appAccent)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(following ? "Following the print" : "Go back to the layer printing now")

@@ -402,7 +402,7 @@ struct ExploreSettingsView: View {
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("Slicer token", text: $slicerToken)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                if let addressError { Text(addressError).foregroundStyle(.red) }
+                if let addressError { Text(addressError).foregroundStyle(.statusRed) }
                 HStack {
                     Button("Test connection") { Task { await test() } }
                         .buttonStyle(.bordered)

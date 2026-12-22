@@ -584,7 +584,7 @@ struct CadInspector: View {
                 Divider()
                 Form {
                     if let error = store.featureError(e.feature.id) {
-                        Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.subheadline) }
+                        Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.statusRed).font(.subheadline) }
                     }
                     content(e)
                 }
@@ -1098,6 +1098,7 @@ struct NumberField: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 0) {
                 TextField(zeroText ?? "0", text: $text)
+                    .accessibilityLabel(title)
                     .accessibilityIdentifier("field.\(title)")
                     .multilineTextAlignment(.trailing)
                     .keyboardType(.numbersAndPunctuation)

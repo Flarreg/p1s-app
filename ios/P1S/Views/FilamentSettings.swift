@@ -136,7 +136,7 @@ private struct PurgePreviewSection: View {
                     if plan.bleedRisk {
                         Label("Lean enough that a faint tint of the previous color can show after a change, most on light colors.",
                               systemImage: "exclamationmark.triangle")
-                            .font(.footnote).foregroundStyle(.orange)
+                            .font(.footnote).foregroundStyle(.statusOrange)
                     }
                 }
             } header: {

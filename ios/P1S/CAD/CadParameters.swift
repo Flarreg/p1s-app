@@ -454,7 +454,7 @@ struct ParametersView: View {
                     .textInputAutocapitalization(.never)
                     .focused($focus, equals: id)
                     .frame(width: 150)
-                    .foregroundStyle(nameOK ? Color.primary : Color.red)
+                    .foregroundStyle(nameOK ? Color.primary : Color.statusRed)
                 Text("=").foregroundStyle(.secondary)
                 TextField("Value or expression", text: p.expression)
                     .font(.body.monospaced())
@@ -468,10 +468,10 @@ struct ParametersView: View {
                 }
             }
             if let error = v.errors[id] {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(.caption).foregroundStyle(.statusRed)
             } else if !nameOK {
                 Text("Use letters, digits and _, starting with a letter, and a name no other parameter has")
-                    .font(.caption).foregroundStyle(.red)
+                    .font(.caption).foregroundStyle(.statusRed)
             }
             TextField("Comment", text: p.comment)
                 .font(.caption)

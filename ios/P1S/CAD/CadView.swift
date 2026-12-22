@@ -48,7 +48,7 @@ struct CadView: View {
             if browserShown {
                 CadBrowser(store: store, renameFeature: { f in featureName = f.name; renamingFeature = f })
                     .frame(width: 250)
-                    .transition(.move(edge: .leading))
+                    .dsTransition(.move(edge: .leading))
                 Divider()
             }
             VStack(spacing: 0) {
@@ -61,7 +61,7 @@ struct CadView: View {
             if store.edit != nil {
                 Divider()
                 CadInspector(store: store)
-                    .transition(.move(edge: .trailing))
+                    .dsTransition(.move(edge: .trailing))
             }
         }
         .animation(.dsSpring, value: store.edit != nil)
@@ -302,7 +302,7 @@ struct CadView: View {
     private func viewIcon(_ symbol: String, _ title: String) -> some View {
         VStack(spacing: 2) {
             Image(systemName: symbol).font(.system(size: 15)).frame(height: 20)
-            Text(title).font(.caption).minimumScaleFactor(0.85).lineLimit(1)
+            Text(title).font(.caption).oneLineOrWrap()
         }
         .frame(width: 48, height: 42)
         .contentShape(Rectangle())
@@ -623,13 +623,13 @@ struct CadBrowser: View {
             HStack(spacing: 10) {
                 Image(systemName: f.kind.symbol)
                     .frame(width: 22)
-                    .foregroundStyle(error != nil ? Color.red : Color.appAccent)
+                    .foregroundStyle(error != nil ? Color.statusRed : Color.appAccent)
                 Text(f.name)
                     .strikethrough(f.suppressed)
                     .foregroundStyle(active && !f.suppressed ? Color.primary : Color.secondary)
                 Spacer()
                 if let error {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help(error)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.statusRed).help(error)
                 }
                 if f.kind.isSketch || f.kind.isPlane {
                     Button { store.toggleSketchHidden(f.id) } label: {

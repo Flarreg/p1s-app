@@ -1,3 +1,4 @@
+import GameController
 import SwiftUI
 
 // The command palette: ⌘K, or the magnifying glass in the sidebar. One
@@ -73,12 +74,14 @@ struct CommandPalette: View {
                     .onKeyPress(.downArrow) { moveSelection(1); return .handled }
                     .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
                     .onKeyPress(.escape) { close(); return .handled }
+                if GCKeyboard.coalesced != nil {
                 Text("esc")
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .overlay(DS.inner.strokeBorder(Color.primary.opacity(0.2)))
                     .accessibilityHidden(true)
+                }
             }
             .padding(16)
             Divider()
@@ -91,6 +94,10 @@ struct CommandPalette: View {
         .overlay { DS.card.stroke(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
         .padding(.horizontal, 24)
+        // VoiceOver stays inside the palette, and a two-finger scrub
+        // closes it, as Escape does.
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { close() }
         .onAppear { focused = true }
         .onChange(of: query) { _, _ in selection = 0 }
         .background {
@@ -113,9 +120,9 @@ struct CommandPalette: View {
                             .padding(.vertical, 28)
                     }
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
-                        row(item, selected: index == selection)
+                        Button { run(at: index) } label: { row(item, selected: index == selection) }
+                            .buttonStyle(.plain)
                             .id(item.id)
-                            .onTapGesture { run(at: index) }
                     }
                 }
                 .padding(8)

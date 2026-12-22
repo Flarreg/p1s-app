@@ -236,7 +236,7 @@ private struct RunnerBar: View {
                     Label("Stop", systemImage: "stop.fill").frame(minWidth: 90)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .tint(.statusRed)
             }
             .padding()
             .background(.bar)
@@ -558,7 +558,7 @@ private struct MusicTool: View {
             Section {
                 Button(tune == nil ? "Choose a music file" : "Choose another file", systemImage: "music.note") { importing = true }
                 if working { ProgressView("Listening for the tune…") }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(error).foregroundStyle(.statusRed) }
             } footer: {
                 Text("MIDI files play note for note. Other audio (MP3, WAV, M4A and so on) is turned into one melody line by listening for the main pitch, so it's an approximation: chords, drums and busy songs come out rough.")
             }

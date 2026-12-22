@@ -66,7 +66,7 @@ private struct CriticalAlertSheet: View {
                     // under it doesn't repeat the name.
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: "exclamationmark.octagon.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(.statusRed)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(alerts.count == 1 ? alerts[0].title : "\(alerts.count) critical problems")
@@ -120,7 +120,7 @@ struct CriticalDetail: View {
         // A plain card with a red edge: grey labels stay readable on it,
         // which they weren't on a pink fill.
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.red.opacity(0.5), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.statusRed.opacity(0.5), lineWidth: 1))
     }
 
     private func row(_ label: String, _ text: String, color: Color) -> some View {
@@ -142,7 +142,7 @@ struct CriticalAlertCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("Fix this before printing", systemImage: "exclamationmark.octagon.fill")
-                        .font(.headline).foregroundStyle(.red)
+                        .font(.headline).foregroundStyle(.statusRed)
                     Spacer()
                     Button("How to fix it") { router.section = .device }
                         .buttonStyle(.bordered)
@@ -152,7 +152,7 @@ struct CriticalAlertCard: View {
             }
             .padding(16)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .dsTransition(.move(edge: .top).combined(with: .opacity))
         }
     }
 }
@@ -256,9 +256,9 @@ struct EmergencyStopPanel: View {
     @ViewBuilder private func icon(_ s: EmergencyStop.Step.State) -> some View {
         switch s {
         case .waiting: ProgressView().controlSize(.mini)
-        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .sent: Image(systemName: "paperplane.circle.fill").foregroundStyle(.orange)
-        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.statusGreen)
+        case .sent: Image(systemName: "paperplane.circle.fill").foregroundStyle(.statusOrange)
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.statusRed)
         }
     }
 
@@ -273,6 +273,22 @@ struct EmergencyStopPanel: View {
 }
 
 extension Color {
+    /// Status colours: the system colours in dark mode, darker ones in light
+    /// mode (Apple's Increase Contrast shades) so status text and marks
+    /// read at 4.5:1 on white. System orange and green are 2.2:1 there.
+    static let statusOrange = adaptive(dark: .systemOrange, light: 0xC93400)
+    static let statusGreen = adaptive(dark: .systemGreen, light: 0x1E7A34)
+    static let statusRed = adaptive(dark: .systemRed, light: 0xD70015)
+    /// The favourite star: a deep gold in light mode (system yellow is
+    /// 1.5:1 on white).
+    static let statusGold = adaptive(dark: .systemYellow, light: 0x9A6700)
+
+    private static func adaptive(dark: UIColor, light hex: UInt32) -> Color {
+        let lightColor = UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                                 blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : lightColor })
+    }
+
     /// Red for warning text on light red: darker than system red in light
     /// mode so it reads at 4.5:1, system red in dark mode.
     static let dangerText = Color(uiColor: UIColor { traits in
@@ -299,7 +315,7 @@ private struct HoldToStop: View {
             .background {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.red)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.statusRed)
                         RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.3))
                             .frame(width: geo.size.width * progress)
                     }
@@ -325,4 +341,11 @@ private struct HoldToStop: View {
             .accessibilityHint(EmergencyStop.summary + " Press and hold for one second.")
             .accessibilityAction { if !disabled { action() } }
     }
+}
+
+extension ShapeStyle where Self == Color {
+    static var statusOrange: Color { Color.statusOrange }
+    static var statusGreen: Color { Color.statusGreen }
+    static var statusRed: Color { Color.statusRed }
+    static var statusGold: Color { Color.statusGold }
 }

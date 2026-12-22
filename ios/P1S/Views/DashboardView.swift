@@ -617,7 +617,7 @@ struct FilamentPanel: View, Equatable {
                             Label("Humidity: \(Format.humidity(h))", systemImage: "humidity")
                                 .accessibilityLabel("Humidity: \(Format.humidity(h))")
                                 .font(.subheadline)
-                                .foregroundStyle(h <= 2 ? Color.orange : Color.secondary)
+                                .foregroundStyle(h <= 2 ? Color.statusOrange : Color.secondary)
                         }
                     }
                     HStack(spacing: 0) {
@@ -673,8 +673,7 @@ struct TrayView: View {
             Text(tray.loaded ? (tray.material ?? "?") : "Empty")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(tray.loaded ? Color.primary : Color.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .oneLineOrWrap(shrinkingTo: 0.7)
             Text(tray.remainingPercent.map { "\($0)%" } ?? (tray.name ?? " "))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -683,7 +682,7 @@ struct TrayView: View {
         .frame(maxWidth: .infinity)
         .animation(.dsSpring, value: active)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Slot \(tray.index % 4 + 1), \(tray.loaded ? (tray.material ?? "filament") : "empty")\(active ? ", in use" : "")")
+        .accessibilityLabel("Slot \(tray.index % 4 + 1), \(tray.loaded ? (tray.material ?? "filament") : "empty")\(tray.loaded ? tray.remainingPercent.map { ", \($0) percent left" } ?? "" : "")\(active ? ", in use" : "")")
     }
 }
 
@@ -807,7 +806,7 @@ struct LiveBadge: View {
     var body: some View {
         // The demo printer's picture is drawn, not filmed: say so.
         HStack(spacing: 5) {
-            Circle().fill(model.isDemo ? .gray : .red).frame(width: 6, height: 6)
+            Circle().fill(model.isDemo ? .gray : .statusRed).frame(width: 6, height: 6)
             Text(model.isDemo ? "DEMO CAMERA" : "LIVE").font(.caption2.weight(.semibold))
         }
         .foregroundStyle(.white)

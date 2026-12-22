@@ -126,7 +126,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
 
     var color: Color {
         switch self {
-        case .printer: .green
+        case .printer: .statusGreen
         case .printing: .blue
         case .appearance: .indigo
         case .advanced: .gray
@@ -235,24 +235,24 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var color: Color {
         switch self {
-        case .printer: .green
+        case .printer: .statusGreen
         case .demo: .brown
         case .appearance: .blue
         case .performance: .yellow
         case .sidebar: .indigo
         case .dashboard: .teal
-        case .units: .orange
+        case .units: .statusOrange
         case .shortcuts: .mint
         case .printing: .gray
-        case .filament: .green
+        case .filament: .statusGreen
         case .controls: .blue
-        case .safety: .red
-        case .library: .orange
+        case .safety: .statusRed
+        case .library: .statusOrange
         case .cad: .purple
         case .camera: .pink
-        case .detection: .orange
+        case .detection: .statusOrange
         case .pcServer: .indigo
-        case .alerts: .red
+        case .alerts: .statusRed
         case .history: .purple
         case .explore: .cyan
         case .storage: Color(uiColor: .systemGray2)
@@ -403,13 +403,13 @@ private struct PrinterHeader: View {
                     .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(width: 56, height: 56)
-                    .background(Color.green, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .background(Color.statusGreen, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(name).font(.title3.weight(.semibold))
                     }
                     HStack(spacing: 6) {
-                        PulsingDot(color: model.isConnected ? .green : .orange, size: 7)
+                        PulsingDot(color: model.isConnected ? .green : .statusOrange, size: 7)
                         Text(Format.connection(model.connection))
                     }
                     .font(.subheadline)
@@ -838,7 +838,7 @@ private struct AccentPicker: View {
                                 Image(systemName: "checkmark")
                                     .font(.footnote.weight(.bold))
                                     .foregroundStyle(.white)
-                                    .transition(.scale.combined(with: .opacity))
+                                    .dsTransition(.scale.combined(with: .opacity))
                             }
                         }
                         .padding(4)
@@ -1285,7 +1285,7 @@ private struct StorageSettings: View {
 
             if let done {
                 Section {
-                    Label(done, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Label(done, systemImage: "checkmark.circle.fill").foregroundStyle(.statusGreen)
                 }
                 .transition(.opacity)
             }

@@ -165,9 +165,9 @@ extension JobState {
     var tint: Color {
         switch self {
         case .printing, .preparing: Color.appAccent
-        case .paused: .orange
-        case .failed: .red
-        case .finished: .green
+        case .paused: .statusOrange
+        case .failed: .statusRed
+        case .finished: .statusGreen
         case .idle, .unknown: .secondary
         }
     }

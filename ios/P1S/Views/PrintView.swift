@@ -43,7 +43,7 @@ struct PrintView: View {
         Group {
             if let file, let preview {
                 form(file: file, preview: preview)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .dsTransition(.move(edge: .trailing).combined(with: .opacity))
             } else if let reading {
                 ProgressView("Reading \(displayName(reading))…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -276,7 +276,7 @@ struct PrintView: View {
             } footer: {
                 if options.useAms && missingTray(preview) {
                     Text("Choose a tray for every filament, or load the missing filament in the AMS.")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.statusRed)
                 }
             }
 
@@ -391,7 +391,7 @@ struct PrintView: View {
                 if let g = f.grams, let tray, let spool = SpoolStore.shared.spool(for: tray.index),
                    SpoolStore.shared.enabled, spool.gramsLeft < Double(g) {
                     Text("About \(Int(spool.gramsLeft)) g left on that roll")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(.statusOrange)
                 }
             }
             Spacer()
@@ -408,9 +408,9 @@ struct PrintView: View {
                 HStack(spacing: 8) {
                     FilamentSwatch(hex: tray?.colorHex, size: 18)
                     Text(tray.map(trayName) ?? "Choose tray")
-                        .foregroundStyle(tray == nil ? Color.red : Color.primary)
+                        .foregroundStyle(tray == nil ? Color.statusRed : Color.primary)
                     if let tray, tray.material?.uppercased() != f.material.uppercased() {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.statusOrange)
                             .accessibilityLabel("Different material")
                     }
                 }

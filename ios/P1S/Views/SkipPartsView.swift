@@ -286,9 +286,9 @@ private struct PlateMap: View {
             if isPicked { picked.remove(part.id) } else { picked.insert(part.id) }
         } label: {
             shape
-                .fill(isSkipped ? Color.secondary.opacity(0.12) : isPicked ? Color.red.opacity(0.25) : Color.appAccent.opacity(0.18))
+                .fill(isSkipped ? Color.secondary.opacity(0.12) : isPicked ? Color.statusRed.opacity(0.25) : Color.appAccent.opacity(0.18))
                 .overlay {
-                    shape.strokeBorder(isSkipped ? Color.secondary.opacity(0.4) : isPicked ? Color.red : Color.appAccent,
+                    shape.strokeBorder(isSkipped ? Color.secondary.opacity(0.4) : isPicked ? Color.statusRed : Color.appAccent,
                                        style: StrokeStyle(lineWidth: isPicked ? 2 : 1, dash: isSkipped ? [3, 3] : []))
                 }
                 .overlay {

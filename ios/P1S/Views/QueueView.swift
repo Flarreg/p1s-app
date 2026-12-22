@@ -159,8 +159,8 @@ struct QueueView: View {
         switch state {
         case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
         case .printing: Image(systemName: "printer.fill").foregroundStyle(.tint)
-        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.statusGreen)
+        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.statusOrange)
         }
     }
 

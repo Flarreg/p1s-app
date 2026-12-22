@@ -735,6 +735,15 @@ final class PrinterModel {
         if !isError && !force && undo == nil && !Prefs.successBanners { return }
         let banner = Banner(text: text, isError: isError, undo: undo, undoStep: undo?.lastStepID)
         self.banner = banner
+        // VoiceOver doesn't move to the banner, so it's read out; errors
+        // first, ahead of anything else queued.
+        let spoken = NSAttributedString(string: undo == nil ? text : "\(text). Undo available.",
+                                        attributes: [.accessibilitySpeechAnnouncementPriority:
+                                                        isError ? UIAccessibilityPriority.high : UIAccessibilityPriority.default])
+        UIAccessibility.post(notification: .announcement, argument: spoken)
+        // With VoiceOver or Switch Control, a banner with Undo stays until
+        // it's closed or replaced: its Undo can't be reached in 3 seconds.
+        if undo != nil, UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning { return }
         let seconds = Prefs.bannerDuration.seconds(isError: isError)
         Task {
             try? await Task.sleep(for: .seconds(seconds))

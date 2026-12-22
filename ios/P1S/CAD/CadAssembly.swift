@@ -252,7 +252,7 @@ struct InterferenceSheet: View {
                                         Text("Overlap \(Format.number(r.volume)) mm³").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                                     }
                                     Spacer()
-                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.statusOrange)
                                 }
                             }
                         }

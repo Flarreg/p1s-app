@@ -66,8 +66,8 @@ struct FilesView: View {
                 }
                 .swipeActions(edge: .leading) {
                     if isPrintable(file) {
-                        Button("Print again") { toReprint = file }.tint(.green)
-                        Button("Save to library") { Task { await save(file) } }.tint(.yellow)
+                        Button("Print again") { toReprint = file }.tint(.statusGreen)
+                        Button("Save to library") { Task { await save(file) } }.tint(.blue)
                     }
                 }
                 .contextMenu {
@@ -93,6 +93,8 @@ struct FilesView: View {
             Button { Task { await load() } } label: {
                 Image(systemName: "arrow.clockwise").spinningSymbol(loading)
             }
+            .accessibilityLabel("Refresh")
+            .help("Read the SD card again")
             .disabled(loading)
         }
         .task { await load() }

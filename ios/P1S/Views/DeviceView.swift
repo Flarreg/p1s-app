@@ -32,7 +32,7 @@ struct DeviceView: View {
                         Spacer()
                         let due = MaintenanceStore.shared.dueCount
                         if due > 0 {
-                            Text("\(due) due").font(.subheadline).foregroundStyle(.orange)
+                            Text("\(due) due").font(.subheadline).foregroundStyle(.statusOrange)
                         }
                     }
                 }
@@ -73,7 +73,7 @@ private struct AttentionSection: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(footer(alerts))
-                    if let last = AlertCenter.shared.lastOverride { Text(last).foregroundStyle(.red) }
+                    if let last = AlertCenter.shared.lastOverride { Text(last).foregroundStyle(.statusRed) }
                 }
             }
         }
@@ -187,7 +187,7 @@ private struct AMSSection: View {
                     Spacer()
                     if let h = unit.humidityLevel {
                         Text("Humidity: \(Format.humidity(h))\(h <= 2 ? ". Dry the desiccant." : "")")
-                            .foregroundStyle(h <= 2 ? Color.orange : Color(uiColor: .secondaryLabel))
+                            .foregroundStyle(h <= 2 ? Color.statusOrange : Color(uiColor: .secondaryLabel))
                     }
                     if let t = unit.temperature {
                         Text("·").foregroundStyle(Color(uiColor: .tertiaryLabel))
@@ -238,6 +238,8 @@ private struct AMSSection: View {
             }
             Button { edit(tray) } label: {
                 Image(systemName: "slider.horizontal.3")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Edit filament")

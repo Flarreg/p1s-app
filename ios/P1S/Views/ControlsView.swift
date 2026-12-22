@@ -91,10 +91,10 @@ struct CommandStatus: View {
                     .foregroundStyle(.secondary)
             case .unverified?:
                 Label("Sent, not confirmed by the printer yet", systemImage: "questionmark.circle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.statusOrange)
             case .refused(let reason)?:
                 Label("Refused: \(reason)", systemImage: "xmark.octagon")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.statusRed)
             case nil:
                 if let idle { Text(idle).foregroundStyle(.secondary) }
             }
@@ -197,7 +197,7 @@ private struct HeatersPanel: View {
     private func chip(_ preset: PreheatPreset) -> some View {
         Button { preheat(preset) } label: {
             VStack(spacing: 1) {
-                Text(preset.name).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(preset.name).font(.subheadline.weight(.medium)).oneLineOrWrap(shrinkingTo: 0.75)
                 Text("\(Format.temp(Float(preset.nozzle))) / \(Format.temp(Float(preset.bed)))")
                     .font(.caption.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.62))
                     .lineLimit(1)
@@ -576,7 +576,7 @@ private struct GcodePanel: View {
                     DisclosureGroup("Send G-code", isExpanded: $expanded) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Goes straight to the printer with no checks. A wrong command can crash the toolhead or overheat parts.")
-                                .font(.footnote).foregroundStyle(.orange)
+                                .font(.footnote).foregroundStyle(.statusOrange)
                             TextField("e.g. M500", text: $gcode, axis: .vertical)
                                 .font(.body.monospaced())
                                 .textInputAutocapitalization(.characters)

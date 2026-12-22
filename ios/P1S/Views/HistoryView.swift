@@ -283,8 +283,8 @@ private struct HistoryRow: View {
 
     static func color(_ outcome: PrintHistory.Entry.Outcome) -> Color {
         switch outcome {
-        case .finished: .green
-        case .failed: .red
+        case .finished: .statusGreen
+        case .failed: .statusRed
         case .cancelled: .secondary
         }
     }

@@ -61,8 +61,8 @@ struct PrintGateSheet: View {
                 } else {
                     switch step {
                     case 1: criticalFirst
-                    case 2: criticalSecond.transition(.push(from: .trailing))
-                    default: criticalFinal.transition(.push(from: .trailing))
+                    case 2: criticalSecond.dsTransition(.push(from: .trailing))
+                    default: criticalFinal.dsTransition(.push(from: .trailing))
                     }
                 }
             }
@@ -130,7 +130,7 @@ struct PrintGateSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 Image(systemName: "exclamationmark.octagon.fill")
                     .font(.system(size: 44))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.statusRed)
                     .accessibilityHidden(true)
                 Text(request.alerts.count == 1 ? "\(request.alerts[0].title): this can severely damage your printer" : "These problems can severely damage your printer")
                     .font(.title2.weight(.semibold))
@@ -150,7 +150,7 @@ struct PrintGateSheet: View {
                     Text("Print anyway…").frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered)
-                .tint(.red)
+                .tint(.statusRed)
                 .accessibilityIdentifier("gate.next")
             }
             .padding(.horizontal, 24)
@@ -171,7 +171,7 @@ struct PrintGateSheet: View {
                 .foregroundStyle(.white)
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.red, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color.statusRed, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 Text("This is what can happen if you print with this problem:")
                     .font(.headline)
@@ -183,8 +183,8 @@ struct PrintGateSheet: View {
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.red.opacity(0.5), lineWidth: 1))
+                    .background(Color.statusRed.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.statusRed.opacity(0.5), lineWidth: 1))
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("What a repair means").font(.headline)
@@ -227,7 +227,7 @@ struct PrintGateSheet: View {
         Label {
             Text(text).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+            Image(systemName: "xmark.circle.fill").foregroundStyle(.statusRed)
         }
     }
 
@@ -348,12 +348,12 @@ private struct AlertConsequence: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: alert.level == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(alert.level == .critical ? .red : .orange)
+                    .foregroundStyle(alert.level == .critical ? .red : .statusOrange)
                     .accessibilityHidden(true)
                 Text(alert.title).font(.headline)
             }
             Text(alert.risk)
-                .foregroundStyle(.red)
+                .foregroundStyle(.statusRed)
                 .fixedSize(horizontal: false, vertical: true)
             Text(alert.why)
                 .font(.subheadline)
@@ -370,7 +370,7 @@ private struct AlertConsequence: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(alert.level == .critical ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.statusRed.opacity(alert.level == .critical ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -457,7 +457,7 @@ private struct WaitBar: View {
                 .foregroundStyle(Color.dangerText)
                 .contentTransition(.numericText(countsDown: true))
             ProgressView(value: Double(total - secondsLeft), total: Double(total))
-                .tint(.red)
+                .tint(.statusRed)
                 .animation(.linear(duration: 1), value: secondsLeft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -478,7 +478,7 @@ private struct GateNextStyle: ButtonStyle {
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(ready ? Color.red : Color(uiColor: .tertiarySystemFill))
+                    .fill(ready ? Color.statusRed : Color(uiColor: .tertiarySystemFill))
             )
             .opacity(configuration.isPressed ? 0.8 : 1)
     }

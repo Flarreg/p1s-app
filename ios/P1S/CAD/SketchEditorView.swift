@@ -27,7 +27,7 @@ struct SketchEditorView: View {
                     Spacer(minLength: 0)
                     if !model.selection.isEmpty || model.tool.isConstraint || model.tool.isModify || model.tool == .dimension {
                         selectionPanel
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .dsTransition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 .padding(12)
@@ -165,7 +165,7 @@ struct SketchEditorView: View {
                             let c = model.data.constraints[i]
                             HStack {
                                 Text(c.kind.title)
-                                    .foregroundStyle(model.isFailing(i) ? Color.red : Color.primary)
+                                    .foregroundStyle(model.isFailing(i) ? Color.statusRed : Color.primary)
                                 if let v = c.value {
                                     Text(c.kind == .angle ? Format.degrees(v) : Format.mm(v))
                                         .foregroundStyle(.secondary)
@@ -308,7 +308,7 @@ struct SketchEditorView: View {
     private var statusLine: some View {
         HStack(spacing: 8) {
             Circle()
-                .fill(model.hasProblem ? Color.red : model.isFullyDefined ? Color.primary : Color.blue)
+                .fill(model.hasProblem ? Color.statusRed : model.isFullyDefined ? Color.primary : Color.blue)
                 .frame(width: 8, height: 8)
             Text(model.statusText)
                 .font(.footnote.weight(.medium))

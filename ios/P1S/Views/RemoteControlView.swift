@@ -85,7 +85,7 @@ struct RemoteControlView: View {
                 Label("Moves are off while a print is loaded.", systemImage: "lock").foregroundStyle(.secondary)
             } else if !model.homed {
                 Label("Home first, so the printer knows where the toolhead is.", systemImage: "house")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.statusOrange)
             }
             // With nothing known, one plain line instead of three dashes
             // that read as minus signs.

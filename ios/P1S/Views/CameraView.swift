@@ -55,7 +55,7 @@ struct CameraView: View {
                     .padding(.vertical, 8)
                     .glassSurface(in: Capsule(), tint: .black.opacity(0.2))
                     .padding(12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .dsTransition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.dsSpring, value: model.cameraRunning)

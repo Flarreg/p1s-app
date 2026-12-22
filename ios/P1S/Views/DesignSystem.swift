@@ -252,6 +252,46 @@ extension View {
     }
 }
 
+/// One line that shrinks a little to fit at everyday text sizes; at the
+/// accessibility sizes it wraps to two lines at full size instead, since
+/// shrinking there undoes the size the person asked for.
+private struct OneLineOrWrap: ViewModifier {
+    let scale: CGFloat
+    @Environment(\.dynamicTypeSize) private var size
+
+    func body(content: Content) -> some View {
+        if size.isAccessibilitySize {
+            content.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        } else {
+            content.lineLimit(1).minimumScaleFactor(scale)
+        }
+    }
+}
+
+extension View {
+    func oneLineOrWrap(shrinkingTo scale: CGFloat = 0.85) -> some View {
+        modifier(OneLineOrWrap(scale: scale))
+    }
+}
+
+/// A transition that moves or scales, replaced by a plain fade when motion
+/// is reduced (Reduce Motion, the app's Motion setting or Low Power).
+private struct DSTransition: ViewModifier {
+    let transition: AnyTransition
+    var motion = MotionPreference()
+
+    func body(content: Content) -> some View {
+        content.transition(motion.reduced ? .opacity : transition)
+    }
+}
+
+extension View {
+    /// `.transition`, but a fade when motion is reduced.
+    func dsTransition(_ transition: AnyTransition) -> some View {
+        modifier(DSTransition(transition: transition))
+    }
+}
+
 /// True when the system's Reduce Motion is on or Settings › Appearance ›
 /// Motion is Reduced. Every looping animation checks this.
 struct MotionPreference: DynamicProperty {
@@ -433,6 +473,7 @@ struct SectionHeading<Trailing: View>: View {
                 // The same grey heading as a grouped form's sections, so
                 // every screen labels its blocks one way.
                 Text(title).font(.headline).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -460,7 +501,7 @@ struct InlineError: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(.statusOrange)
             Text(message).font(.callout)
             Spacer(minLength: 0)
             if let retry {

@@ -229,7 +229,7 @@ struct SiteBrowserView: View {
             .padding(.vertical, 10)
             .glassSurface(in: Capsule())
             .padding(.bottom, 24)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .dsTransition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 

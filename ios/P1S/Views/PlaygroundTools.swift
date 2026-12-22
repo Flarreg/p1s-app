@@ -833,7 +833,7 @@ private struct FilamentLine: View {
     var body: some View {
         LabeledContent("Filament", value: filament.source)
         if let problem = filament.problem {
-            Text(problem).font(.footnote).foregroundStyle(.orange)
+            Text(problem).font(.footnote).foregroundStyle(.statusOrange)
         }
     }
 }
@@ -912,7 +912,7 @@ struct DrawPrintTool: View {
                     }
                     .onChange(of: lineMM) { job.clear() }
                     .onChange(of: heightMM) { job.clear() }
-                    if let error = job.error { Text(error).foregroundStyle(.red) }
+                    if let error = job.error { Text(error).foregroundStyle(.statusRed) }
                     if let made = job.made { MadeSummary(made: made) }
                 }
                 .formStyle(.grouped)
@@ -962,7 +962,7 @@ struct LithophaneTool: View {
         Form {
             Section {
                 PicturePicker(maxSide: 320, picture: $picture, error: $pickError)
-                if let pickError { Text(pickError).foregroundStyle(.red) }
+                if let pickError { Text(pickError).foregroundStyle(.statusRed) }
                 if let picture {
                     Image(uiImage: picture.preview)
                         .resizable().scaledToFit()
@@ -1011,7 +1011,7 @@ struct LithophaneTool: View {
                 .onChange(of: thinMM) { job.clear() }
                 .onChange(of: thickMM) { job.clear() }
             }
-            if let error = job.error { Text(error).foregroundStyle(.red) }
+            if let error = job.error { Text(error).foregroundStyle(.statusRed) }
             if let made = job.made { MadeSummary(made: made) }
         }
         .formStyle(.grouped)
@@ -1036,7 +1036,7 @@ struct ImagePrintTool: View {
         Form {
             Section {
                 PicturePicker(maxSide: 256, picture: $picture, error: $pickError)
-                if let pickError { Text(pickError).foregroundStyle(.red) }
+                if let pickError { Text(pickError).foregroundStyle(.statusRed) }
                 if let picture {
                     Image(uiImage: picture.preview)
                         .resizable().scaledToFit()
@@ -1085,7 +1085,7 @@ struct ImagePrintTool: View {
                 .onChange(of: levels) { job.clear() }
                 .onChange(of: detail) { job.clear() }
             }
-            if let error = job.error { Text(error).foregroundStyle(.red) }
+            if let error = job.error { Text(error).foregroundStyle(.statusRed) }
             if let made = job.made { MadeSummary(made: made) }
         }
         .formStyle(.grouped)

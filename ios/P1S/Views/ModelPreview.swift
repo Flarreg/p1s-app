@@ -282,7 +282,7 @@ struct ModelPreview: View {
                 if !shape.fitsBuildVolume {
                     Label("Bigger than the 256 mm build volume", systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.statusOrange)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .glassSurface(in: DS.inner)
                 }
@@ -331,6 +331,7 @@ struct ModelPreview: View {
                 Image(uiImage: picture).resizable().scaledToFit().frame(maxHeight: height - 80)
             } else {
                 Image(systemName: "cube.transparent").font(.system(size: 44)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             Text(message).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }

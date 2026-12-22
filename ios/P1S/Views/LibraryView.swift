@@ -36,13 +36,16 @@ struct LibraryView: View {
             }
             LazyVGrid(columns: columns, spacing: 24) {
                 ForEach(library.models, id: \.id) { model in
-                    ModelTile(model: model, library: library,
-                              picked: selecting ? picked.contains(model.id) : nil)
-                    .onTapGesture {
+                    // A button, not a tap gesture, so a keyboard, Full
+                    // Keyboard Access and Switch Control can open it too.
+                    Button {
                         if selecting { togglePick(model) } else { Perf.shared.begin("open.\(model.name)"); AnimationAudit.run(after: 4, tag: "model"); FrameWatch.watch("open", seconds: 1.5); selected = model }
+                    } label: {
+                        ModelTile(model: model, library: library,
+                                  picked: selecting ? picked.contains(model.id) : nil)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
                     .accessibilityAddTraits(selecting && picked.contains(model.id) ? .isSelected : [])
                     .accessibilityIdentifier("model.\(model.name)")
                     .zoomSource(model.id, in: zoom)
@@ -125,7 +128,7 @@ struct LibraryView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if selecting { selectionBar.transition(.move(edge: .bottom).combined(with: .opacity)) }
+            if selecting { selectionBar.dsTransition(.move(edge: .bottom).combined(with: .opacity)) }
         }
         .animation(.dsSpring, value: selecting)
         .onChange(of: library.models.map(\.id)) { _, ids in
@@ -169,7 +172,7 @@ struct LibraryView: View {
                     .frame(maxWidth: 420)
                     .glassSurface(in: DS.card)
                     .padding()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .dsTransition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.dsSpring, value: explore.importStage == nil)
@@ -350,7 +353,7 @@ private struct ModelTile: View {
                 } else if model.favorite {
                     Image(systemName: "star.fill")
                         .font(.caption)
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(.statusGold)
                         .padding(8)
                         .accessibilityLabel("Favorite")
                 }
