@@ -2868,3 +2868,71 @@ Read against the screenshots before believing them:
   audit means. Not all false positives, then. Candidate: let these wrap
   to two lines (or switch to a vertical layout) at accessibility sizes
   instead of shrinking, checked in D5.2's screenshots.
+
+## R8 Build order (draft from all research so far; final after D5.2/D5.3)
+
+Why this order: round 7's lowest was Speed 6.3 (first visits: Camera 1.6 s,
+Library 1.1-1.3 s, CAD 0.9 s, Queue 0.55-0.7 s every visit), and round 8
+must beat 7.2 or the loop stops. So speed work goes first and is measured
+before anything else lands; then the fixes that lift the next-lowest
+categories (accessibility/dark, alerts/safety, errors).
+
+### Phase A: Speed (measured with the profile run after each step)
+A1. Keep the last 3 screens alive with an inactive flag (D3.4), and keep
+    each screen's pushed page/scroll in a per-section store.
+A2. AlertCenter: store the alert list, recompute once per report; views
+    stop reading model.status to redraw (D3.2).
+A3. Dashboard: cards as child views with only their own fields (D2.1,
+    D3.2).
+A4. Model sheet: empty SCNView first, build nodes off the main thread,
+    prepare() asynchronously, thumbnail meanwhile (D3.3).
+A5. Library: remove the per-tile O(n²) file-type check; Print… reads the
+    file off the main thread (D2.6).
+A6. Print view and CAD import: read and parse files off the main thread
+    (D4.1, D2.12).
+A7. Timelapse: write the download off the main thread, reopen mapped
+    (D2.18).
+A8. Launch: dark launch screen colour (D3.17); then, only if D5.3 proves
+    OCCT static initializers are the 1.8 s, plan lazy loading separately
+    (too big for this round otherwise).
+A9. Sidebar: make RootView.sidebar its own struct so it stops re-diffing
+    on every segment (Profile 2: 15-171 ms).
+### Phase B: Safety and alerts
+B1. Delete design in CAD: confirm or undo (top fix since the first pass).
+B2. Critical popup / print gate / watch alert from inside a sheet:
+    present from the top view controller, mark shown only on appear
+    (D2.15; depends on D5.2's result).
+B3. Heater left on: ask on closing Filament helpers; idle-heater alert
+    after 15 min (D2.21).
+B4. Trust certificate again: confirm (footer and Setup).
+B5. Undo for Maintenance "Mark as done", drawing Clear (D3.5).
+### Phase C: Accessibility and dark/light
+C1. Light-mode status colours (Increase Contrast variants), gold star,
+    keep a word beside each colour (D1.5, D3.7).
+C2. VoiceOver announcements for banners; Undo banners stay while
+    VoiceOver runs; "Until I close it" banner duration (D3.8).
+C3. Library tiles, palette rows, browser tab chips, CAD body rows as
+    Buttons (D3.12); palette marked modal with an escape action (D2.26).
+C4. Reduce Motion: one transition helper for the 13 moving transitions
+    (D3.11).
+C5. Shrink-to-fit text wraps instead at accessibility sizes (D5.1 +
+    D5.2); ⌘K hint contrast; hide decorative "cube.transparent"; 44 pt
+    hit areas; tile labels without file extensions; CAD inspector fields
+    labelled (D2.25); SD refresh label; header traits.
+### Phase D: Errors, wording, navigation, polish
+D1. Error mapper in describe() with remedies (D3.9); one name for
+    LAN-only/Developer Mode in the camera error.
+D2. Timelapse: sort by parsed date (bug D4.2), percent download, Try
+    again, dates as titles (D2.18).
+D3. Number rows: shared field + adjust row (D2.24/D2.25), °F steps of 10.
+D4. Menu bar: View menu with screens and sidebar toggle, Settings in the
+    app menu, File > Open (D3.16).
+D5. Camera first-frame timeout and Reconnect; connection-failure buttons
+    that match the cause (top-15 items 6, 7).
+D6. Small faults: "Skip 2 Parts", "Close tab" not red, "Change it"/"Run
+    it" labels, haptics row hidden on devices without haptics and all
+    haptics through dsHaptic (D3.10), notification settings button
+    (D2.22), Demo printer footer wording (D3.15).
+### Then
+Speed pass with numbers (profile run), bug sweep, push, tours light and
+dark, round 8 review. If the lowest is 7.2 or less: stop and report.
