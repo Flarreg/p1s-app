@@ -36,6 +36,116 @@ struct RootView: View {
         Router.Section.visible(order: sidebarOrder, hidden: sidebarHidden)
     }
 
+    /// The sidebar column, apart from the body so the compiler can check
+    /// each half in reasonable time.
+    private var sidebar: some View {
+        @Bindable var router = router
+        return ScrollViewReader { proxy in
+            List(selection: $router.section) {
+                // At the top of the list, like a chat app's search
+                // field, and part of it, so a pull moves it with the rows.
+                SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 6, trailing: 12))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                ForEach(Router.Section.Group.allCases, id: \.self) { group in
+                    let rows = sections.filter { $0.group == group }
+                    if !rows.isEmpty {
+                        // Collapsible, as in Files and Mail; a collapsed
+                        // group stays open while one of its screens shows.
+                        Section(isExpanded: expanded(group)) {
+                            ForEach(rows) { SidebarRow(section: $0, current: router.section == $0) }
+                            // The Playground opens over the app, so it's a
+                            // button rather than a screen of its own.
+                            if group == .printer {
+                                Button { router.showPlayground = true } label: {
+                                    Label("Playground", systemImage: "sparkles")
+                                        .foregroundStyle(.primary)
+                                        .tapBounce(router.showPlayground)
+                                }
+                                .accessibilityIdentifier("sidebar.playground")
+                            }
+                        } header: {
+                            Text(group.title)
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            // Tighter gaps between groups, so every row fits in
+            // landscape without scrolling.
+            .listSectionSpacing(.compact)
+            .environment(\.defaultMinListRowHeight, 40)
+            // Room under the last row for the footer, which the
+            // sidebar list doesn't always leave on its own.
+            .contentMargins(.bottom, 64, for: .scrollContent)
+            .crispEdges([.top, .bottom])
+            // A screen opened another way (search, a shortcut) brings
+            // its row into view, so the selected row is never hidden
+            // under the footer.
+            .onChange(of: router.section) { _, section in
+                guard let section else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section.id) }
+            }
+            }
+            .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
+            // The selected row already shows where you are; the
+            // keyboard focus box on top of it only doubled the outline.
+            .focusEffectDisabled()
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
+            .dsHaptic(.selection, trigger: router.section)
+            .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        router.showOpenFile = true
+                    } label: {
+                        Image(systemName: "doc.badge.plus")
+                            .foregroundStyle(.primary)
+                            .tapBounce(router.showOpenFile)
+                    }
+                    .accessibilityLabel("Open a model file")
+                    .help("Open a model file to print it (⇧⌘O)")
+                }
+            }
+            // A solid bar, so rows scrolling under the footer don't
+            // show through its text.
+            .safeAreaInset(edge: .bottom) {
+                ConnectionFooter()
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.bar)
+                    .overlay(alignment: .top) { Divider() }
+            }
+            // The keyboard covers the footer rather than lifting it
+            // over the list.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    /// The screen beside the sidebar.
+    private var detailColumn: some View {
+        NavigationStack {
+                detail(for: router.section ?? .dashboard)
+                    .id(router.section)
+                    .onAppear {
+                        // The next turn of the run loop is after the
+                        // first layout, close to the first frame.
+                        guard Perf.enabled else { return }
+                        let key = "screen.\((router.section ?? .dashboard).rawValue)"
+                        let since = router.sectionChangedAt
+                        Task { @MainActor in
+                            let ms = (CACurrentMediaTime() - since) * 1000
+                            if since > 0, ms < 5000 { Perf.shared.add(key, ms) }
+                        }
+                    }
+            }
+            // No fade between screens, as in Settings and Files: a
+            // fade keeps the old screen drawing while the new one is
+            // built, and stuttered on a busy first frame.
+    }
+
     var body: some View {
         let _ = Perf.shared.markOnce("launch.rootBody")
         let _ = Perf.shared.count("root.body")
@@ -43,107 +153,9 @@ struct RootView: View {
         Group {
             if model.isConfigured {
                 NavigationSplitView(columnVisibility: $columns) {
-                    ScrollViewReader { proxy in
-                    List(selection: $router.section) {
-                        // At the top of the list, like a chat app's search
-                        // field, and part of it, so a pull moves it with the rows.
-                        SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
-                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 6, trailing: 12))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                        ForEach(Router.Section.Group.allCases, id: \.self) { group in
-                            let rows = sections.filter { $0.group == group }
-                            if !rows.isEmpty {
-                                // Collapsible, as in Files and Mail; a collapsed
-                                // group stays open while one of its screens shows.
-                                Section(isExpanded: expanded(group)) {
-                                    ForEach(rows) { SidebarRow(section: $0, current: router.section == $0) }
-                                    // The Playground opens over the app, so it's a
-                                    // button rather than a screen of its own.
-                                    if group == .printer {
-                                        Button { router.showPlayground = true } label: {
-                                            Label("Playground", systemImage: "sparkles")
-                                                .foregroundStyle(.primary)
-                                                .tapBounce(router.showPlayground)
-                                        }
-                                        .accessibilityIdentifier("sidebar.playground")
-                                    }
-                                } header: {
-                                    Text(group.title)
-                                }
-                            }
-                        }
-                    }
-                    .listStyle(.sidebar)
-                    // Tighter gaps between groups, so every row fits in
-                    // landscape without scrolling.
-                    .listSectionSpacing(.compact)
-                    .environment(\.defaultMinListRowHeight, 40)
-                    // Room under the last row for the footer, which the
-                    // sidebar list doesn't always leave on its own.
-                    .contentMargins(.bottom, 64, for: .scrollContent)
-                    .crispEdges([.top, .bottom])
-                    // A screen opened another way (search, a shortcut) brings
-                    // its row into view, so the selected row is never hidden
-                    // under the footer.
-                    .onChange(of: router.section) { _, section in
-                        guard let section else { return }
-                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section.id) }
-                    }
-                    }
-                    .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
-                    // The selected row already shows where you are; the
-                    // keyboard focus box on top of it only doubled the outline.
-                    .focusEffectDisabled()
-                    .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
-                    .dsHaptic(.selection, trigger: router.section)
-                    .navigationTitle(model.settings.map(\.name).flatMap { $0.isEmpty ? nil : $0 } ?? "P1S")
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                router.showOpenFile = true
-                            } label: {
-                                Image(systemName: "doc.badge.plus")
-                                    .foregroundStyle(.primary)
-                                    .tapBounce(router.showOpenFile)
-                            }
-                            .accessibilityLabel("Open a model file")
-                            .help("Open a model file to print it (⇧⌘O)")
-                        }
-                    }
-                    // A solid bar, so rows scrolling under the footer don't
-                    // show through its text.
-                    .safeAreaInset(edge: .bottom) {
-                        ConnectionFooter()
-                            .padding(.leading, 16)
-                            .padding(.trailing, 8)
-                            .padding(.vertical, 4)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.bar)
-                            .overlay(alignment: .top) { Divider() }
-                    }
-                    // The keyboard covers the footer rather than lifting it
-                    // over the list.
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    sidebar
                 } detail: {
-                    NavigationStack {
-                        detail(for: router.section ?? .dashboard)
-                            .id(router.section)
-                            .onAppear {
-                                // The next turn of the run loop is after the
-                                // first layout, close to the first frame.
-                                guard Perf.enabled else { return }
-                                let key = "screen.\((router.section ?? .dashboard).rawValue)"
-                                let since = router.sectionChangedAt
-                                Task { @MainActor in
-                                    let ms = (CACurrentMediaTime() - since) * 1000
-                                    if since > 0, ms < 5000 { Perf.shared.add(key, ms) }
-                                }
-                            }
-                    }
-                    // No fade between screens, as in Settings and Files: a
-                    // fade keeps the old screen drawing while the new one is
-                    // built, and stuttered on a busy first frame.
+                    detailColumn
                 }
             } else {
                 NavigationStack {
