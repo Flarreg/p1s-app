@@ -2332,3 +2332,38 @@ Applied to PrintDeck (ModelViewer.swift 66-75):
 - The simulator in CI starts with no shader cache every run, so the first
   open in every profile pays shader compilation that a person's iPad pays
   once after install. Keep reporting first and second open separately.
+
+### D3.4 Speed and navigation: rebuilding the screen on every switch
+How it works now (RootView 130-152): the detail column is one
+NavigationStack whose root is detail(for: section) with .id(section), so
+every sidebar switch destroys the old screen and builds the new one from
+scratch: its state, scroll position and any pushed page (a Settings
+subpage, a timelapse) are lost, and the build cost (220-455 ms busy per
+switch in Profile 2) is paid on every visit, not just the first.
+Sources:
+- Apple forums 721169 "How to avoid rebuild view when tap on different
+  button on NavigationSplitView" and 745147 (detail NavigationStack reset
+  to its root on selection change): both report the same reset; the
+  answer given in 721169 is to keep a navigation path per sidebar item in
+  a model outside the views, so the pushed pages come back.
+- What the user asked for ("why doesn't it do what discord does for
+  opening new things"): Discord keeps recently opened views alive and
+  switches instantly.
+Options, with costs:
+1. Keep each screen's state outside the view (scroll anchor, pushed path,
+   filters) in a per-section store, rebuild the view on return. Cheap in
+   memory; doesn't remove the build cost.
+2. Keep the last 3 visited screens alive in a ZStack, the inactive ones
+   hidden (opacity 0, no hit testing, accessibilityHidden) and told they
+   are inactive through an environment value, so they stop the camera
+   stream, the 3D view's rendering and any timers. Switching back to a
+   kept screen costs one frame. Costs: memory for 3 screens (the camera
+   and 3D views are the heavy ones, and the inactive flag must release
+   their frames), and kept screens still observe the printer model, so
+   they redraw on reports unless their bodies check the flag first.
+   Profile 2 measured focus cost 3-45 ms, so this is affordable if the
+   Dashboard split (D3.2) lands first.
+3. Both: option 2 for the last 3, option 1 for everything else.
+Plan for round 8: option 3, measured in the profile run (switch back to a
+kept screen should be under 50 ms; first visits unchanged). Keep the
+"No fade between screens" rule from the code comment.
