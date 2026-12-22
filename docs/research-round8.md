@@ -2367,3 +2367,40 @@ Options, with costs:
 Plan for round 8: option 3, measured in the profile run (switch back to a
 kept screen should be under 50 ms; first visits unchanged). Keep the
 "No fade between screens" rule from the code comment.
+
+### D3.5 Alerts and safety: when to confirm, when to offer undo
+Sources:
+- NN/g, "Confirmation Dialogs Can Prevent User Errors (If Not Overused)":
+  "Use a confirmation dialog before committing to actions with serious
+  consequences"; "Do not use confirmation dialogs for routine actions";
+  "if you warn people too much, they stop paying attention"; label buttons
+  with the outcome ("Delete file", "Keep file"), not Yes/No; be specific,
+  not "Are you sure?"; for the most dangerous actions an unusual step such
+  as typing a word, reserved for rare cases; and "do go to great lengths
+  to provide undo".
+- Microsoft Windows UX guidelines, Confirmations: appropriate "if the
+  action has significant consequences or cannot be easily undone", when it
+  has consequences people "might not be aware of", or "security
+  implications"; avoid when undo exists (the Recycle Bin example), for
+  frequent actions, when abandoning a task, or "just because there is the
+  possibility of users making a mistake".
+Audit of PrintDeck's 30 confirmation dialogs against those rules:
+- Physical-risk confirms are right and specific: Stop this print, Home all
+  axes, Heat the nozzle to 482 °F, Is the build plate clear, Start
+  calibration, Trace this outline, the nozzle size change.
+- Data confirms with no undo are right: Clear print history, Reset all
+  settings, Put every page setting back, Remove this printer, Delete all
+  crash reports, Unpair this PC, Forget (a saved site).
+- "Print this model?" (ExploreView) confirms a routine action that the
+  person just pressed Print for, and the print gate already asks when
+  anything is wrong. Check: it is the "ask first" option, off by default
+  (D2.5 correction), so fine.
+- Missing confirms by these rules: Trust the printer's certificate again
+  (security implication, one tap, two places: footer and Setup). Missing
+  undo by these rules: delete design in CAD (serious, irreversible, no
+  confirm), Maintenance "Mark as done", Playground drawing Clear.
+- Wording: every confirm checked uses outcome labels ("Stop print",
+  "Delete", "Mark all done"), none uses Yes/No, and the titles name the
+  thing. Meets NN/g.
+- The typed-word step (print gate's "Final chance") is used once, for
+  printing past a critical warning: the rare case NN/g reserves it for.
