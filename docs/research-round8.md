@@ -2305,3 +2305,30 @@ Applied to PrintDeck:
 - Dashboard reads model.status in 9 places; D2.1 already lists splitting
   the cards into child views that take only their own fields (Equatable
   inputs), so only the card whose numbers changed redraws.
+
+### D3.3 Speed: opening the model sheet (1358 ms first, 635 ms second)
+Sources:
+- Apple, SCNSceneRenderer.prepare(_:completionHandler:): "By default,
+  SceneKit lazily loads resources onto the GPU for rendering ... can lead
+  to stutters ... use this method to prepare content for drawing before
+  adding it to the scene. SceneKit uses a secondary thread." Also async.
+- Apple DTS on forum thread 821923: first-run SceneKit hitches are "likely
+  lazy Metal shader compilation and GPU resource setup, cached to disk
+  after first use"; suggests sceneView.prepare([rootNode]) before showing,
+  and warns it may not compile every pipeline variant.
+- The documentation lists SceneKit availability as iOS 8.0-26.0: SceneKit
+  is deprecated as of the 26 SDKs (Apple points new work at RealityKit). It
+  still runs; a RealityKit move is far outside round 8. Note only.
+Applied to PrintDeck (ModelViewer.swift 66-75):
+- makeUIView builds the whole scene (plate, lights, the model's geometry)
+  synchronously inside SwiftUI's layout of the sheet; Profile 2 put 897 ms
+  in host layout on first open. Candidate: create the SCNView with an
+  empty scene, build the nodes off the main thread, call
+  view.prepare([world]) asynchronously, then add the node and fade it in
+  (0.15 s, none with Reduce Motion), with the library thumbnail shown in
+  the same frame meanwhile. The sheet should then appear in one frame and
+  the model a moment later, the way Files and Quick Look show a preview
+  picture before the 3D model.
+- The simulator in CI starts with no shader cache every run, so the first
+  open in every profile pays shader compilation that a person's iPad pays
+  once after install. Keep reporting first and second open separately.
