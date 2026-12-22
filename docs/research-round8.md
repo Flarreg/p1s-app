@@ -2600,3 +2600,27 @@ Applied:
   withAnimation(.dsSpring/.dsPop) calls (they are global statics, so one
   change in DS covers most of them). Size: one file plus 13 one-line
   swaps.
+
+### D3.12 Keyboard and Full Keyboard Access: things made of tap gestures
+Source: WWDC21 "Focus on iPad keyboard navigation" (10260): Tab moves
+between focus groups and arrow keys move within one; Return selects on
+iPadOS; text fields and sidebars are keyboard navigable by default;
+"Buttons, segmented controls, and switches are already reachable through
+Full Keyboard Access", so they need no extra work. Anything else must opt
+in.
+Audit: 8 single-tap gestures act as buttons (onTapGesture). The ones that
+matter:
+- Library model tiles (LibraryView 41): the main way into a model is a tap
+  gesture with the button trait added. VoiceOver is fine (trait), but Full
+  Keyboard Access, Switch Control and the hardware keyboard can't reach a
+  single model. The Library is one of the most used screens.
+- Command palette rows (D2.26), site browser tab chips (SiteBrowserView
+  297), CAD body rows in the inspector (CadView 670): same.
+- Banner dismiss (RootView 727), palette backdrop (RootView 205) and CAD
+  message dismiss (CadView 220): dismiss conveniences with other ways out,
+  fine.
+Candidate: turn the four into Buttons with .buttonStyle(.plain) (look
+unchanged, focus ring for free, Return opens), keeping the context menus.
+For the Library grid, arrow keys between tiles come with focusable Buttons
+in a LazyVGrid on iPadOS 17+ (to verify in the D5 run with a keyboard
+test: press Tab into the grid, arrow right, Return opens the model sheet).
