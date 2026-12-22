@@ -27,6 +27,8 @@ struct PrintGatePresenter: View {
 struct PrintGateSheet: View {
     let request: AlertCenter.GateRequest
     @State private var step = 1
+    /// Height of step 3's scrolling part, to centre its text in it.
+    @State private var finalHeight: CGFloat = 0
     @State private var secondsLeft = 0
     @State private var typed = ""
     @FocusState private var typing: Bool
@@ -119,7 +121,7 @@ struct PrintGateSheet: View {
                     .accessibilityHidden(true)
                 Text(request.alerts.count == 1 ? "\(request.alerts[0].title): this can severely damage your printer" : "These problems can severely damage your printer")
                     .font(.title2.weight(.semibold))
-                Text("Printing is held until this is fixed. Here's what's wrong and how to fix it.")
+                Text("Until this is fixed, printing takes three confirmations. Here's what's wrong and how to fix it.")
                     .foregroundStyle(.secondary)
                 ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
             }
@@ -273,22 +275,35 @@ struct PrintGateSheet: View {
                         .accessibilityLabel("Type print anyway to continue")
                         .accessibilityIdentifier("gate.type")
                 }
-                // Right under the field, so the hold stays in sight above
-                // the keyboard.
-                HoldToOverride(label: overrideLabel,
-                               waiting: secondsLeft,
-                               locked: !typedOK) {
-                    AlertCenter.shared.overrode(request.alerts)
-                    AlertCenter.shared.answer(true)
-                }
-                .padding(.top, 4)
             }
             .foregroundStyle(.white)
+            .frame(maxWidth: 620, alignment: .leading)
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Centred in the space there is, so a short warning on a big
+            // screen doesn't leave the lower half of the sheet empty.
+            .frame(maxWidth: .infinity, minHeight: finalHeight, alignment: .center)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { finalHeight = $0 }
+        .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
+        // Pinned to the bottom edge, which rides up with the keyboard, so
+        // the hold is always in sight.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HoldToOverride(label: overrideLabel,
+                           waiting: secondsLeft,
+                           locked: !typedOK) {
+                AlertCenter.shared.overrode(request.alerts)
+                AlertCenter.shared.answer(true)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: 620)
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity)
+            .background(Color(red: 0.62, green: 0.05, blue: 0.06))
+        }
         }
         .toolbar(.hidden, for: .navigationBar)
         .background(Color(red: 0.62, green: 0.05, blue: 0.06).ignoresSafeArea())

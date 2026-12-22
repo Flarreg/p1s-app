@@ -411,7 +411,7 @@ private struct ModelDetail: View {
                               : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 preview(height: wide ? geo.size.height - 32
-                                     : min(geo.size.height * 0.45, 460))
+                                     : min(geo.size.height * 0.4, 420))
                     .padding(wide ? EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)
                                   : EdgeInsets(top: 16, leading: 16, bottom: 8, trailing: 16))
                     .frame(width: wide ? geo.size.width * 0.6 : nil)
@@ -469,7 +469,7 @@ private struct ModelDetail: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        .contentMargins(.bottom, 12, for: .scrollContent)
         // Both ways to print stay in view at the bottom, however far the
         // options scroll.
         .safeAreaInset(edge: .bottom) {

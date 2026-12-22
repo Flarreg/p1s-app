@@ -47,12 +47,20 @@ private struct CriticalAlertSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // The blunt line, naming what's wrong.
-                    Label(alerts.count == 1 ? "\(alerts[0].title): this can severely damage your printer" : "\(alerts.count) problems can severely damage your printer",
-                          systemImage: "exclamationmark.octagon.fill")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.red)
-                    ForEach(alerts, id: \.id) { CriticalDetail(alert: $0) }
+                    // The blunt line, naming what's wrong once; the card
+                    // under it doesn't repeat the name.
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "exclamationmark.octagon.fill")
+                            .foregroundStyle(.red)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(alerts.count == 1 ? alerts[0].title : "\(alerts.count) critical problems")
+                            Text(alerts.count == 1 ? "This can severely damage your printer." : "These can severely damage your printer.")
+                                .font(.body).foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.title2.weight(.semibold))
+                    ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: alerts.count > 1) }
                     EmergencyStopPanel()
                     Text("Until this is fixed, starting a print takes three confirmations. That lifts by itself once it's fixed.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -71,7 +79,9 @@ private struct CriticalAlertSheet: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
-                .background(.bar)
+                // The sheet's own colour, so the buttons don't sit on a
+                // separate band.
+                .background(Color(uiColor: .systemBackground))
             }
         }
         .presentationDetents([.large])
@@ -81,18 +91,21 @@ private struct CriticalAlertSheet: View {
 /// What's wrong, what it can damage and how to fix it, for one alert.
 struct CriticalDetail: View {
     let alert: IssueAlert
+    var showTitle = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(alert.title).font(.headline)
+            if showTitle { Text(alert.title).font(.headline) }
             row("What's wrong", alert.why, color: .primary)
             row("What it can damage", alert.risk, color: .dangerText)
             row("How to fix it", alert.fix, color: .primary)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.red.opacity(0.35), lineWidth: 1))
+        // A plain card with a red edge: grey labels stay readable on it,
+        // which they weren't on a pink fill.
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.red.opacity(0.5), lineWidth: 1))
     }
 
     private func row(_ label: String, _ text: String, color: Color) -> some View {
@@ -114,7 +127,7 @@ struct CriticalAlertCard: View {
         if !critical.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Printing is held", systemImage: "exclamationmark.octagon.fill")
+                    Label("Fix this before printing", systemImage: "exclamationmark.octagon.fill")
                         .font(.headline).foregroundStyle(.red)
                     Spacer()
                     Button("How to fix it") { router.section = .device }

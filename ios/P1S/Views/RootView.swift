@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(PrinterModel.self) private var model
     @Environment(Router.self) private var router
+    @Environment(LibraryModel.self) private var library
     @AppStorage(PrefKey.theme) private var theme = AppTheme.dark
     @AppStorage(PrefKey.accent) private var accent = AccentChoice.blue
     @AppStorage(SettingKey.textSize) private var textSize = "system"
@@ -128,6 +129,9 @@ struct RootView: View {
     private var detailColumn: some View {
         NavigationStack {
                 detail(for: router.section ?? .dashboard)
+                    // Every top-level screen opens with the same large
+                    // title, on a cold launch as much as after a switch.
+                    .navigationBarTitleDisplayMode(.large)
                     .id(router.section)
                     .onAppear {
                         // The next turn of the run loop is after the
@@ -184,6 +188,11 @@ struct RootView: View {
             // Builds a few screens once, hidden, while the app is idle after
             // launch, so their first real visit has less to set up.
             ScreenPrewarm(sections: [.controls, .device, .queue, .settings, .cad]) { detail(for: $0) }
+        }
+        .task {
+            guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            await library.prefetchThumbnails()
         }
         .task { await applyTestConditions() }
         .overlay(alignment: .top) {
@@ -551,7 +560,7 @@ struct AlertBadge: View {
         switch level {
         case .minor: return "\(things) attention soon"
         case .serious: return "\(things) attention before you print"
-        case .critical: return "\(things) fixing. Printing is held."
+        case .critical: return "\(things) fixing. Printing takes three confirmations until then."
         }
     }
 }
@@ -757,6 +766,39 @@ private struct SidebarSearchField: View {
         .accessibilityLabel("Search everything")
         .accessibilityIdentifier("sidebar.search")
         .accessibilityHint("Screens, settings, printer commands and saved models.")
+        .background(SidebarFocusOff())
+    }
+}
+
+/// With a keyboard attached, the sidebar list drew a blue focus ring around
+/// the selected row on top of the selection itself, and `focusEffectDisabled`
+/// doesn't reach it. This finds the sidebar's own collection view (this view
+/// sits in its first row) and turns keyboard focus off for it; screens are
+/// still reachable by ⌘K and the shortcuts.
+private struct SidebarFocusOff: UIViewRepresentable {
+    func makeUIView(context: Context) -> Finder { Finder() }
+    func updateUIView(_ uiView: Finder, context: Context) {}
+
+    final class Finder: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            var view = superview
+            while let v = view {
+                if let list = v as? UICollectionView {
+                    list.allowsFocus = false
+                    return
+                }
+                view = v.superview
+            }
+        }
     }
 }
 

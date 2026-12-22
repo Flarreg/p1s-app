@@ -16,6 +16,9 @@ struct P1SApp: App {
         if Perf.enabled, let ms = Perf.sinceProcessStart() { Perf.shared.add("launch.beforeMain", ms) }
         Diagnostics.shared.start()
         Self.mark("launch.diagnostics")
+        // The unfilled part of a slider was close to invisible on light
+        // backgrounds; a label grey keeps the track readable in both modes.
+        UISlider.appearance().maximumTrackTintColor = .tertiaryLabel
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-UITestReset") { LibraryModel.resetForUITests() }
         let printer = PrinterModel()

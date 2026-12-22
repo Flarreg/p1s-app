@@ -293,7 +293,13 @@ struct ModelPreview: View {
 
     private var controls: some View {
         HStack(spacing: 8) {
+            // Reset lives in this menu with the angles, rather than as a
+            // bare arrow icon that didn't say what it reset.
             Menu {
+                Button("Reset view", systemImage: "arrow.counterclockwise") {
+                    command = ViewerCommand(angle: .standard, id: command.id + 1)
+                }
+                Divider()
                 ForEach(ViewerAngle.allCases) { angle in
                     Button(angle.title, systemImage: angle.symbol) {
                         command = ViewerCommand(angle: angle, id: command.id + 1)
@@ -303,12 +309,6 @@ struct ModelPreview: View {
                 Image(systemName: "rotate.3d").frame(width: 44, height: 44)
             }
             .accessibilityLabel("View from")
-            Button {
-                command = ViewerCommand(angle: .standard, id: command.id + 1)
-            } label: {
-                Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Reset view")
             Button { snapshotID += 1 } label: {
                 Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
             }

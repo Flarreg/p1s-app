@@ -239,14 +239,14 @@ private struct JobHeader: View {
                 Spacer(minLength: 0)
                 if !status.jobActive && status.jobName == nil {
                     // An idle printer: the next thing to do is start one.
-                    // Held while a critical problem stands; the card above says why.
+                    // While a critical problem stands, printing goes through the
+                    // three-step warning; the card above says why.
                     let held = AlertCenter.shared.alerts.contains { $0.level == .critical }
                     VStack(alignment: .trailing, spacing: 4) {
                         Button("Start a print", systemImage: "play.fill") { router.section = .print }
                             .primaryActionStyle()
-                            .disabled(held)
                         if held {
-                            Text("Held until the problem above is fixed")
+                            Text("Takes three confirmations until the problem above is fixed")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }

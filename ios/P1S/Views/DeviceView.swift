@@ -82,7 +82,7 @@ private struct AttentionSection: View {
 
     private func footer(_ alerts: [IssueAlert]) -> String {
         if alerts.contains(where: { $0.level == .critical }) {
-            return "Printing is held behind warnings you have to go through. Fix what's red and it lifts by itself."
+            return "Until what's red is fixed, starting a print takes three confirmations. Fixing it lifts this by itself."
         }
         if alerts.contains(where: { $0.level == .serious }) {
             return "Starting a print asks you once first."
@@ -148,7 +148,7 @@ private struct AttentionRow: View {
         switch alert.level {
         case .minor: "due soon"
         case .serious: "sort out before printing"
-        case .critical: "printing is held"
+        case .critical: "fix before printing"
         }
     }
 

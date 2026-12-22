@@ -395,6 +395,23 @@ final class LibraryModel {
 
     private static func thumbnailKey(_ id: String) -> String { "library:" + id }
 
+    /// Decodes the first screenful of thumbnails in the background while
+    /// the app is idle after launch, so the Library's first visit draws its
+    /// pictures at once instead of filling them in tile by tile.
+    func prefetchThumbnails(limit: Int = 24) async {
+        guard let library else { return }
+        let wanted = models.prefix(limit).filter { $0.hasThumbnail && cachedThumbnail(for: $0) == nil }.map(\.id)
+        guard !wanted.isEmpty else { return }
+        let decoded = await Task.detached(priority: .utility) { () -> [(String, UIImage)] in
+            wanted.compactMap { id in
+                guard let png = library.thumbnail(id: id),
+                      let image = ImageDecoder.downsample(png, maxPixel: 400) else { return nil }
+                return (id, image)
+            }
+        }.value
+        for (id, image) in decoded { ImageCache.shared.insert(image, for: Self.thumbnailKey(id)) }
+    }
+
     // MARK: Queue
 
     func enqueue(_ model: SavedModel, request: PrintRequest, copies: UInt32) {

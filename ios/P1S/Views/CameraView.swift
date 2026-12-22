@@ -64,38 +64,10 @@ struct CameraView: View {
             }
             .animation(.dsSpring, value: model.cameraRunning)
             .animation(.dsSpring, value: model.status?.jobActive)
-            // What the picture can't show, as one line of readings under it
-            // in both orientations; the light is in the toolbar.
-            if let s = model.status, s.hasData {
-                if s.jobActive {
-                    HStack(spacing: 0) {
-                        strip("Progress", "\(s.percent ?? 0)%")
-                        Divider().frame(height: 32)
-                        strip("Time left", Format.duration(minutes: s.remainingMinutes))
-                        if let layer = s.layer, let total = s.totalLayers, total > 0 {
-                            Divider().frame(height: 32)
-                            strip("Layer", "\(layer) of \(total)")
-                        }
-                    }
-                    .padding(.vertical, 10)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
-                }
-                HStack(spacing: 0) {
-                    strip("State", s.stateLabel)
-                    Divider().frame(height: 32)
-                    strip("Nozzle", Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget))
-                    Divider().frame(height: 32)
-                    strip("Bed", Format.tempWithTarget(s.bedTemp, s.bedTarget))
-                    if let chamber = s.chamberTemp {
-                        Divider().frame(height: 32)
-                        strip("Chamber", Format.temp(chamber))
-                    }
-                }
-                .padding(.vertical, 10)
-                .background(Color(uiColor: .secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
-            }
+            // What the picture can't show. Wide: one line of readings
+            // under it. Tall (portrait): bigger tiles, two to a row, that
+            // use the room under the picture instead of leaving it empty.
+            readingsSection
             Spacer()
         }
         .padding()
@@ -138,6 +110,76 @@ struct CameraView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active && autoStart && visible { model.startCamera(owner: id) }
         }
+    }
+
+    /// Apart from the body, so the compiler checks it in reasonable time.
+    @ViewBuilder private var readingsSection: some View {
+        if let s = model.status, s.hasData {
+            if tall {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(readings(s), id: \.0) { tile($0.0, $0.1) }
+                }
+            } else {
+                if s.jobActive {
+                    HStack(spacing: 0) {
+                        strip("Progress", "\(s.percent ?? 0)%")
+                        Divider().frame(height: 32)
+                        strip("Time left", Format.duration(minutes: s.remainingMinutes))
+                        if let layer = s.layer, let total = s.totalLayers, total > 0 {
+                            Divider().frame(height: 32)
+                            strip("Layer", "\(layer) of \(total)")
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+                }
+                HStack(spacing: 0) {
+                    strip("State", s.stateLabel)
+                    Divider().frame(height: 32)
+                    strip("Nozzle", Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget))
+                    Divider().frame(height: 32)
+                    strip("Bed", Format.tempWithTarget(s.bedTemp, s.bedTarget))
+                    if let chamber = s.chamberTemp {
+                        Divider().frame(height: 32)
+                        strip("Chamber", Format.temp(chamber))
+                    }
+                }
+                .padding(.vertical, 10)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+            }
+        }
+    }
+
+    /// The readings as label and value pairs, for the portrait tiles.
+    private func readings(_ s: StatusSnapshot) -> [(String, String)] {
+        var list: [(String, String)] = []
+        if s.jobActive {
+            list.append(("Progress", "\(s.percent ?? 0)%"))
+            list.append(("Time left", Format.duration(minutes: s.remainingMinutes)))
+            if let layer = s.layer, let total = s.totalLayers, total > 0 {
+                list.append(("Layer", "\(layer) of \(total)"))
+            }
+        }
+        list.append(("State", s.stateLabel))
+        list.append(("Nozzle", Format.tempWithTarget(s.nozzleTemp, s.nozzleTarget)))
+        list.append(("Bed", Format.tempWithTarget(s.bedTemp, s.bedTarget)))
+        if let chamber = s.chamberTemp { list.append(("Chamber", Format.temp(chamber))) }
+        return list
+    }
+
+    private func tile(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(value).font(.title2.weight(.semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private func strip(_ title: String, _ value: String) -> some View {
