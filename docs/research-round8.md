@@ -2579,3 +2579,24 @@ Applied:
   if that's stated next to the switch.
 - The reviewer grades on screenshots, so this changes nothing in the
   score, but it is one less meaningless control.
+
+### D3.11 Motion: what Reduce Motion changes today (count)
+- MotionPreference (system Reduce Motion, the app's Motion setting, Low
+  Power) is read in one file, DesignSystem.swift, by the looping helpers
+  (spinning fan symbol, pulsing dots). The app has 19 withAnimation, 63
+  .animation and 43 .transition uses.
+- 13 transitions move content on screen and ignore Reduce Motion:
+  banner and critical card (slide from top), Library selection bar and
+  toast, camera HUD, site browser bar (slide from bottom), print view
+  panel, CAD side panels and sketch panel (slide from the sides), layer
+  preview legend, the print gate's push between steps, settings choice
+  scale.
+- Per the first pass's HIG Motion reading (section 5.1): with Reduce
+  Motion, replace moves and scales with fades and stop loops.
+- Candidate (top-15 item 8, now sized): one helper
+  `.dsTransition(.move(edge:))` that returns .opacity when
+  MotionPreference.reduced, and a `dsAnimation` that drops springs to a
+  0.15 s ease; swap the 13 move transitions and the springs in
+  withAnimation(.dsSpring/.dsPop) calls (they are global statics, so one
+  change in DS covers most of them). Size: one file plus 13 one-line
+  swaps.
