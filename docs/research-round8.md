@@ -2897,6 +2897,14 @@ A8. Launch: dark launch screen colour (D3.17); then, only if D5.3 proves
     (too big for this round otherwise).
 A9. Sidebar: make RootView.sidebar its own struct so it stops re-diffing
     on every segment (Profile 2: 15-171 ms).
+A10. Experiment, only if A1-A9 leave first visits slow: after launch goes
+    idle, build each top screen once off screen (one at a time, a frame
+    apart) to pay first-time costs (type metadata, conformance checks,
+    shader compilation) before the person taps. No source found that
+    documents this for SwiftUI (searched; Apple forums 767579 only
+    discusses SwiftUI building NavigationLink destinations early), so it
+    is measured, and dropped if it doesn't move the first-visit numbers or
+    costs launch time.
 ### Phase B: Safety and alerts
 B1. Delete design in CAD: confirm or undo (top fix since the first pass).
 B2. Critical popup / print gate / watch alert from inside a sheet:
