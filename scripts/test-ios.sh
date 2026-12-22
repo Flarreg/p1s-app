@@ -46,6 +46,11 @@ if [[ -z "$UDID" ]]; then
 fi
 [[ -n "$UDID" ]] || { echo "No iPad simulator available" >&2; exit 1; }
 xcrun simctl list devices | grep "$UDID" || true
+# No hardware keyboard: with one connected, UIKit's keyboard focus system
+# searches the whole screen on every change, which adds hundreds of
+# milliseconds to each screen switch under test and isn't what a touch-only
+# iPad does.
+defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
 xcrun simctl boot "$UDID" || true
 
 echo "==> UI tests"
