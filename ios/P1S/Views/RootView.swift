@@ -44,8 +44,11 @@ struct RootView: View {
                     .opacity(active ? 1 : 0)
                     .allowsHitTesting(active)
                     .accessibilityHidden(!active)
-                    // Hidden screens' keyboard shortcuts stay off.
-                    .disabled(!active)
+                    // CAD and Library have keyboard shortcuts (letters in a
+                    // sketch, ⌘⌫ to remove models) that must not fire from
+                    // behind another screen. Only they are disabled while
+                    // hidden: disabling a screen redraws every control in it.
+                    .disabled(!active && Self.hasShortcuts.contains(section))
                     .zIndex(active ? 1 : 0)
                     .environment(\.screenActive, active)
             }
@@ -79,6 +82,7 @@ struct RootView: View {
     /// camera, holds a file waiting to print or lists the SD card, which
     /// must be read fresh on each visit.
     private static let keepable: Set<Router.Section> = [.dashboard, .controls, .device, .explore, .library, .cad, .queue]
+    private static let hasShortcuts: Set<Router.Section> = [.library, .cad]
 
     private func screenStack(_ section: Router.Section) -> some View {
         NavigationStack {
