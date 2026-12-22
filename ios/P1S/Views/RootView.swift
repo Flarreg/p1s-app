@@ -203,7 +203,10 @@ struct RootView: View {
                         .onTapGesture { withAnimation(.dsPop) { router.showPalette = false } }
                         .accessibilityHidden(true)
                     CommandPalette()
-                        .padding(.top, 64)
+                        .padding(.top, 40)
+                        // A gap above the keyboard, so the list ends on a
+                        // rounded edge rather than running into the keys.
+                        .padding(.bottom, 16)
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }

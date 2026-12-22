@@ -110,8 +110,13 @@ struct ToolSplit<Controls: View, Preview: View, Action: View>: View {
                         Form { controls }
                             .formStyle(.grouped)
                             .frame(width: min(geo.size.width * 0.45, 460))
+                        // On a card, like the controls beside it, so the
+                        // two halves read as one page.
                         VStack(spacing: 12) { preview }
-                            .padding(20)
+                            .padding(16)
+                            .frame(maxWidth: .infinity)
+                            .contentSurface(in: DS.card)
+                            .padding(.top, 20).padding(.trailing, 20)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
                 } else {
@@ -380,30 +385,33 @@ struct TiltTool: View {
     @State private var timer: Task<Void, Never>?
 
     var body: some View {
-        VStack(spacing: 18) {
-            Text("Hold the button and tilt the iPad. Let go and it stops. Small tilts are ignored.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 520)
+        // Centred in the page like the other single-control tools, with
+        // the note at body size rather than a footnote at the top.
+        let usable = model.playgroundReady && motion.isDeviceMotionAvailable
+        VStack(spacing: 24) {
             ZStack {
                 Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 2)
-                Circle().fill(Color.appAccent).frame(width: 24, height: 24)
-                    .offset(x: tilt.width * 80, y: -tilt.height * 80)
+                Circle().fill(Color.appAccent).frame(width: 28, height: 28)
+                    .offset(x: tilt.width * 110, y: -tilt.height * 110)
             }
-            .frame(width: 200, height: 200)
+            .frame(width: 260, height: 260)
+            Text(motion.isDeviceMotionAvailable
+                 ? "Hold the button and tilt the iPad. Let go and it stops. Small tilts are ignored."
+                 : "This iPad doesn't report its tilt, so steering by tilt isn't available.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 440)
             Text("Hold to steer")
                 .font(.headline)
-                .frame(width: 220, height: 64)
+                .frame(width: 240, height: 56)
                 .background(holding ? Color.appAccent : Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
                 .foregroundStyle(holding ? Color.white : Color.primary)
                 .gesture(DragGesture(minimumDistance: 0).onChanged { _ in start() }.onEnded { _ in stop() })
-                .opacity(model.playgroundReady ? 1 : 0.4)
-                .allowsHitTesting(model.playgroundReady)
+                .opacity(usable ? 1 : 0.4)
+                .allowsHitTesting(usable)
                 .accessibilityLabel("Hold to steer")
-            if !motion.isDeviceMotionAvailable {
-                Text("This iPad doesn't report its tilt.").foregroundStyle(.secondary)
-            }
             CommandStatus(key: "move")
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onDisappear { stop() }
     }
 

@@ -219,6 +219,18 @@ extension View {
         }
     }
 
+    /// A form sheet only as tall as a short form needs (iPadOS 18), so a
+    /// few rows don't sit at the top of a mostly empty sheet.
+    @ViewBuilder
+    func shortFormSheet(height: CGFloat) -> some View {
+        if #available(iOS 18.0, *) {
+            frame(idealWidth: 540, idealHeight: height)
+                .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        } else {
+            presentationDetents([.large])
+        }
+    }
+
     /// A sheet the size of a page on iPad (iPadOS 18), not the narrow form
     /// sheet, for content that needs room such as a 3D preview.
     @ViewBuilder

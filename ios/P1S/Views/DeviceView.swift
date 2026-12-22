@@ -416,7 +416,8 @@ struct FilamentEditor: View {
                 }
             }
         }
-        .presentationDetents([.large])
+        // Sized to its rows, so the editor isn't half empty on iPad.
+        .shortFormSheet(height: 440)
         .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
 
