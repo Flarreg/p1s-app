@@ -2404,3 +2404,30 @@ Audit of PrintDeck's 30 confirmation dialogs against those rules:
   thing. Meets NN/g.
 - The typed-word step (print gate's "Final chance") is used once, for
   printing past a critical warning: the rare case NN/g reserves it for.
+- Verified by listing every button inside the 30 dialogs: no Yes/No/OK.
+  The two vaguest are "Change it" (nozzle size) and "Run it" (macro);
+  candidates "Set 0.6 mm nozzle" and "Run macro". Minor.
+
+### D3.6 Feedback: which waiting indicator for which wait
+Source: NN/g, "Progress Indicators Make a Slow System Less Insufferable":
+under 1 s no looped animation (but some immediate feedback); from about
+1 s show an indicator; looped (spinner) for 2-10 s; percent-done for 10 s
+or more, or for a set of items ("Updating address 3 of 50"). In a
+University of Nebraska-Lincoln study, people shown a looped indicator
+waited about three times longer than with none.
+Audit of PrintDeck's long waits:
+- Upload to the printer: percent ring, then "Starting the print". Meets it.
+- Explore download: percent bar. Meets it.
+- Playground run: steps done of total. Meets it.
+- Timelapse download: spinner only, for a 50-200 MB file over the LAN.
+  At a few MB/s that is 20-60 s, well past 10 s: needs a percent bar
+  (D2.18). Check whether the Rust FTP download can report bytes; if not,
+  that is a small FFI addition (a progress callback, as the upload has).
+- Reading the SD card, "Checking every pair of bodies" (CAD
+  interference), "Listening for the tune": spinners with a label. The
+  first is usually 1-3 s (fine). The CAD check is pairs of bodies, a
+  known count: candidate "Checking pair 12 of 45". The tune listening
+  scales with the file length: candidate percent of the file processed.
+- Camera first frame: a spinner with no time limit (D2.2). Candidate from
+  the first pass stands: after 8 s say it's still trying and offer
+  Reconnect.
