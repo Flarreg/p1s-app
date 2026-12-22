@@ -2148,8 +2148,14 @@ Jog pad
   buttons in the drawing view. It doesn't register with the system
   UndoManager, so iPadOS's three-finger swipe and tap undo gestures, and
   the Edit menu's Undo line on a hardware keyboard, do nothing in CAD.
-  Apple HIG (Undo and redo): "Consider supporting the undo and redo
-  gestures"; people expect three-finger swipe left to undo on iPad.
+  Apple HIG, Undo and redo (read 2026-12-22): "people can use a
+  three-finger swipe to initiate an undo or redo", and "People generally
+  expect to initiate undo and redo in system-supported ways, such as ...
+  using keyboard shortcuts on a Mac or iPad". Same page: "Briefly and
+  precisely describe the operation to be undone", e.g. "Undo Name"; and
+  "Show the results of an undo or redo" (scroll or highlight what came
+  back). "Avoid placing unnecessary limits on the number of times people
+  can undo": the sketch's 200-step cap is fine, it is far past normal use.
   Candidate: forward CadStore's undo/redo to the scene's UndoManager
   (@Environment(\.undoManager)) with the step names, keeping the stacks.
 - Sketch steps are all named "Sketch edit", so the Undo button's menu
