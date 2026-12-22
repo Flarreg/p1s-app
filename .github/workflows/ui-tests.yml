@@ -58,6 +58,7 @@ jobs:
           rm -rf results && mkdir -p results/shots
           cp ios/build/test.log results/ 2>/dev/null || true
           cp ios/build/prof.xml.gz ios/build/prof-toc.xml ios/build/xctrace.log results/ 2>/dev/null || true
+          cp ios/build/launch*.xml ios/build/launch*.xml.gz results/ 2>/dev/null || true
           if [ -d ios/build/tests.xcresult ]; then
             xcrun xcresulttool export attachments --path ios/build/tests.xcresult --output-path results/shots || true
           fi

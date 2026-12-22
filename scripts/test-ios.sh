@@ -64,7 +64,37 @@ if [[ -n "${ONLY:-}" ]]; then
   for t in "${PICKED[@]}"; do ARGS+=(-only-testing:"$t"); done
 fi
 set +e
-if [[ -n "${PROFILE:-}" ]]; then
+if [[ "${PROFILE:-}" == "launch" ]]; then
+  # Research only: three launches under the App Launch template, with no
+  # test seeding, the way a person opens the app (demo printer on).
+  SETTINGS=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=""
+    DEBUG_INFORMATION_FORMAT=dwarf-with-dsym)
+  xcodebuild build -project "$ROOT/ios/P1S.xcodeproj" -scheme P1S -configuration Release \
+    -derivedDataPath "$BUILD/dd" -destination "id=$UDID" "${SETTINGS[@]}" >"$LOG" 2>&1
+  APP=$(find "$BUILD/dd/Build/Products" -name 'P1S.app' -maxdepth 3 -type d | head -1)
+  echo "app: ${APP:-none}" | tee -a "$BUILD/xctrace.log"
+  xcrun simctl install "$UDID" "$APP" >>"$BUILD/xctrace.log" 2>&1
+  # One launch first to set the demo printer up and let the system cache settle.
+  xcrun simctl launch "$UDID" app.p1s.control -pref.demo.active "<true/>" >>"$BUILD/xctrace.log" 2>&1
+  sleep 12
+  for n in 1 2 3; do
+    xcrun simctl terminate "$UDID" app.p1s.control >>"$BUILD/xctrace.log" 2>&1 || true
+    sleep 3
+    xcrun xctrace record --template 'App Launch' --device "$UDID" --time-limit 15s \
+      --output "$BUILD/launch$n.trace" --launch -- "$APP" -pref.demo.active "<true/>" >>"$BUILD/xctrace.log" 2>&1 || true
+    xcrun xctrace export --input "$BUILD/launch$n.trace" --toc >"$BUILD/launch$n-toc.xml" 2>>"$BUILD/xctrace.log" || true
+    for schema in life-cycle-period app-launch-phase dyld-library-load static-initializer-time os-signpost; do
+      xcrun xctrace export --input "$BUILD/launch$n.trace" \
+        --xpath "/trace-toc/run[@number=\"1\"]/data/table[@schema=\"$schema\"]" \
+        >"$BUILD/launch$n-$schema.xml" 2>>"$BUILD/xctrace.log" || true
+    done
+    xcrun xctrace export --input "$BUILD/launch$n.trace" \
+      --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \
+      >"$BUILD/launch$n-prof.xml" 2>>"$BUILD/xctrace.log" || true
+    gzip -f "$BUILD/launch$n-prof.xml" || true
+  done
+  STATUS=0
+elif [[ -n "${PROFILE:-}" ]]; then
   # Time Profiler on the app while the self-driven speed test runs: build
   # first, then attach to the app once it relaunches for that test.
   SETTINGS=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" ENABLE_TESTABILITY=YES
