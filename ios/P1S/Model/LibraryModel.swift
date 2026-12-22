@@ -122,7 +122,9 @@ final class LibraryModel {
         models = sorted
     }
 
-    private func reloadQueue() {
+    /// Re-reads only the queue: what the Print queue screen shows. Reading
+    /// the models too on each visit redrew every screen that lists them.
+    func reloadQueue() {
         guard let library else { return }
         let all = library.queue()
         // This runs on every printer report (about once a second while

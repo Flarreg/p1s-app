@@ -193,9 +193,12 @@ struct PrintGateSheet: View {
                         .contentTransition(.numericText(countsDown: true))
                         .frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(secondsLeft > 0 ? Color(uiColor: .systemGray3) : .red)
-                .disabled(secondsLeft > 0)
+                // Waiting: a grey outline-style button that still reads in
+                // light mode (a disabled filled button washes out to white).
+                // It can't be pressed until the count ends.
+                .buttonStyle(GateNextStyle(ready: secondsLeft == 0))
+                .allowsHitTesting(secondsLeft == 0)
+                .accessibilityAddTraits(secondsLeft > 0 ? .isStaticText : [])
                 .accessibilityIdentifier("gate.next")
                 .accessibilityHint(secondsLeft > 0 ? "Available in \(secondsLeft) seconds" : "")
             }
@@ -431,5 +434,24 @@ private struct WaitBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+/// Step 2's go-on button: grey with readable text while the count runs,
+/// solid red once it may be pressed.
+private struct GateNextStyle: ButtonStyle {
+    let ready: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(ready ? Color.white : Color.secondary)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(ready ? Color.red : Color(uiColor: .tertiarySystemFill))
+            )
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }

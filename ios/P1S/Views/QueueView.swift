@@ -58,7 +58,7 @@ struct QueueView: View {
             }
             if !library.queue.isEmpty { EditButton() }
         }
-        .onAppear { library.reload() }
+        .onAppear { library.reloadQueue() }
         .confirmationDialog("Is the build plate clear?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("The plate is clear, start next") {
                 Task { await library.plateIsClearStartNext() }

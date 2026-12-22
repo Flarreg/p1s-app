@@ -173,15 +173,14 @@ pub fn evaluate_alerts(
                 ),
                 &match level {
                     Critical => {
-                        format!("Printing now can damage {part} further.")
+                        format!("Printing now can severely damage {part}.")
                     }
                     Serious => format!("The print is likely to fail or come out wrong. The printer points at {part}."),
                     Minor => format!("A warning about {part}. Printing is usually fine."),
                 },
-                &format!(
-                    "Look up fault {} on the printer's screen or its help page, and follow the steps there.",
-                    a.code
-                ),
+                // The code is already in the line above; saying it twice
+                // only made the card longer.
+                "Look this fault up on the printer's screen or its help page, and follow the steps there.",
             ));
         }
 

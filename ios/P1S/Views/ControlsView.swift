@@ -171,7 +171,7 @@ private struct HeatersPanel: View {
                     Text("Preheat both").font(.subheadline.weight(.semibold))
                     Spacer()
                     Button { preheat(.init(name: "Off", nozzle: 0, bed: 0)) } label: {
-                        Label("Heaters off", systemImage: "snowflake").font(.subheadline)
+                        Label("Turn both off", systemImage: "snowflake").font(.subheadline)
                     }
                     .buttonStyle(.borderless)
                     // Nothing to turn off when neither heater has a target.

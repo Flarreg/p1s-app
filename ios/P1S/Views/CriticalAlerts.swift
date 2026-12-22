@@ -54,7 +54,7 @@ private struct CriticalAlertSheet: View {
                         .foregroundStyle(.red)
                     ForEach(alerts, id: \.id) { CriticalDetail(alert: $0) }
                     EmergencyStopPanel()
-                    Text("Printing stays held behind three warnings until this is fixed. It lifts by itself once it is.")
+                    Text("Until this is fixed, starting a print takes three confirmations. That lifts by itself once it's fixed.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding(24)
@@ -65,7 +65,7 @@ private struct CriticalAlertSheet: View {
                     Button { showFix() } label: {
                         Text("Show me how to fix it").frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
                     Button("I understand") { dismiss() }
                         .frame(minHeight: 44)
                 }

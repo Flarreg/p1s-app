@@ -313,21 +313,25 @@ private struct PlaygroundReadiness: View {
         Group {
             if !model.isConnected {
                 Label("Not connected to the printer.", systemImage: "wifi.slash")
+                    .foregroundStyle(.secondary)
             } else if model.status?.jobActive == true {
                 Label("Off while a print is loaded.", systemImage: "lock")
+                    .foregroundStyle(.secondary)
             } else if !model.homed {
                 HStack {
                     Label("Home the printer first.", systemImage: "house")
+                        .foregroundStyle(.secondary)
                     Spacer()
+                    // Full colour: it's the one thing to do here, and the grey
+                    // of the text around it made it look switched off.
                     Button("Home now", systemImage: "house") { model.perform("Home all axes", key: "home") { try await $0.home() } }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
                         .tint(Color.appAccent)
                         .disabled(model.commandStates["home"] == .sending)
                 }
             }
         }
         .font(.subheadline)
-        .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -686,3 +690,4 @@ private struct NoteRoll: View {
         .accessibilityLabel("\(notes.count) notes")
     }
 }
+

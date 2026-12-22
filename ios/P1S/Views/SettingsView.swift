@@ -751,8 +751,6 @@ private struct AppearanceSettings: View {
                 if UIDevice.current.userInterfaceIdiom != .pad {
                     Toggle("Haptics", isOn: $haptics)
                 }
-            } header: {
-                Text("Motion")
             } footer: {
                 Text(systemReduceMotion
                      ? "Reduce Motion is on in iPadOS Settings, so looping animations are already off."
@@ -786,7 +784,7 @@ private struct AppearanceSettings: View {
         let glass = DS.hasLiquidGlass
             ? "Glass uses the iPad's glass look."
             : "Glass uses a frosted look on this version of iPadOS."
-        return "Tinted adds a faint wash of the accent color at the top of each screen. Surfaces sets the look of controls that float over content: the banner, search and the controls over the camera and 3D view. Panels with content in them stay solid so text is easy to read. \(glass) Solid is easier to read in bright light. Compact makes rows shorter, so more fits on screen."
+        return "Surfaces sets the look of controls that float over content, like the banner and the buttons over the camera and 3D view. \(glass) Solid is easier to read in bright light. Compact makes rows shorter."
     }
 }
 

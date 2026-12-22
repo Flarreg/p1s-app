@@ -75,6 +75,10 @@ struct RootView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    // Tighter gaps between groups, so every row fits in
+                    // landscape without scrolling.
+                    .listSectionSpacing(.compact)
+                    .environment(\.defaultMinListRowHeight, 40)
                     // Room under the last row for the footer, which the
                     // sidebar list doesn't always leave on its own.
                     .contentMargins(.bottom, 64, for: .scrollContent)
@@ -125,7 +129,6 @@ struct RootView: View {
                     NavigationStack {
                         detail(for: router.section ?? .dashboard)
                             .id(router.section)
-                            .transition(.opacity)
                             .onAppear {
                                 // The next turn of the run loop is after the
                                 // first layout, close to the first frame.
@@ -138,9 +141,9 @@ struct RootView: View {
                                 }
                             }
                     }
-                    // A quick fade between screens, so a tap in the sidebar
-                    // answers at once instead of the page swapping cold.
-                    .animation(.easeOut(duration: 0.16), value: router.section)
+                    // No fade between screens, as in Settings and Files: a
+                    // fade keeps the old screen drawing while the new one is
+                    // built, and stuttered on a busy first frame.
                 }
             } else {
                 NavigationStack {
@@ -164,6 +167,11 @@ struct RootView: View {
             Perf.shared.measureIdle()
         }
         .task { await selfTour() }
+        .background {
+            // Builds a few screens once, hidden, while the app is idle after
+            // launch, so their first real visit has less to set up.
+            ScreenPrewarm(sections: [.controls, .device, .queue, .settings, .cad]) { detail(for: $0) }
+        }
         .task { await applyTestConditions() }
         .overlay(alignment: .top) {
             if router.showPalette && model.isConfigured {
@@ -392,6 +400,8 @@ private struct PrintsView: View {
             case .history: HistoryView()
             }
         }
+        // The same large title whether the queue is empty or not.
+        .navigationBarTitleDisplayMode(.large)
         // At the trailing end of the bar, so the page keeps its title like
         // every other screen.
         .toolbar {
@@ -439,6 +449,9 @@ private struct SidebarRow: View {
         }
         .badge(showBadges ? badge : nil)
         .accessibilityIdentifier("sidebar.\(section.rawValue)")
+        // The rounded highlight already marks the row; the square focus
+        // ring drawn over it doubled the outline.
+        .focusEffectDisabled()
         .onChange(of: current) { _, now in if now { picks += 1 } }
         // The screen you're on is always marked, whatever the system's own
         // sidebar highlight does.
@@ -724,5 +737,44 @@ private struct SidebarSearchField: View {
         .accessibilityLabel("Search everything")
         .accessibilityIdentifier("sidebar.search")
         .accessibilityHint("Screens, settings, printer commands and saved models.")
+    }
+}
+
+
+/// Puts each listed screen on screen for a moment, invisible, a couple of
+/// seconds after launch, then removes it: the first visit then finds its
+/// view types, fonts and symbols already loaded. Only screens with no side
+/// effects on appearing (no camera stream, no printer requests, nothing
+/// that takes a pending file or model from the router) are listed. CAD makes
+/// its 3D view and opens the last design, which it would do on its first
+/// visit anyway.
+private struct ScreenPrewarm<Content: View>: View {
+    let sections: [Router.Section]
+    @ViewBuilder let content: (Router.Section) -> Content
+    @State private var current: Router.Section?
+    @State private var done = false
+
+    var body: some View {
+        Group {
+            if let current {
+                content(current)
+                    .frame(width: 400, height: 600)
+                    .opacity(0.001)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .clipped()
+        .task {
+            guard !done, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            try? await Task.sleep(for: .seconds(2))
+            for section in sections {
+                current = section
+                try? await Task.sleep(for: .milliseconds(350))
+            }
+            current = nil
+            done = true
+        }
     }
 }

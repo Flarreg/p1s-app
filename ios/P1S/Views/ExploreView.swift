@@ -404,7 +404,7 @@ struct ExploreSettingsView: View {
                 }
                 if let testResult { Text(testResult).font(.callout) }
             } header: {
-                Text("P1S slicer on your computer")
+                Text("PC server (p1s-server)")
             } footer: {
                 Text("Most models are STL or unsliced 3MF files. Run p1s-server on your PC or Steam Deck and the app sends those to it to slice. Already-sliced files skip this.")
             }
