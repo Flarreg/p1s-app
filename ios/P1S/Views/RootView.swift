@@ -393,14 +393,14 @@ struct RootView: View {
     private func detail(for section: Router.Section) -> some View {
         switch section {
         case .dashboard: DashboardView()
-        case .camera: CameraView()
+        case .camera: ShellFirst(title: "Camera") { CameraView() }
         case .print: PrintView()
         case .explore: ExploreView()
-        case .cad: CadView()
+        case .cad: ShellFirst(title: nil) { CadView() }
         case .library: LibraryView()
-        case .queue, .history: PrintsView()
+        case .queue, .history: ShellFirst(title: "Print queue") { PrintsView() }
         case .files: FilesView()
-        case .controls: ControlsView()
+        case .controls: ShellFirst(title: "Controls") { ControlsView() }
         case .device: DeviceView()
         case .settings: SettingsView()
         }
@@ -795,6 +795,36 @@ private struct ScreenPrewarm<Content: View>: View {
             }
             current = nil
             done = true
+        }
+    }
+}
+
+
+/// For the screens that took longest to build: the tap draws the screen's
+/// title and background at once, and the controls are built on the next
+/// frames, so the sidebar answers straight away instead of freezing while
+/// everything is made.
+private struct ShellFirst<Content: View>: View {
+    let title: String?
+    @ViewBuilder let content: () -> Content
+    @State private var ready = false
+
+    var body: some View {
+        Group {
+            if ready {
+                content()
+            } else if let title {
+                Color.clear
+                    .screenBackground()
+                    .navigationTitle(title)
+            } else {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
+            }
+        }
+        .task {
+            // About one frame, so the shell is drawn before the build.
+            try? await Task.sleep(for: .milliseconds(20))
+            ready = true
         }
     }
 }
