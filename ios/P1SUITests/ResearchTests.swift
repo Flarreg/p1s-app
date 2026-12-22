@@ -18,11 +18,22 @@ final class ResearchTests: XCTestCase {
     /// The Playground opens as a sheet; the demo printer then reports a
     /// fatal error. Does the critical popup appear over it?
     func testCriticalPopupOverSheet() {
-        let app = launch(["-UITestOpen", "playground", "-UITestDemoConditions", "fatalError"])
-        Thread.sleep(forTimeInterval: 3)
-        let playgroundUp = app.navigationBars["Playground"].exists
+        let app = launch(["-UITestDemoConditions", "fatalError", "-UITestConditionsDelay", "14"])
+        Thread.sleep(forTimeInterval: 4)
+        // Open the Playground (a full-screen cover) from Controls, then wait
+        // for the demo printer's fault to arrive while it's up.
+        let controls = app.collectionViews.firstMatch.staticTexts["Controls"]
+        if controls.waitForExistence(timeout: 5) { controls.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let open = app.buttons["Playground…"]
+        if open.waitForExistence(timeout: 5) { open.tap() }
+        let playgroundUp = app.navigationBars["Playground"].waitForExistence(timeout: 5)
+        let early = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        early.name = "research-playground-open"
+        early.lifetime = .keepAlways
+        add(early)
         let understand = app.buttons["I understand"]
-        let popup = understand.waitForExistence(timeout: 30)
+        let popup = understand.waitForExistence(timeout: 40)
         print("METRIC research criticalOverSheet playgroundShown=\(playgroundUp) popupShown=\(popup)")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "research-critical-over-sheet"

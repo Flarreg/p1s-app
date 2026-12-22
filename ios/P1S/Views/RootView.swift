@@ -339,6 +339,11 @@ struct RootView: View {
             if model.isConnected, model.isDemo { break }
             try? await Task.sleep(for: .milliseconds(500))
         }
+        // UI tests only (-UITestConditionsDelay seconds): wait before
+        // setting them, so a test can open a sheet first.
+        if let d = args.firstIndex(of: "-UITestConditionsDelay"), d + 1 < args.count, let s = Double(args[d + 1]) {
+            try? await Task.sleep(for: .seconds(s))
+        }
         for name in names {
             let condition: DemoCondition? = switch name {
             case "noSdCard": .noSdCard
