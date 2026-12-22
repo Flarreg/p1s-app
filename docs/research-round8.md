@@ -2954,3 +2954,19 @@ dark, round 8 review. If the lowest is 7.2 or less: stop and report.
   printer (a deliberate "not your real printer" mark), the Settings row
   icon uses printer.dotmatrix.filled.and.paper. STEP export uses
   gearshape.2 (mechanical part): fine. No change needed.
+
+## Corrections found while building round 8
+- D3.3 (Corrected): the model sheet already waits 350 ms before making the
+  3D view (ModelPreview .task) and the app already warms SceneKit's
+  shaders 2 s after launch (ViewerWarmup, with prepare()). Round 8 added
+  only preparing the model's own mesh before it's added.
+- R8 A10 (Corrected): a first-visit warm-up already exists
+  (ScreenPrewarm in RootView: Controls, Device, Queue, Settings, CAD built
+  hidden 2 s after launch). Kept as is; the keep-alive is the new part.
+- D3.10 (Corrected): the Haptics switch is already hidden on iPad
+  (SettingsView 751, userInterfaceIdiom check). Only the SettingRows tick
+  bypassed the switch; now routed through dsHaptic.
+- D3.17 / R8 A8: done (LaunchBackground colour, black, in UILaunchScreen).
+- Controls heater steppers stay in 5 °C steps: the printer takes whole
+  °C, so 10 °F steps can't land on round °F there. Settings rows (stored
+  as decimals) do step 10 °F.

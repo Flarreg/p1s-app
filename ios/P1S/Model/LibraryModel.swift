@@ -11,9 +11,7 @@ import UIKit
 @MainActor
 @Observable
 final class LibraryModel {
-    private(set) var models: [SavedModel] = [] {
-        didSet { mixedFileTypes = Set(models.map { Self.fileType($0.name) }).count > 1 }
-    }
+    private(set) var models: [SavedModel] = []
     /// True when the library holds more than one file type, so the tiles
     /// show a type badge. Worked out once per change, not by every tile.
     private(set) var mixedFileTypes = false
@@ -125,6 +123,7 @@ final class LibraryModel {
             sorted = sorted.filter(\.favorite) + sorted.filter { !$0.favorite }
         }
         models = sorted
+        mixedFileTypes = Set(sorted.map { Self.fileType($0.name) }).count > 1
     }
 
     /// Re-reads only the queue: what the Print queue screen shows. Reading
