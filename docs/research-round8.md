@@ -2063,8 +2063,10 @@ Empty and error states
 ### D2.19 Maintenance (MaintenanceView.swift 142)
 - "Hours before this iPad" is a Stepper from 0 to 20,000 in steps of 10.
   A printer with 1,500 hours needs 150 taps (or a long press that races
-  past). Candidate: a number field with the number pad, the way Settings
-  rows edit numbers (SettingRows), keeping +/- for small changes.
+  past). Candidate: a number field with the number pad, keeping +/- for
+  small changes. (Corrected: Settings rows are steppers too, see D2.24, so
+  there is no existing number field to copy; it would be a new shared
+  row.)
 - Per-task "Every 200 h" uses the same Stepper (10-5000 step 10): fine for
   small nudges, same issue for big ones.
 - "Mark as done" acts at once with no undo; a mistaken tap resets that
@@ -2166,3 +2168,28 @@ Jog pad
 - Destructive actions: Delete in the drawing toolbar has role destructive
   and is undoable; the design delete in the CAD title menu (D2.11) is the
   one that isn't.
+
+### D2.24 Print warning sheet (PrintGateSheet 472) and Settings number rows (SettingRows 219)
+Print warning sheet
+- Built to the user's own spec from earlier rounds: three steps for a
+  critical warning, a 3-second wait on step 2 with a count in the button,
+  a GitHub-style "Final chance" step where they type "print anyway". The
+  serious level is one plain "Print anyway?" question. No changes planned
+  beyond D2.15 (the sheet can fail to show from inside another sheet).
+- VoiceOver: during the wait the button's label changes every second
+  ("I understand the risk (3)", "(2)", ...) and carries a hint
+  "Available in 3 seconds"; a changing label can be re-read each second.
+  Candidate: keep the label fixed and let the hint and the WaitBar carry
+  the count, with one announcement when it becomes available.
+Settings number rows
+- Every number setting is a Stepper (20 settings). Painful ranges: roll
+  weight 250-3000 g in 50 g steps (up to 55 taps), wattage 30-1000 W in
+  10s (97), cost per kWh 0-1 in 0.01 (100), cost per kg 0-200 in 1s
+  (up to 180 from the default). Candidate: one shared row that shows the
+  value as a tappable field (number pad, validated against the range)
+  beside the +/- buttons, used by Settings, Maintenance and Controls.
+- Temperature settings are stored in °C with 5 °C steps and shown in the
+  person's unit, so in °F each tap jumps 9 °F (482, 491, 500). Same issue
+  as the Controls heater steppers (D2.3). Candidate: when the unit is °F,
+  step in 10 °F and store the converted °C value, so the shown numbers are
+  round.
