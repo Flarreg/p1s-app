@@ -5,6 +5,7 @@ import SwiftUI
 struct ReadyToPrintView: View {
     let review: ExploreModel.Review
     @Environment(ExploreModel.self) private var explore
+    @Environment(PrinterModel.self) private var printer
     @Environment(LibraryModel.self) private var library
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -110,10 +111,23 @@ struct ReadyToPrintView: View {
                 Button {
                     sending = true
                     handled = true
-                    Task {
-                        await explore.send(model, plate: plate, note: ExploreModel.conversionNote(ready))
-                        if explore.pendingReview?.id == review.id { explore.pendingReview = nil }
-                        dismiss()
+                    // Close first, then send: the print warnings, if any, open
+                    // as a sheet of their own, which can't show over this one
+                    // (the send would wait for an answer nobody could give).
+                    let explore = explore
+                    let model = model
+                    let plate = plate
+                    let note = ExploreModel.conversionNote(ready)
+                    let reviewID = review.id
+                    if explore.pendingReview?.id == reviewID { explore.pendingReview = nil }
+                    dismiss()
+                    let printer = printer
+                    let name = model.name
+                    Task { @MainActor in
+                        printer.show(text: "Sending \(name) to the printer…", isError: false, force: true)
+                        // Let the sheet finish closing before anything else opens.
+                        try? await Task.sleep(for: .milliseconds(450))
+                        await explore.send(model, plate: plate, note: note)
                     }
                 } label: {
                     Label(ready.warnings.isEmpty ? "Print" : "Print anyway", systemImage: "printer.fill")

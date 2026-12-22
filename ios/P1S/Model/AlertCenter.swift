@@ -65,6 +65,37 @@ final class AlertCenter {
         var spools: [SpoolLevel]
         var thresholds: AlertThresholds
         var demo: [DemoAlert]
+        var hotIdleMinutes: Int
+    }
+
+    /// Since when a heater has been on with nothing printing.
+    @ObservationIgnored private var hotIdleSince: Date?
+    /// Minutes before a heater left on with nothing printing becomes an alert.
+    static let hotIdleLimit = 15
+
+    /// Whole minutes a heater has been on with nothing printing, from the
+    /// live status. The printer doesn't reliably turn heaters off by itself.
+    private func hotIdleMinutes(_ status: StatusSnapshot?) -> Int {
+        guard let s = status, !s.jobActive,
+              (s.nozzleTarget ?? 0) > 0 || (s.bedTarget ?? 0) > 0 else {
+            hotIdleSince = nil
+            return 0
+        }
+        let since = hotIdleSince ?? Date()
+        hotIdleSince = since
+        return Int(Date().timeIntervalSince(since) / 60)
+    }
+
+    private static func hotIdleAlerts(_ status: StatusSnapshot?, minutes: Int) -> [IssueAlert] {
+        guard let s = status, minutes >= hotIdleLimit else { return [] }
+        let nozzle = (s.nozzleTarget ?? 0) > 0
+        let what = nozzle && (s.bedTarget ?? 0) > 0 ? "The nozzle and bed have" : nozzle ? "The nozzle has" : "The bed has"
+        let temp = nozzle ? Format.temp(s.nozzleTarget) : Format.temp(s.bedTarget)
+        return [IssueAlert(id: "heater:idle", level: .minor, origin: .printer,
+                           title: nozzle ? "Nozzle heater left on" : "Bed heater left on",
+                           why: "\(what) been heating (\(temp)) for \(minutes) minutes with nothing printing.",
+                           risk: "Nothing for the print. A heater left on unattended wears the hotend and is a fire risk.",
+                           fix: "Turn it off on the Controls screen, or start a print.")]
     }
     @ObservationIgnored private var memo: (inputs: Inputs, alerts: [IssueAlert])?
 
@@ -78,10 +109,12 @@ final class AlertCenter {
         // A status saved at the last run isn't the printer now: no alerts from it.
         let live = printer?.statusIsCached == true ? nil : printer?.status
         let inputs = Inputs(status: live, revision: revision, due: due,
-                            spools: SpoolStore.shared.levels, thresholds: thresholds, demo: demoAlerts)
+                            spools: SpoolStore.shared.levels, thresholds: thresholds, demo: demoAlerts,
+                            hotIdleMinutes: hotIdleMinutes(live))
         if let memo, memo.inputs == inputs { return memo.alerts }
         let all = evaluateAlerts(status: inputs.status, maintenance: due, thresholds: inputs.thresholds, demo: inputs.demo)
             + spoolAlerts(spools: inputs.spools)
+            + Self.hotIdleAlerts(inputs.status, minutes: inputs.hotIdleMinutes)
         // Most urgent first, as evaluateAlerts sorts its own.
         let sorted = all.sorted { a, b in
             a.level != b.level ? Self.rank(a.level) > Self.rank(b.level) : a.id < b.id

@@ -39,6 +39,8 @@ struct MaintenanceView: View {
 private struct MaintenanceRow: View {
     let item: MaintenanceStore.Item
     let left: Double
+    @Environment(UndoHistory.self) private var history
+    @Environment(PrinterModel.self) private var model
     @State private var expanded = false
 
     var body: some View {
@@ -52,7 +54,7 @@ private struct MaintenanceRow: View {
             if let on = item.doneOn {
                 LabeledContent("Last done", value: on.formatted(date: .abbreviated, time: .omitted))
             }
-            Button("Mark as done") { MaintenanceStore.shared.markDone(item.id) }
+            Button("Mark as done") { markDone() }
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -66,6 +68,18 @@ private struct MaintenanceRow: View {
                     .foregroundStyle(left <= 0 ? .orange : .secondary)
             }
         }
+    }
+
+    /// Marked done by mistake is one tap back, from the banner's Undo.
+    private func markDone() {
+        let store = MaintenanceStore.shared
+        let id = item.id
+        let before = (item.doneAtHours, item.doneOn)
+        store.markDone(id)
+        history.record("Mark \(item.title) done",
+                       undo: { store.restoreDone(id, atHours: before.0, on: before.1) },
+                       redo: { store.markDone(id) })
+        model.show(text: "\(item.title): marked done", isError: false, undo: history)
     }
 }
 

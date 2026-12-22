@@ -27,6 +27,7 @@ struct SetupView: View {
     @State private var cameraPort = ""
     @State private var error: String?
     @State private var confirmRemove = false
+    @State private var confirmTrust = false
     @State private var startingDemo = false
 
     var body: some View {
@@ -120,7 +121,12 @@ struct SetupView: View {
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                     }
-                    Button("Trust the printer's certificate again") { model.forgetCertificate() }
+                    Button("Trust the printer's certificate again…") { confirmTrust = true }
+                        .confirmationDialog("Trust the printer's certificate again?", isPresented: $confirmTrust, titleVisibility: .visible) {
+                            Button("Trust it again") { model.forgetCertificate() }
+                        } message: {
+                            Text(CertificateTrust.message)
+                        }
                 }
                 DeveloperModeHelp()
                 Section {

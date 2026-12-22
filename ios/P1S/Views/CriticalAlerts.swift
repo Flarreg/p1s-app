@@ -10,6 +10,10 @@ struct CriticalAlertPresenter: View {
     @Environment(Router.self) private var router
     @State private var shown: Set<String> = []
     @State private var popup: Popup?
+    /// Set when the popup is on screen. Another sheet that's already open
+    /// stops a new one showing; until this is set, the popup is offered
+    /// again every 2 seconds, so it appears as soon as that sheet closes.
+    @State private var appeared: UUID?
 
     struct Popup: Identifiable {
         let id = UUID()
@@ -27,11 +31,24 @@ struct CriticalAlertPresenter: View {
                 shown.formUnion(new.map(\.id))
                 popup = Popup(alerts: new)
             }
+            .task(id: popup?.id) {
+                guard let first = popup else { return }
+                for _ in 0..<150 {
+                    try? await Task.sleep(for: .seconds(2))
+                    guard let current = popup, appeared != current.id else { return }
+                    // Not on screen yet: offer it again.
+                    popup = nil
+                    try? await Task.sleep(for: .milliseconds(50))
+                    popup = Popup(alerts: first.alerts)
+                    return
+                }
+            }
             .sheet(item: $popup) { p in
                 CriticalAlertSheet(alerts: p.alerts) {
                     popup = nil
                     router.section = .device
                 }
+                .onAppear { appeared = p.id }
             }
     }
 }

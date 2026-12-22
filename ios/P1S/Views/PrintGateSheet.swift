@@ -3,12 +3,25 @@ import SwiftUI
 /// Shows the print gate when a print start asks for it. Sits in RootView.
 struct PrintGatePresenter: View {
     @State private var center = AlertCenter.shared
+    @State private var appeared: UUID?
 
     var body: some View {
         Color.clear
+            .task(id: center.gate?.id) {
+                // A sheet that's already open stops this one showing, and
+                // the print start would then wait for an answer nobody can
+                // give. If it isn't up in 3 seconds, back out and say why.
+                guard let request = center.gate else { return }
+                try? await Task.sleep(for: .seconds(3))
+                guard center.gate?.id == request.id, appeared != request.id else { return }
+                center.answer(false)
+                center.printer?.show(text: "The print didn't start: its warning couldn't open over another window. Close that window and try again.",
+                                     isError: true)
+            }
             .sheet(item: $center.gate, onDismiss: { center.answer(false) }) { request in
                 PrintGateSheet(request: request)
                     .interactiveDismissDisabled()
+                    .onAppear { appeared = request.id }
             }
     }
 }

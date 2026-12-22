@@ -7,6 +7,10 @@ struct FilamentHelpersView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var purgeLength = 50
     @State private var coldPullStep = 0
+    /// Set once a helper here has heated the nozzle, so closing asks
+    /// whether to leave it hot.
+    @State private var heatedHere = false
+    @State private var confirmLeaveHot = false
 
     private var nozzle: Float? { model.status?.nozzleTemp }
     private var busy: Bool { model.status?.jobActive ?? false }
@@ -26,8 +30,31 @@ struct FilamentHelpersView: View {
             .screenBackground()
             .navigationTitle("Filament helpers")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        if heatedHere, (model.status?.nozzleTarget ?? 0) > 0, !busy {
+                            confirmLeaveHot = true
+                        } else {
+                            dismiss()
+                        }
+                    }
+                }
+            }
             .disabled(!model.isConnected || busy)
+            // A nozzle left at 482 °F with nobody watching it: the printer
+            // doesn't reliably turn it off by itself.
+            .confirmationDialog("Leave the nozzle at \(Format.temp(model.status?.nozzleTarget))?",
+                                isPresented: $confirmLeaveHot, titleVisibility: .visible) {
+                Button("Turn the heater off") {
+                    model.perform("Heater off", key: "purge") { try await $0.setNozzleTemp(celsius: 0) }
+                    dismiss()
+                }
+                Button("Keep it hot") { dismiss() }
+            } message: {
+                Text("It stays this hot until you turn it off.")
+            }
+            .interactiveDismissDisabled(heatedHere && (model.status?.nozzleTarget ?? 0) > 0)
         }
     }
 
@@ -64,6 +91,7 @@ struct FilamentHelpersView: View {
             } else {
                 // Cold, the next step is heating, so that's the button.
                 Button {
+                    heatedHere = true
                     model.perform("Heat for a purge", key: "purge") { try await $0.setNozzleTemp(celsius: 220) }
                 } label: {
                     Label("Heat the nozzle to \(Format.temp(220))", systemImage: "flame")
@@ -85,7 +113,8 @@ struct FilamentHelpersView: View {
         Section {
             ColdPullStep(n: 1, current: coldPullStep, title: "Heat to \(Format.temp(250))",
                          detail: "Hot enough to soften what's stuck inside, for PLA or a cleaning filament.") {
-                model.perform("Heat for a cold pull", key: "coldpull") { try await $0.setNozzleTemp(celsius: 250) }
+                heatedHere = true
+                    model.perform("Heat for a cold pull", key: "coldpull") { try await $0.setNozzleTemp(celsius: 250) }
                 coldPullStep = 1
             }
             ColdPullStep(n: 2, current: coldPullStep, title: "Push filament through by hand",
@@ -105,6 +134,7 @@ struct FilamentHelpersView: View {
                 Button("Done, turn the heater off") {
                     model.perform("Heater off", key: "coldpull") { try await $0.setNozzleTemp(celsius: 0) }
                     coldPullStep = 0
+                    heatedHere = false
                 }
             }
             CommandStatus(key: "coldpull")

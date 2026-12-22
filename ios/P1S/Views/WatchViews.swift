@@ -8,14 +8,27 @@ extension WatchFinding: Identifiable {
 /// background view of its own so only it redraws when an alert comes.
 struct WatchAlertPresenter: View {
     @Environment(PrinterModel.self) private var model
+    /// Set once the alert is on screen. Another sheet that's already open
+    /// stops this one showing, so until then it's offered again every
+    /// 2 seconds (see CriticalAlertPresenter).
+    @State private var appeared: String?
 
     var body: some View {
         @Bindable var model = model
         Color.clear
+            .task(id: model.watchAlert?.id) {
+                guard let finding = model.watchAlert else { appeared = nil; return }
+                try? await Task.sleep(for: .seconds(2))
+                guard model.watchAlert?.id == finding.id, appeared != finding.id else { return }
+                model.watchAlert = nil
+                try? await Task.sleep(for: .milliseconds(50))
+                model.watchAlert = finding
+            }
             .sheet(item: $model.watchAlert) { finding in
                 WatchAlertSheet(finding: finding)
                     .presentationDetents([.medium])
                     .presentationDragIndicator(.visible)
+                    .onAppear { appeared = finding.id }
             }
     }
 }

@@ -25,6 +25,7 @@ struct CadView: View {
     @State private var importing = false
     @State private var working: String?
     @State private var renamingDoc = false
+    @State private var confirmDeleteDoc = false
     @State private var docName = ""
     @State private var renamingFeature: CadFeature?
     @State private var featureName = ""
@@ -77,6 +78,11 @@ struct CadView: View {
         .sheet(isPresented: $showInterference) { InterferenceSheet(store: store) }
         .fullScreenCover(item: $openDrawing) { t in DrawingScreen(store: store, sheetID: t.id).followsAppTheme() }
         .fileImporter(isPresented: $importing, allowedContentTypes: stepTypes) { result in importSTEP(result) }
+        .confirmationDialog("Delete \u{201C}\(store.doc.name)\u{201D}?", isPresented: $confirmDeleteDoc, titleVisibility: .visible) {
+            Button("Delete design", role: .destructive) { store.deleteDocument(store.doc.id) }
+        } message: {
+            Text("The design and every sketch and feature in it are removed from this iPad. This can't be undone.")
+        }
         .alert("Rename design", isPresented: $renamingDoc) {
             TextField("Name", text: $docName)
             Button("Cancel", role: .cancel) {}
@@ -477,7 +483,7 @@ struct CadView: View {
             }
         }
         Divider()
-        Button(role: .destructive) { store.deleteDocument(store.doc.id) } label: { Label("Delete design", systemImage: "trash") }
+        Button(role: .destructive) { confirmDeleteDoc = true } label: { Label("Delete design…", systemImage: "trash") }
     }
 
     // MARK: Files

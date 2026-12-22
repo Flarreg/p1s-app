@@ -566,6 +566,8 @@ private struct SettingsGear: View {
 
 struct ConnectionFooter: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
+    @State private var confirmTrust = false
 
     var body: some View {
         let _ = Perf.shared.count("footer.body")
@@ -589,11 +591,18 @@ struct ConnectionFooter: View {
             case .wrongAccessCode:
                 Text("Check the access code on the printer screen under Settings › WLAN. It can change after a firmware update.")
                     .font(.caption).foregroundStyle(.secondary)
+                Button("Change the access code") { router.openSettings(.printer) }
+                    .font(.caption.weight(.semibold))
             case .certificateChanged:
                 Text("The printer presented a different security certificate. If you reset or replaced it, trust it again.")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Trust the printer again") { model.forgetCertificate() }
+                Button("Trust the printer again…") { confirmTrust = true }
                     .font(.caption.weight(.semibold))
+                    .confirmationDialog("Trust the new certificate?", isPresented: $confirmTrust, titleVisibility: .visible) {
+                        Button("Trust it") { model.forgetCertificate() }
+                    } message: {
+                        Text(CertificateTrust.message)
+                    }
             case .reconnecting(let reason, _):
                 Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             case .connected:
@@ -948,4 +957,11 @@ extension EnvironmentValues {
         get { self[ScreenActiveKey.self] }
         set { self[ScreenActiveKey.self] = newValue }
     }
+}
+
+
+/// What trusting a changed certificate means, said the same way wherever
+/// it's offered.
+enum CertificateTrust {
+    static let message = "Only do this if you reset or replaced the printer, or just updated its firmware. If you didn't, another device on your network may be pretending to be the printer."
 }

@@ -478,6 +478,8 @@ private struct OutlineTool: View {
 private struct DrawTool: View {
     @Environment(PrinterModel.self) private var model
     @State private var strokes: [[BedPoint]] = []
+    /// What Clear removed, so the next Undo brings it all back.
+    @State private var cleared: [[BedPoint]]?
     @State private var live: [CGPoint] = []
 
     private var path: [BedPoint] {
@@ -499,7 +501,7 @@ private struct DrawTool: View {
                                 guard bed.contains(p) else { return nil }
                                 return BedPoint(x: Float((p.x - bed.minX) / bed.width * 256), y: Float((bed.maxY - p.y) / bed.height * 256))
                             }
-                            if pts.count >= 2 { strokes.append(pts) }
+                            if pts.count >= 2 { strokes.append(pts); cleared = nil }
                             live = []
                         })
             }
@@ -508,9 +510,13 @@ private struct DrawTool: View {
             .frame(maxHeight: 460)
             .frame(maxWidth: .infinity)
             HStack {
-                Button("Undo stroke", systemImage: "arrow.uturn.backward") { _ = strokes.popLast() }
-                    .disabled(strokes.isEmpty)
-                Button("Clear", systemImage: "trash", role: .destructive) { strokes = [] }
+                if strokes.isEmpty, let cleared {
+                    Button("Undo clear", systemImage: "arrow.uturn.backward") { strokes = cleared; self.cleared = nil }
+                } else {
+                    Button("Undo stroke", systemImage: "arrow.uturn.backward") { _ = strokes.popLast() }
+                        .disabled(strokes.isEmpty)
+                }
+                Button("Clear", systemImage: "trash", role: .destructive) { cleared = strokes; strokes = [] }
                     .disabled(strokes.isEmpty)
                 Spacer()
                 Text("\(path.count) points").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)

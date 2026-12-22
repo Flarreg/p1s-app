@@ -98,6 +98,14 @@ final class MaintenanceStore {
         save()
     }
 
+    /// Puts a task's last-done point back, for Undo.
+    func restoreDone(_ id: String, atHours: Double, on: Date?) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].doneAtHours = atHours
+        items[i].doneOn = on
+        save()
+    }
+
     func setInterval(_ id: String, hours: Double) {
         guard let i = items.firstIndex(where: { $0.id == id }), hours >= 10 else { return }
         items[i].intervalHours = hours
