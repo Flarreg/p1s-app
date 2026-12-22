@@ -80,29 +80,34 @@ enum Format {
     /// or "Dec 14 2025" (older). Show it in the iPad's own date and time style.
     static func listingDate(_ raw: String) -> String {
         if let cached = listingCache[raw] { return cached }
-        let posix = Locale(identifier: "en_US_POSIX")
-        let parts = raw.split(separator: " ").map(String.init)
         var out = raw
-        if parts.count == 3 {
-            let f = DateFormatter()
-            f.locale = posix
-            if parts[2].contains(":") {
-                f.dateFormat = "MMM d HH:mm yyyy"
-                let year = Calendar.current.component(.year, from: Date())
-                if var d = f.date(from: "\(raw) \(year)") {
-                    // A listing from late December read in January is last year's.
-                    if d > Date().addingTimeInterval(86_400) {
-                        d = Calendar.current.date(byAdding: .year, value: -1, to: d) ?? d
-                    }
-                    out = d.formatted(.dateTime.month(.abbreviated).day().hour().minute())
-                }
-            } else {
-                f.dateFormat = "MMM d yyyy"
-                if let d = f.date(from: raw) { out = d.formatted(date: .abbreviated, time: .omitted) }
-            }
+        if let d = listingDateValue(raw) {
+            out = raw.split(separator: " ").last?.contains(":") == true
+                ? d.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+                : d.formatted(date: .abbreviated, time: .omitted)
         }
         listingCache[raw] = out
         return out
+    }
+
+    /// The listing's date as a date, for sorting; nil if it can't be read.
+    static func listingDateValue(_ raw: String) -> Date? {
+        let parts = raw.split(separator: " ").map(String.init)
+        guard parts.count == 3 else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        if parts[2].contains(":") {
+            f.dateFormat = "MMM d HH:mm yyyy"
+            let year = Calendar.current.component(.year, from: Date())
+            guard var d = f.date(from: "\(raw) \(year)") else { return nil }
+            // A listing from late December read in January is last year's.
+            if d > Date().addingTimeInterval(86_400) {
+                d = Calendar.current.date(byAdding: .year, value: -1, to: d) ?? d
+            }
+            return d
+        }
+        f.dateFormat = "MMM d yyyy"
+        return f.date(from: raw)
     }
     nonisolated(unsafe) private static var listingCache: [String: String] = [:]
 

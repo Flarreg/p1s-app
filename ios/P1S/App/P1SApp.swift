@@ -110,23 +110,30 @@ struct P1SApp: App {
                 Button("Skip parts…") { router.showSkipParts = true }
                     .disabled(!model.menuFacts.jobActive)
             }
-            // ⌘1 to ⌘9 jump to the sidebar items in the order shown there.
-            CommandMenu("Go") {
+            // Settings in the app menu, where iPad apps with a menu bar keep it.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { router.section = .settings }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .disabled(!model.isConfigured)
+            }
+            CommandGroup(after: .newItem) {
+                Button("Open a model file…") { router.showOpenFile = true }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(!model.isConfigured)
+            }
+            // The screens in the View menu with ⌘1 to ⌘9, in the sidebar's
+            // order, as Apple's iPad guidance has it.
+            CommandGroup(after: .sidebar) {
                 Button("Search everything…") {
                     withAnimation(.dsPop) { router.showPalette.toggle() }
                 }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(!model.isConfigured)
-                Button("Settings") { router.section = .settings }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .disabled(!model.isConfigured)
-                Button("Open a model file…") { router.showOpenFile = true }
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
-                    .disabled(!model.isConfigured)
                 Divider()
                 ForEach(Array(Router.Section.visible().prefix(9).enumerated()), id: \.element) { index, section in
                     Button(section.title) { router.section = section }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                        .disabled(!model.isConfigured)
                 }
             }
         }

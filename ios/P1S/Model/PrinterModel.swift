@@ -762,8 +762,58 @@ func describe(_ error: Error) -> String {
          .NeedsKey(let m, _), .NeedsSlicer(let m), .Slicer(let m):
         message = m
     }
-    guard let first = message.first else { return message }
-    return first.uppercased() + message.dropFirst()
+    let plain = plainLanguage(message)
+    if plain != message { Diagnostics.shared.note("Error shown as \"\(plain)\"; raw: \(message)") }
+    guard let first = plain.first else { return plain }
+    return first.uppercased() + plain.dropFirst()
+}
+
+/// Network and file errors from the libraries come in their own words
+/// ("Connection refused (os error 61)", "FTP server said 550"). This turns
+/// the common ones into what happened and what to do; the raw text goes to
+/// Diagnostics.
+func plainLanguage(_ raw: String) -> String {
+    let lower = raw.lowercased()
+    let reach = "Check that it's on and on the same Wi-Fi as this iPad, then try again."
+    if lower.contains("connection refused") || lower.contains("os error 61") {
+        return "The printer turned down the connection. \(reach)"
+    }
+    if lower.contains("host is unreachable") || lower.contains("no route to host") || lower.contains("network is unreachable")
+        || lower.contains("os error 65") || lower.contains("os error 51") {
+        return "Can't reach the printer on the network. \(reach)"
+    }
+    if lower.contains("ftp server didn't answer") || lower.contains("timed out") || lower.contains("os error 60") {
+        return "The printer didn't answer in time. \(reach)"
+    }
+    if lower.contains("ftp server said 550") || lower.contains("ftp server said 552") || lower.contains("ftp server said 553") {
+        return "The printer couldn't save the file. Its microSD card may be full, locked or missing."
+    }
+    if lower.contains("unexpected ftp reply") || lower.contains("ftp server said") {
+        return "The file transfer to the printer failed. Try again; if it keeps failing, restart the printer."
+    }
+    if lower.hasPrefix("mqtt client error") || lower == "connection closed" {
+        return "The connection to the printer dropped. The app reconnects by itself."
+    }
+    if lower.contains("damaged 3mf") || lower.contains("the 3mf model is damaged") || lower.contains("damaged zip")
+        || lower.contains("not a zip file") || lower.contains("damaged amf") || lower.contains("the amf xml is damaged")
+        || lower.contains("the gltf json is damaged") || lower.contains("damaged archive entry") {
+        return "This file is damaged, or isn't a kind the app can read."
+    }
+    var text = raw
+    if text.lowercased().hasPrefix("camera: ") { text = String(text.dropFirst("camera: ".count)) }
+    if text.lowercased().hasPrefix("network error: ") { text = String(text.dropFirst("network error: ".count)) }
+    text = text.replacingOccurrences(of: "LAN Only Mode is on", with: "LAN-only Mode and Developer Mode are on (printer Settings › WLAN)")
+    text = text.replacingOccurrences(of: "`", with: "")
+    // "within 30s" reads better as "within 30 seconds".
+    if let regex = try? NSRegularExpression(pattern: "\\b(\\d+(?:\\.\\d+)?)s\\b") {
+        let range = NSRange(text.startIndex..., in: text)
+        for m in regex.matches(in: text, range: range).reversed() {
+            guard let r = Range(m.range, in: text), let n = Range(m.range(at: 1), in: text) else { continue }
+            let number = String(text[n])
+            text.replaceSubrange(r, with: number == "1" ? "1 second" : "\(number) seconds")
+        }
+    }
+    return text
 }
 
 // MARK: - Bridges from Rust callbacks (background threads) to the main actor

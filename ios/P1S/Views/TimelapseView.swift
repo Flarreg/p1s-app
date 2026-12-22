@@ -20,14 +20,21 @@ struct TimelapseListView: View {
                 ForEach(files, id: \.name) { file in
                     NavigationLink { TimelapsePlayerView(file: file) } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(file.name).lineLimit(1)
-                            Text("\(Format.listingDate(file.modified)) · \(ByteCountFormatter.string(fromByteCount: Int64(clamping: file.size), countStyle: .file))")
+                            Text(Format.listingDate(file.modified)).lineLimit(1)
+                            Text("\(ByteCountFormatter.string(fromByteCount: Int64(clamping: file.size), countStyle: .file)) · \(file.name)")
                                 .font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
                 }
             } else if let error {
-                ContentUnavailableView("Can't read the SD card", systemImage: "sdcard", description: Text(error))
+                ContentUnavailableView {
+                    Label("Can't read the SD card", systemImage: "sdcard")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Try again") { Task { await load() } }
+                }
             } else {
                 HStack { ProgressView(); Text("Reading the SD card…").foregroundStyle(.secondary) }
             }
@@ -40,13 +47,17 @@ struct TimelapseListView: View {
 
     private func load() async {
         guard let session = model.currentSession else {
-            error = "Not connected to the printer"
+            error = "Not connected to the printer."
             return
         }
         do {
             let all = try await session.listFolder(path: "/timelapse")
             files = all.filter { !$0.isDir && ($0.name.lowercased().hasSuffix(".avi") || $0.name.lowercased().hasSuffix(".mp4")) }
-                .sorted { $0.modified > $1.modified }
+                // Newest first, by the date itself: the listing's text ("Dec 14
+                // 10:02") sorted as text came out in month-name order.
+                .map { ($0, Format.listingDateValue($0.modified) ?? .distantPast) }
+                .sorted { $0.1 > $1.1 }
+                .map(\.0)
             error = nil
         } catch {
             self.error = describe(error)
@@ -109,16 +120,26 @@ struct TimelapsePlayerView: View {
                 Text("\(clip.count) frames, \(Int(clip.fps)) per second, \(clip.index.width)×\(clip.index.height)")
                     .font(.caption).foregroundStyle(.secondary)
             } else if let error {
-                ContentUnavailableView("Can't open this timelapse", systemImage: "film", description: Text(error))
+                ContentUnavailableView {
+                    Label("Can't open this timelapse", systemImage: "film")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Try again") { self.error = nil; Task { await load() } }
+                }
             } else {
-                ProgressView("Downloading \(ByteCountFormatter.string(fromByteCount: Int64(clamping: file.size), countStyle: .file))…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 8) {
+                    ProgressView("Downloading \(ByteCountFormatter.string(fromByteCount: Int64(clamping: file.size), countStyle: .file))…")
+                    Text("This can take a minute. Leaving this screen stops the download.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Spacer(minLength: 0)
         }
         .padding()
         .screenBackground()
-        .navigationTitle(file.name)
+        .navigationTitle(Format.listingDate(file.modified))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let exported {

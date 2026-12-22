@@ -121,6 +121,8 @@ struct SettingRow: View {
     @State private var showInfo = false
     @State private var pending: Any?
     @State private var tick = 0
+    @State private var typing = false
+    @State private var typed = ""
 
     var body: some View {
         // Reading tick redraws the row after a change. The row keeps its
@@ -128,7 +130,7 @@ struct SettingRow: View {
         // instead of the whole row being rebuilt and snapping.
         let _ = tick
         control
-            .sensoryFeedback(.selection, trigger: tick)
+            .dsHaptic(.selection, trigger: tick)
             .contextMenu {
                 Button("Reset to default", systemImage: "arrow.counterclockwise") {
                     UserDefaults.standard.removeObject(forKey: def.key)
@@ -138,7 +140,7 @@ struct SettingRow: View {
             }
             .confirmationDialog(def.title, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                                 titleVisibility: .visible) {
-                Button("Change it", role: .destructive) {
+                Button("Change \(def.title.lowercased())", role: .destructive) {
                     if let v = pending { write(v) }
                     pending = nil
                 }
@@ -158,17 +160,67 @@ struct SettingRow: View {
             } label: { label }
         case .number(let range, let step, let unit, _):
             let value = SettingsRegistry.double(def.key)
-            Stepper(value: Binding(get: { value }, set: { set($0) }), in: range, step: step) {
+            Stepper {
                 HStack {
                     label
                     Spacer()
-                    Text(Self.shown(value, step: step, unit: unit))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText(value: value))
+                    // Tap the value to type one: stepping from 250 g to
+                    // 3,000 g took 55 taps.
+                    Button {
+                        typed = Self.editable(value, step: step, unit: unit)
+                        typing = true
+                    } label: {
+                        Text(Self.shown(value, step: step, unit: unit))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText(value: value))
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Type a value")
                 }
+            } onIncrement: {
+                set(Self.stepped(value, by: 1, step: step, unit: unit, in: range))
+            } onDecrement: {
+                set(Self.stepped(value, by: -1, step: step, unit: unit, in: range))
+            }
+            .alert(def.title, isPresented: $typing) {
+                TextField("Value", text: $typed)
+                    .keyboardType(.decimalPad)
+                Button("Set") {
+                    if let v = Self.parsed(typed, unit: unit, in: range) { set(v) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("From \(Self.shown(range.lowerBound, step: step, unit: unit)) to \(Self.shown(range.upperBound, step: step, unit: unit)).")
             }
         }
+    }
+
+    /// One step up or down. Temperatures are kept in °C in steps of 5; shown
+    /// in °F, that jumped 9 °F at a time (482, 491, 500), so in °F a step is
+    /// 10 °F, landing on round numbers.
+    private static func stepped(_ value: Double, by dir: Double, step: Double, unit: String,
+                                in range: ClosedRange<Double>) -> Double {
+        if unit == "°C", Prefs.temperatureUnit == .fahrenheit {
+            let f = value * 9 / 5 + 32
+            let next = ((f / 10).rounded() + dir) * 10
+            return min(max((next - 32) * 5 / 9, range.lowerBound), range.upperBound)
+        }
+        return min(max(value + dir * step, range.lowerBound), range.upperBound)
+    }
+
+    /// The value as typed into the field, in the unit shown.
+    private static func editable(_ value: Double, step: Double, unit: String) -> String {
+        if unit == "°C" { return String(Int(Format.display(Float(value)).rounded())) }
+        return value.formatted(.number.grouping(.never).precision(.fractionLength(0...(step < 1 ? 2 : 0))))
+    }
+
+    /// A typed value back in the stored unit, kept within the range.
+    private static func parsed(_ text: String, unit: String, in range: ClosedRange<Double>) -> Double? {
+        let cleaned = text.replacingOccurrences(of: ",", with: ".").filter { "0123456789.-".contains($0) }
+        guard var v = Double(cleaned) else { return nil }
+        if unit == "°C", Prefs.temperatureUnit == .fahrenheit { v = (v - 32) * 5 / 9 }
+        return min(max(v, range.lowerBound), range.upperBound)
     }
 
     /// "1,000 g", "$20 per kg", "428°F".

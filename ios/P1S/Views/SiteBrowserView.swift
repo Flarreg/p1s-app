@@ -174,7 +174,7 @@ struct SiteBrowserView: View {
             Divider()
             Menu("Open site", systemImage: "plus") { siteButtons }
             if let tab = browser.selected {
-                Button("Close tab", systemImage: "xmark", role: .destructive) { browser.close(tab) }
+                Button("Close tab", systemImage: "xmark") { browser.close(tab) }
             }
         } label: {
             Image(systemName: "ellipsis.circle")

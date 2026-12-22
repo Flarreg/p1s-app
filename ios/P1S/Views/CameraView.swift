@@ -30,8 +30,7 @@ struct CameraView: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !model.hasCameraImage {
-                    ProgressView().tint(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    CameraWaiting { model.stopCamera(); model.startCamera(owner: id) }
                 } else {
                     LiveBadge().padding(12)
                 }
@@ -315,5 +314,37 @@ private struct CameraFullScreen: View {
         let maxX = size.width * (zoom - 1) / 2
         let maxY = size.height * (zoom - 1) / 2
         return CGSize(width: min(maxX, max(-maxX, o.width)), height: min(maxY, max(-maxY, o.height)))
+    }
+}
+
+
+/// The first picture is on its way. A spinner with no end looked stuck, so
+/// after 8 seconds it says so and offers to try again.
+private struct CameraWaiting: View {
+    let retry: () -> Void
+    @State private var slow = false
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView().tint(.white)
+            if slow {
+                Text("Still waiting for the first picture. The camera needs LAN-only Mode and Developer Mode on the printer.")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                Button("Try again") {
+                    slow = false
+                    retry()
+                }
+                .primaryActionStyle()
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: slow) {
+            guard !slow else { return }
+            try? await Task.sleep(for: .seconds(8))
+            slow = true
+        }
     }
 }

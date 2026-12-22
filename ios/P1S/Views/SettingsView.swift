@@ -574,7 +574,7 @@ private struct DemoPrinterSettings: View {
                     }
                     .disabled(starting)
                 } footer: {
-                    Text("A simulated P1S that runs on this iPad, with an AMS, a camera and two sample prints. It speaks the same protocols as a real P1S, so every screen works. Nothing is sent over the network, and your printer settings are kept.")
+                    Text("A simulated P1S that runs on this iPad, with an AMS, a camera and two sample prints. It works like a real P1S, so every screen works. Nothing is sent over the network, and your printer settings are kept.")
                 }
             }
         }
@@ -1143,6 +1143,11 @@ private struct AlertSettings: View {
 
             Section {
                 Toggle("Notify when a print is due to finish", isOn: $notifyWhenDue)
+                if notificationsBlocked {
+                    Button("Turn on notifications in Settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
             } header: {
                 Text("Notifications")
             } footer: {

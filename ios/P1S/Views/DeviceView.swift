@@ -564,7 +564,7 @@ private struct NozzleSection: View {
         .onChange(of: status?.nozzleDiameter) { _, _ in syncFromPrinter() }
         .confirmationDialog("Tell the printer a \(Format.number(Double(diameter), digits: 1)) mm \(materialName(material)) nozzle is fitted?",
                             isPresented: $confirm, titleVisibility: .visible) {
-            Button("Change it") {
+            Button("Set \(Format.number(Double(diameter), digits: 1)) mm nozzle") {
                 model.perform("Nozzle setting", key: "nozzle.set") { try await $0.setNozzle(diameter: diameter, material: material) }
             }
         } message: {

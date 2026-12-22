@@ -611,7 +611,7 @@ private struct GcodePanel: View {
         }
         .confirmationDialog("Run \u{201C}\(running?.name ?? "")\u{201D}?", isPresented: Binding(
             get: { running != nil }, set: { if !$0 { running = nil } }), titleVisibility: .visible) {
-            Button("Run it", role: .destructive) {
+            Button("Run macro", role: .destructive) {
                 if let m = running {
                     model.perform("Macro \(m.name)", key: "gcode") { try await $0.sendGcode(gcode: m.gcode) }
                 }

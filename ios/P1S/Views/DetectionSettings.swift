@@ -87,9 +87,12 @@ struct FailureDetectionSettings: View {
             Task { notificationsBlocked = !(await PrintNotifier.requestPermission()) }
         }
         .alert("Notifications are off for P1S", isPresented: $notificationsBlocked) {
-            Button("OK", role: .cancel) {}
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Not now", role: .cancel) {}
         } message: {
-            Text("Turn them on in the Settings app › Notifications › P1S.")
+            Text("Turn them on in iPadOS Settings › Notifications › P1S.")
         }
     }
 

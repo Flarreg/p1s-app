@@ -28,14 +28,14 @@ struct SkipPartsView: View {
                         Button("Cancel") { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(picked.count > 1 ? "Skip \(picked.count) Parts" : "Skip part", role: .destructive) {
+                        Button(picked.count > 1 ? "Skip \(picked.count) parts" : "Skip part", role: .destructive) {
                             confirming = true
                         }
                         .disabled(!canSkip)
                     }
                 }
                 .confirmationDialog(dialogTitle, isPresented: $confirming, titleVisibility: .visible) {
-                    Button(picked.count > 1 ? "Skip \(picked.count) Parts" : "Skip part", role: .destructive) { skip() }
+                    Button(picked.count > 1 ? "Skip \(picked.count) parts" : "Skip part", role: .destructive) { skip() }
                 } message: {
                     Text("The printer stops printing \(picked.count > 1 ? "them" : "it") for the rest of this job. This can't be undone.")
                 }
