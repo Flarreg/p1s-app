@@ -41,7 +41,15 @@ final class PrinterModel {
         if facts != menuFacts { menuFacts = facts }
     }
     private(set) var connection: ConnectionState = .closed
-    private(set) var cameraImage: UIImage?
+    /// The latest frame. Read it only in small views that draw the picture:
+    /// it changes several times a second, and every view that reads it is
+    /// redrawn each time.
+    private(set) var cameraImage: UIImage? {
+        didSet { if (cameraImage != nil) != hasCameraImage { hasCameraImage = cameraImage != nil } }
+    }
+    /// Whether there's a frame, which changes only when the first one arrives
+    /// or the camera stops, for everything around the picture.
+    private(set) var hasCameraImage = false
     private(set) var cameraMessage: String?
     /// A screen shows the camera. The stream itself can also run for
     /// failure detection with no screen showing it.

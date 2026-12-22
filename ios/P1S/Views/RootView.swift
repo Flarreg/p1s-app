@@ -491,7 +491,9 @@ private struct SidebarRow: View {
                 .fill(current ? Color.appAccent.opacity(0.16) : .clear)
                 .padding(.horizontal, 8)
         )
-        .animation(.easeOut(duration: 0.15), value: current)
+        // No fade on the highlight: it ran in the same frames the new screen
+        // was being built in, so it stuttered. It moves at once, as in the
+        // system's own sidebars; the icon's bounce is the tap's feedback.
     }
 
     private var badge: Text? {

@@ -699,8 +699,10 @@ private struct CameraPanel: View {
             if model.cameraRunning {
                 ZStack(alignment: .topLeading) {
                     Color.black
-                    if let image = model.cameraImage {
-                        Image(uiImage: image).resizable().scaledToFit()
+                    if model.hasCameraImage {
+                        // The frame in its own view, so each new frame
+                        // redraws the picture and not the whole panel.
+                        DashboardCameraFrame()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(.opacity)
                         LiveBadge().padding(10)
@@ -795,5 +797,15 @@ struct LiveBadge: View {
         .padding(.vertical, 3)
         .glassSurface(in: Capsule(), tint: .black.opacity(0.25))
         .accessibilityLabel(model.isDemo ? "Demo camera, simulated picture" : "Live")
+    }
+}
+
+/// The latest camera frame on the dashboard, apart so only it redraws.
+private struct DashboardCameraFrame: View {
+    @Environment(PrinterModel.self) private var model
+    var body: some View {
+        if let image = model.cameraImage {
+            Image(uiImage: image).resizable().scaledToFit()
+        }
     }
 }

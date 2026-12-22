@@ -15,13 +15,9 @@ struct CameraView: View {
         VStack(spacing: 16) {
             ZStack(alignment: .topLeading) {
                 Color.black
-                if let image = model.cameraImage {
-                    Image(uiImage: image)
-                        .resizable()
-                        .interpolation(.medium)
-                        .scaledToFit()
-                        .opacity(model.cameraRunning ? 1 : 0.4)
-                }
+                // Its own small view, so a new frame redraws only the
+                // picture and not the whole screen around it.
+                CameraFrame(dimmed: !model.cameraRunning)
                 if !model.cameraRunning {
                     VStack(spacing: 10) {
                         Image(systemName: "video.slash").font(.largeTitle)
@@ -33,7 +29,7 @@ struct CameraView: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if model.cameraImage == nil {
+                } else if !model.hasCameraImage {
                     ProgressView().tint(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -43,7 +39,7 @@ struct CameraView: View {
             .aspectRatio(16 / 9, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous))
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) { if model.cameraImage != nil { fullScreen = true } }
+            .onTapGesture(count: 2) { if model.hasCameraImage { fullScreen = true } }
             .accessibilityAction(named: "Full screen") { fullScreen = true }
             .overlay(alignment: .bottom) {
                 // Job stats float on glass over the picture while printing.
@@ -82,13 +78,11 @@ struct CameraView: View {
             }
             .accessibilityLabel("Full screen")
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(model.cameraImage == nil)
+            .disabled(!model.hasCameraImage)
             // Always in the bar, dimmed until there's a picture: adding it
             // when the first frame arrived rebuilt the whole toolbar on that
             // frame, which was the longest stall of the Camera's first visit.
-            let shot = model.cameraImage ?? UIImage()
-            ShareLink(item: Image(uiImage: shot), preview: SharePreview("Printer camera", image: Image(uiImage: shot)))
-                .disabled(model.cameraImage == nil)
+            CameraShareButton()
             Button {
                 let on = !(model.status?.chamberLight ?? false)
                 model.perform("Chamber light") { try await $0.setLight(on: on) }
@@ -200,6 +194,33 @@ struct CameraView: View {
             .foregroundStyle(.white)
             .contentTransition(.numericText())
             .animation(.dsSpring, value: text)
+    }
+}
+
+/// The latest camera frame, apart from the screen so only it redraws.
+private struct CameraFrame: View {
+    @Environment(PrinterModel.self) private var model
+    let dimmed: Bool
+
+    var body: some View {
+        if let image = model.cameraImage {
+            Image(uiImage: image)
+                .resizable()
+                .interpolation(.medium)
+                .scaledToFit()
+                .opacity(dimmed ? 0.4 : 1)
+        }
+    }
+}
+
+/// Shares the frame on screen; its own view so frames don't redraw the bar.
+private struct CameraShareButton: View {
+    @Environment(PrinterModel.self) private var model
+
+    var body: some View {
+        let shot = model.cameraImage ?? UIImage()
+        ShareLink(item: Image(uiImage: shot), preview: SharePreview("Printer camera", image: Image(uiImage: shot)))
+            .disabled(model.cameraImage == nil)
     }
 }
 
