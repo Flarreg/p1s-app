@@ -1,0 +1,17 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "0D5B0E61-BA7C-4855-AAFA-822114205E08",
+        "deviceName" : "P1S test iPad",
+        "exportedFileName" : "5B348EC8-8B1A-4DD6-856C-B9A057D0BAD2.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "research-critical-over-sheet_0_B9156F37-3E8D-4478-82CF-9DB6844D4562.png",
+        "timestamp" : 1797975440.044
+      }
+    ],
+    "testIdentifier" : "ResearchTests/testCriticalPopupOverSheet()",
+    "testIdentifierURL" : "test://com.apple.xcode/P1S/P1SUITests/ResearchTests/testCriticalPopupOverSheet"
+  }
+]
