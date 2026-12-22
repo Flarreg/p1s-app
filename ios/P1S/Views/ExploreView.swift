@@ -238,8 +238,16 @@ private struct SiteRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            // A lettered tile, the way Safari shows a favourite without an
+            // icon, so each row has something to scan by besides blue text.
+            Text(String(source.name.prefix(1)))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 40, height: 40)
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(source.name).fontWeight(.medium).foregroundStyle(.tint)
+                Text(source.name).fontWeight(.semibold).foregroundStyle(.primary)
                 Text(source.usualFiles).font(.subheadline).foregroundStyle(.secondary)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
@@ -247,7 +255,7 @@ private struct SiteRow: View {
             Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }

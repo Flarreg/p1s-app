@@ -21,7 +21,11 @@ enum ImageDecoder {
             kCGImageSourceThumbnailMaxPixelSize: max(1, Int(maxPixel)),
         ] as CFDictionary
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
-        return UIImage(cgImage: cgImage)
+        // Also into the pixel format the screen draws directly: otherwise
+        // Core Animation can still convert (copy) the bitmap on the main
+        // thread the first time it's shown, which counts against the frame.
+        let image = UIImage(cgImage: cgImage)
+        return image.preparingForDisplay() ?? image
     }
 }
 

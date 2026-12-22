@@ -264,7 +264,9 @@ final class FrameWatch: NSObject {
         if !sawFirst {
             // How soon the tap showed anything: the first frame after it.
             sawFirst = true
-            Perf.shared.add("frames.\(tag).first_ms", (now - start) * 1000)
+            // The tick's own time, not the display link's timestamp, which
+            // is the start of the frame and can come before the tap.
+            Perf.shared.add("frames.\(tag).first_ms", (CACurrentMediaTime() - start) * 1000)
         }
         if last > 0 {
             let gap = now - last

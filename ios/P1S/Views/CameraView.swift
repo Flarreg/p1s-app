@@ -83,9 +83,12 @@ struct CameraView: View {
             .accessibilityLabel("Full screen")
             .keyboardShortcut("f", modifiers: .command)
             .disabled(model.cameraImage == nil)
-            if let image = model.cameraImage {
-                ShareLink(item: Image(uiImage: image), preview: SharePreview("Printer camera", image: Image(uiImage: image)))
-            }
+            // Always in the bar, dimmed until there's a picture: adding it
+            // when the first frame arrived rebuilt the whole toolbar on that
+            // frame, which was the longest stall of the Camera's first visit.
+            let shot = model.cameraImage ?? UIImage()
+            ShareLink(item: Image(uiImage: shot), preview: SharePreview("Printer camera", image: Image(uiImage: shot)))
+                .disabled(model.cameraImage == nil)
             Button {
                 let on = !(model.status?.chamberLight ?? false)
                 model.perform("Chamber light") { try await $0.setLight(on: on) }

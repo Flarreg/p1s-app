@@ -12,8 +12,10 @@ struct RootView: View {
     @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
     @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
     @State private var dropTargeted = false
-    /// The sidebar hides itself in workspaces that need the whole screen
-    /// (CAD); the sidebar button brings it back.
+    /// Shown unless the person hides it with the sidebar button. CAD used to
+    /// hide it by itself, but that animated the whole split view in and out
+    /// on every visit (the slowest part of opening CAD and of leaving it),
+    /// and Apple's guidelines advise against hiding the sidebar by default.
     @State private var columns = NavigationSplitViewVisibility.automatic
     @AppStorage("pref.sidebar.collapsed") private var collapsedRaw = ""
 
@@ -317,9 +319,6 @@ struct RootView: View {
             if let current = router.section, ![.history, .print, .settings].contains(current), !now.contains(current) {
                 router.section = .dashboard
             }
-        }
-        .onChange(of: router.section == .cad, initial: true) { _, workspace in
-            withAnimation(.dsSpring) { columns = workspace ? .detailOnly : .automatic }
         }
         .onChange(of: router.section, initial: true) { _, section in
             Diagnostics.shared.note("Screen: \(section?.rawValue ?? "none")")
