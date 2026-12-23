@@ -680,10 +680,26 @@ CadShape *cad_shell(const CadShape *s, const int32_t *faces, int32_t count, doub
             if (faces[i] < 1 || faces[i] > map.Extent()) throw Standard_Failure("a face is missing");
             remove.Append(map(faces[i]));
         }
+        need_finite(thickness, "the wall thickness isn't a number");
+        if (std::fabs(thickness) < 1e-6) throw Standard_Failure("a wall needs a thickness above zero");
+        if (thickness > 0) {
+            // Walls that grow inward and meet in the middle leave nothing to
+            // hollow. OpenCascade 7.9 (the iPad's) builds a broken solid
+            // instead of failing, so this is checked here.
+            Bnd_Box b;
+            BRepBndLib::Add(s->shape, b);
+            if (!b.IsVoid()) {
+                double x0, y0, z0, x1, y1, z1;
+                b.Get(x0, y0, z0, x1, y1, z1);
+                double thinnest = std::min(std::min(x1 - x0, y1 - y0), z1 - z0);
+                if (2 * thickness >= thinnest) throw Standard_Failure("the wall is too thick for the part");
+            }
+        }
         BRepOffsetAPI_MakeThickSolid m;
         m.MakeThickSolidByJoin(s->shape, remove, -thickness, 1e-4);
         m.Build();
         if (!m.IsDone()) throw Standard_Failure("the wall is too thick for the part");
+        if (!BRepCheck_Analyzer(m.Shape()).IsValid()) throw Standard_Failure("the wall is too thick for the part");
         return wrap(m.Shape());
     });
 }
