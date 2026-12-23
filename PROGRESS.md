@@ -6,11 +6,11 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] Round 8 freeze fix: one navigation stack in the detail column again (5b3b5bf). The dark main-screen tour now reaches all 12 screens with no stalls (it froze after CAD before). Needs device test on the iPad.
 
 ## 1. Rust core: bugs in connection, uploads, queue, history, file conversion (a test for each fix)
-- [ ] Printer connection (bambu-mqtt, bambu-tls, p1s-core)
-- [ ] Uploads (bambu-ftps)
-- [ ] Queue (p1s-library)
-- [ ] History (p1s-library)
-- [ ] File conversion (meshconv, threemf)
+- [x] Printer connection: a command sent as the link dropped could go out on the next connection; `send` could hang on a full queue (fixed, tests in bambu-mqtt)
+- [x] Uploads: a failed upload left a half file on the card; a full card had no clear message (fixed, tests in p1s-core/tests/faults.rs and bambu-ftps)
+- [x] Queue: after confirming a clear plate, the next status report asked again because the printer still shows FINISH; another app's `cube_v2` counted as our `cube` (fixed, 4 tests in p1s-library)
+- [x] History: lives in Swift (`PrintHistory.swift`), not the Rust core. Read through: no bug found that a test could pin down on Linux. Known limits: a job that ended while the app was closed gets the reopen time as its end; if a new job started meanwhile, the old one is logged as canceled
+- [x] File conversion: padded or zero-count binary STLs failed to read; a NaN corner was written into the STL (fixed, 4 tests in meshconv)
 
 ## 2. Fake printer tests (p1s-mock)
 - [x] Wi-Fi drops mid-print: reconnects, the print carries on, a pause tried while offline is refused and never sent later (`p1s-core/tests/faults.rs`)
@@ -37,3 +37,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: fixed: a command sent just as the link dropped could be sent on the next connection seconds later (bambu-mqtt `discard_queued`, test). `send` can no longer hang waiting for room in the request queue.
 - Dec 23: fixed: a failed or cut-off upload left a half file on the SD card that looked printable; it's now removed, and a full card gets its own message (p1s-core, bambu-ftps, tests).
 - Dec 23: made `wake_recovers_a_link_that_died_silently` wait out a report already in flight (flaky under load).
+- Dec 23: item 1 done: 6 bugs fixed across connection, uploads, queue and conversion, each with a test.
