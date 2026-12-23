@@ -1,0 +1,26 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "4B619D98-4F72-4026-A484-4A7AC1A8DB53",
+        "deviceName" : "P1S test iPad",
+        "exportedFileName" : "789DDFF0-E655-4173-966C-B828344258D4.txt",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Debug description for `\"perf\" Any`_0_7847F3B1-E9CD-4F03-A425-7493BAFFA8D9.txt",
+        "timestamp" : 1797986840.848
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "4B619D98-4F72-4026-A484-4A7AC1A8DB53",
+        "deviceName" : "P1S test iPad",
+        "exportedFileName" : "4787777C-118E-4292-BF9E-3D1CDE6AA030.mp4",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "Screen Recording 2026-12-23 at 12.45.32 AM.mp4",
+        "timestamp" : 1797986732.366
+      }
+    ],
+    "testIdentifier" : "ScreenTourTests/testSelfTour()",
+    "testIdentifierURL" : "test://com.apple.xcode/P1S/P1SUITests/ScreenTourTests/testSelfTour"
+  }
+]

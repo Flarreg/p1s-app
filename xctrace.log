@@ -1,0 +1,16 @@
+  PID COMMAND
+31895 /Users/runner/Library/Developer/CoreSimulator/Devices/4B619D98-4F72-4026-A484-4A7AC1A8DB53/data/Containers/Bundle/Application/4853DDB2-391F-4D4B-A832-AB00EE31C792/P1S.app/P1S -UITestReset -UITestSeed -UITestPerf -pref.demo.active <true/> -pref.sidebar.start dashboard -UITestThemeHook -UITestSelfTour
+Starting recording with the Time Profiler template. Attaching to: P1S (31895). Time limit: 90.0 s
+Ctrl-C to stop the recording
+Reached specified time limit, ending recording...
+Recording completed. Saving output file...
+Output file saved as: prof.trace
+
+[0mGathering trace symbols info
+[38;5;238m
+[0mReading data from dSYMs
+[38;5;238m
+[0mResymbolicating
+
+[Done] The symbolicated trace was written to '/Users/runner/work/p1s-app/p1s-app/ios/build/prof-sym.trace'
+[38;5;238mdSYM: /Users/runner/work/p1s-app/p1s-app/ios/build/dd/Build/Products/Release-iphonesimulator/P1S.app.dSYM
