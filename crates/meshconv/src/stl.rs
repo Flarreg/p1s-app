@@ -43,11 +43,18 @@ pub fn read(bytes: &[u8]) -> Result<Mesh> {
         read_ascii(bytes)
     } else {
         // Binary with a count that doesn't match the length: padding after
-        // the last triangle, or a count the exporter never filled in. Read
-        // what the length holds, trusting a smaller count when there is one.
+        // the last triangle, or a count the exporter never filled in, are
+        // read. A count bigger than the file holds means the file was cut
+        // off (a download that stopped): refuse it rather than print part
+        // of the model.
         let fit = (bytes.len() - 84) / 50;
         let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
-        let n = if n == 0 || n > fit { fit } else { n };
+        if n > fit {
+            return Err(bad(format!(
+                "the STL is cut off: it says {n} triangles but holds {fit}; download it again"
+            )));
+        }
+        let n = if n == 0 { fit } else { n };
         if n == 0 {
             return read_ascii(bytes);
         }

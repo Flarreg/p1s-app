@@ -820,6 +820,15 @@ fn binary_stl_with_a_zero_triangle_count_in_the_header() {
 }
 
 #[test]
+fn a_cut_off_binary_stl_is_refused_not_half_printed() {
+    // The header says 4 triangles; the download stopped after 2.
+    let mut bytes = binary_stl_with(b"exporter", 4, &[TRI, TRI], 0);
+    bytes.truncate(bytes.len() - 20);
+    let e = convert("p.stl", &bytes, &none).unwrap_err();
+    assert!(e.to_string().contains("cut off"), "{e}");
+}
+
+#[test]
 fn a_vertex_that_isnt_a_number_never_reaches_the_slicer() {
     let obj = b"v 0 0 0\nv 10 0 0\nv 0 10 0\nv nan 0 0\nf 1 2 3\nf 1 2 4\n";
     let c = convert("bad.obj", obj, &none).expect("the good triangle still converts");
