@@ -43,3 +43,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: item 4 done as far as this environment reaches; 8 sites need a check on the iPad.
 - Dec 23: failure detection improved (units, target changes).
 - Dec 23: item 5 done. Every item on the list is checked off or marked for a device test.
+- Dec 23: kernel tests also pass on OpenCascade 7.9 (the iPad's version) in CI; that run found an inward shell thicker than half the part built a broken solid instead of failing, now refused.
