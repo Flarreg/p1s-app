@@ -105,7 +105,7 @@ async fn call(
 }
 
 const TOKEN: Option<&str> = Some("s3cret-token-123456");
-const STL: &[u8] = b"solid c\n facet normal 0 0 1\n endfacet\nendsolid\n";
+const STL: &[u8] = b"solid c\n facet normal 0 0 1\n outer loop\n vertex 0 0 0\n vertex 20 0 0\n vertex 0 20 0\n endloop\n endfacet\nendsolid\n";
 
 #[tokio::test]
 async fn health_needs_the_token() {
@@ -229,7 +229,7 @@ async fn converts_a_ply_to_stl_before_slicing() {
     )
     .await;
     assert_eq!(status, 422);
-    assert!(String::from_utf8_lossy(&body).contains("couldn't convert bad.ply"));
+    assert!(String::from_utf8_lossy(&body).contains("couldn't read bad.ply"));
     assert!(!dir.path().join("args.log").exists());
 }
 

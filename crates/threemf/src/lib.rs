@@ -382,28 +382,142 @@ pub fn auto_ams_mapping(filaments: &[Filament], trays: &[LoadedTray]) -> AmsMapp
         .unwrap_or(0) as usize;
     let mut mapping = vec![-1; slots];
     let mut unmatched = Vec::new();
-    let mut used: Vec<i32> = Vec::new();
-    for f in filaments {
-        let candidates = trays.iter().filter(|t| t.material.eq_ignore_ascii_case(&f.material));
-        let best = candidates
-            .map(|t| {
-                let dist = match (f.rgb(), parse_rgb(&t.color)) {
-                    (Some(a), Some(b)) => color_distance(a, b),
-                    _ => u32::MAX / 2,
-                };
-                let reuse_penalty = if used.contains(&t.index) { u32::MAX / 4 } else { 0 };
-                (dist.saturating_add(reuse_penalty), t.index)
-            })
-            .min();
-        match best {
-            Some((_, idx)) if (1..=MAX_FILAMENT_SLOT).contains(&f.id) => {
-                mapping[(f.id - 1) as usize] = idx;
-                used.push(idx);
+    let usable: Vec<&Filament> = filaments
+        .iter()
+        .filter(|f| (1..=MAX_FILAMENT_SLOT).contains(&f.id))
+        .collect();
+    unmatched.extend(
+        filaments
+            .iter()
+            .filter(|f| !(1..=MAX_FILAMENT_SLOT).contains(&f.id))
+            .cloned(),
+    );
+
+    // Each material is matched on its own: a PLA slot never takes PETG.
+    let mut materials: Vec<String> = usable.iter().map(|f| f.material.to_ascii_lowercase()).collect();
+    materials.sort();
+    materials.dedup();
+    for material in materials {
+        let fs: Vec<&Filament> = usable
+            .iter()
+            .copied()
+            .filter(|f| f.material.eq_ignore_ascii_case(&material))
+            .collect();
+        let ts: Vec<&LoadedTray> = trays
+            .iter()
+            .filter(|t| t.material.eq_ignore_ascii_case(&material))
+            .collect();
+        let cost = |f: &Filament, t: &LoadedTray| -> u64 {
+            match (f.rgb(), parse_rgb(&t.color)) {
+                (Some(a), Some(b)) => u64::from(color_distance(a, b)),
+                _ => u64::from(u32::MAX / 2),
             }
-            _ => unmatched.push(f.clone()),
+        };
+        // One tray per slot, chosen together so the total colour difference
+        // is smallest; slots past the number of trays stay open for now.
+        let chosen = assign(&fs, &ts, &cost);
+        let mut used: Vec<usize> = chosen.iter().flatten().copied().collect();
+        for (f, pick) in fs.iter().zip(&chosen) {
+            let pick = pick.or_else(|| {
+                // More slots than trays: a slot may share a tray already in
+                // use, but only one of the same colour. Two different
+                // colours from one tray would print as one colour.
+                let best = used
+                    .iter()
+                    .copied()
+                    .min_by_key(|&i| cost(f, ts[i]))
+                    .filter(|&i| shares_colour(f, ts[i]));
+                if let Some(i) = best {
+                    used.push(i);
+                }
+                best
+            });
+            match pick {
+                Some(i) => mapping[(f.id - 1) as usize] = ts[i].index,
+                None => unmatched.push((*f).clone()),
+            }
         }
     }
+    unmatched.sort_by_key(|f| f.id);
     AmsMapping { mapping, unmatched }
+}
+
+/// Colours close enough to print from one tray (or not known, so they
+/// can't be told apart).
+fn shares_colour(f: &Filament, t: &LoadedTray) -> bool {
+    /// About 16 steps in each of red, green and blue.
+    const SAME: u32 = 3000;
+    match (f.rgb(), parse_rgb(&t.color)) {
+        (Some(a), Some(b)) => color_distance(a, b) <= SAME,
+        _ => true,
+    }
+}
+
+/// The tray for each filament (indexes into `ts`), at most one filament a
+/// tray, matching as many as possible with the smallest total cost. Exact
+/// for up to 17 trays (an AMS-full printer plus the external spool); above
+/// that, closest first.
+fn assign(fs: &[&Filament], ts: &[&LoadedTray], cost: &dyn Fn(&Filament, &LoadedTray) -> u64) -> Vec<Option<usize>> {
+    let (n, t) = (fs.len(), ts.len());
+    if n == 0 || t == 0 {
+        return vec![None; n];
+    }
+    if t > 17 || n > 64 {
+        let mut used = vec![false; t];
+        return fs
+            .iter()
+            .map(|f| {
+                let best = (0..t).filter(|&j| !used[j]).min_by_key(|&j| cost(f, ts[j]));
+                if let Some(j) = best {
+                    used[j] = true;
+                }
+                best
+            })
+            .collect();
+    }
+    // Leaving a filament without a tray costs more than any colour match,
+    // so the most filaments get a tray first, then the closest colours.
+    const LEAVE: u64 = 1 << 40;
+    let states = 1usize << t;
+    let mut best = vec![u64::MAX; states];
+    best[0] = 0;
+    // choice[i][mask]: tray taken by filament i on the way to mask, or t.
+    let mut choice = vec![vec![t as u8; states]; n];
+    for (i, f) in fs.iter().enumerate() {
+        let mut next = vec![u64::MAX; states];
+        for mask in 0..states {
+            let here = best[mask];
+            if here == u64::MAX {
+                continue;
+            }
+            let left = here + LEAVE;
+            if left < next[mask] {
+                next[mask] = left;
+                choice[i][mask] = t as u8;
+            }
+            for (j, tray) in ts.iter().enumerate() {
+                if mask & (1 << j) == 0 {
+                    let m = mask | (1 << j);
+                    let c = here + cost(f, tray);
+                    if c < next[m] {
+                        next[m] = c;
+                        choice[i][m] = j as u8;
+                    }
+                }
+            }
+        }
+        best = next;
+    }
+    let (mut mask, _) = best.iter().enumerate().min_by_key(|(_, c)| **c).expect("states");
+    let mut out = vec![None; n];
+    for i in (0..n).rev() {
+        let j = choice[i][mask] as usize;
+        if j < t {
+            out[i] = Some(j);
+            mask &= !(1 << j);
+        }
+    }
+    out
 }
 
 fn parse_rgb(s: &str) -> Option<[u8; 3]> {
@@ -639,6 +753,75 @@ mod tests {
             },
         ];
         assert_eq!(auto_ams_mapping(&filaments, &trays).mapping, vec![0, 1]);
+    }
+
+    fn fil(id: u32, color: &str) -> Filament {
+        Filament {
+            id,
+            material: "PLA".into(),
+            color: color.into(),
+            ..Default::default()
+        }
+    }
+
+    fn tray(index: i32, color: &str) -> LoadedTray {
+        LoadedTray {
+            index,
+            material: "PLA".into(),
+            color: color.into(),
+        }
+    }
+
+    #[test]
+    fn mapping_finds_the_best_match_for_every_colour_together() {
+        // Taking the closest tray for slot 1 first would give its white to
+        // the off-white and leave pure white the grey.
+        let filaments = [fil(1, "#F0F0F0"), fil(2, "#FFFFFF")];
+        let trays = [tray(0, "FFFFFF"), tray(1, "E0E0E0")];
+        assert_eq!(auto_ams_mapping(&filaments, &trays).mapping, vec![1, 0]);
+    }
+
+    #[test]
+    fn two_different_colours_and_one_tray_is_not_silently_one_colour() {
+        let filaments = [fil(1, "#FFFFFF"), fil(2, "#000000")];
+        let m = auto_ams_mapping(&filaments, &[tray(0, "FFFFFF")]);
+        assert_eq!(m.mapping[0], 0);
+        assert_eq!(m.mapping[1], -1, "black isn't printed in white");
+        assert_eq!(m.unmatched.len(), 1);
+        assert!(!m.is_complete());
+    }
+
+    #[test]
+    fn two_slots_of_the_same_colour_can_share_a_tray() {
+        let filaments = [fil(1, "#FFFFFF"), fil(2, "#FEFEFE")];
+        let m = auto_ams_mapping(&filaments, &[tray(0, "FFFFFF")]);
+        assert_eq!(m.mapping, vec![0, 0]);
+        assert!(m.is_complete());
+    }
+
+    #[test]
+    fn a_one_colour_model_prints_in_whatever_matching_material_is_loaded() {
+        let m = auto_ams_mapping(&[fil(1, "#FFFFFF")], &[tray(3, "FF0000")]);
+        assert_eq!(m.mapping, vec![3]);
+    }
+
+    #[test]
+    fn sixteen_colours_on_sixteen_trays_map_one_to_one() {
+        let colours: Vec<String> = (0..16)
+            .map(|i| format!("#{:02X}{:02X}{:02X}", i * 16, 255 - i * 16, i * 8))
+            .collect();
+        let filaments: Vec<Filament> = colours.iter().enumerate().map(|(i, c)| fil(i as u32 + 1, c)).collect();
+        // Loaded in reverse order.
+        let trays: Vec<LoadedTray> = colours
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(i, c)| tray(i as i32, &c[1..]))
+            .collect();
+        let m = auto_ams_mapping(&filaments, &trays);
+        assert!(m.is_complete());
+        let expected: Vec<i32> = (0..16).rev().collect();
+        assert_eq!(m.mapping, expected);
     }
 
     #[test]

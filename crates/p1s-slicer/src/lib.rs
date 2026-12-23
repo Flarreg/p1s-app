@@ -700,18 +700,35 @@ impl Server {
         let ext = match kind {
             FileKind::Project => "3mf",
             FileKind::Mesh => match meshconv::Format::detect(name, &body) {
-                // The slicer doesn't read these: turn them into an STL first.
-                Some(f) if f != meshconv::Format::Stl && meshconv::needs_conversion(f, &body) => {
+                // Every mesh the converter reads is read here first, so a
+                // broken one (cut off, faces pointing at missing corners,
+                // coordinates that aren't numbers) gets a clear answer
+                // instead of the slicer's exit code. What it writes is a
+                // clean binary STL, which is what the slicer gets, except for
+                // OBJ: OrcaSlicer reads its colours, which an STL would lose.
+                Some(f) => {
                     let n = name.to_string();
-                    let converted = tokio::task::spawn_blocking(move || meshconv::convert(&n, &body, &|_| None)).await;
+                    let original = body;
+                    let (converted, original) = tokio::task::spawn_blocking(move || {
+                        let r = meshconv::convert(&n, &original, &|_| None);
+                        (r, original)
+                    })
+                    .await
+                    .unwrap_or_else(|_| (Err(meshconv::Error::Parse("the converter stopped".into())), Vec::new()));
                     match converted {
-                        Ok(Ok(c)) => body = c.stl,
-                        Ok(Err(e)) => return error(422, format!("couldn't convert {name}: {e}")),
-                        Err(_) => return error(500, "the converter stopped"),
+                        Ok(_) if f == meshconv::Format::Obj => {
+                            body = original;
+                            "obj"
+                        }
+                        Ok(c) => {
+                            body = c.stl;
+                            "stl"
+                        }
+                        Err(e) => return error(422, format!("couldn't read {name}: {e}")),
                     }
-                    "stl"
                 }
-                _ => mesh_ext(name),
+                // STEP, which the slicer reads itself.
+                None => mesh_ext(name),
             },
             FileKind::SlicedProject => return error(422, "that file is already sliced"),
             _ => return error(422, UNSUPPORTED),
