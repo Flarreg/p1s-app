@@ -190,14 +190,64 @@ async fn session(
                 }
                 match cmd.as_str() {
                     "STOR" => {
+                        // Like vsftpd: whatever arrived is written to the
+                        // card even when the transfer fails part way.
+                        let room = {
+                            let cap = *shared.sd_capacity.lock().unwrap_or_else(|e| e.into_inner());
+                            let sim = shared.sim.lock().unwrap_or_else(|e| e.into_inner());
+                            let used: usize = sim
+                                .files
+                                .iter()
+                                .filter(|(k, _)| **k != path)
+                                .map(|(_, v)| v.len())
+                                .sum();
+                            cap.map(|c| c.saturating_sub(used))
+                        };
+                        let cut = shared
+                            .cut_next_upload_after
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .take();
                         let mut buf = Vec::new();
-                        data.read_to_end(&mut buf).await?;
+                        let mut chunk = vec![0u8; 16 * 1024];
+                        let outcome = loop {
+                            if cut.is_some_and(|n| buf.len() >= n) {
+                                break "cut";
+                            }
+                            if room.is_some_and(|r| buf.len() > r) {
+                                buf.truncate(room.unwrap_or(0));
+                                break "full";
+                            }
+                            match data.read(&mut chunk).await {
+                                Ok(0) => break "ok",
+                                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                                // The client vanished without closing TLS.
+                                Err(_) => break "lost",
+                            }
+                        };
                         shared
                             .sim
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .files
                             .insert(path, buf);
+                        match outcome {
+                            "ok" => {}
+                            "full" => {
+                                drop(data);
+                                reply(&mut ctrl, "451 Failure writing to local file.").await?;
+                                continue;
+                            }
+                            "cut" => {
+                                // Drop both connections, as a Wi-Fi loss does.
+                                drop(data);
+                                return Ok(());
+                            }
+                            _ => {
+                                reply(&mut ctrl, "426 Failure reading network stream.").await?;
+                                continue;
+                            }
+                        }
                     }
                     "RETR" => {
                         let bytes = shared

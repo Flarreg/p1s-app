@@ -58,6 +58,17 @@ impl Error {
         matches!(self, Error::Server { code: 550, .. })
     }
 
+    /// The printer couldn't write the file to its microSD card: `452`/`552`
+    /// (no space) or vsftpd's `451 Failure writing to local file`, which is
+    /// what a full card gives.
+    pub fn is_storage_full(&self) -> bool {
+        match self {
+            Error::Server { code: 452 | 552, .. } => true,
+            Error::Server { code: 451, message } => message.to_ascii_lowercase().contains("writ"),
+            _ => false,
+        }
+    }
+
     /// `522`: the server wanted the data connection to resume the TLS session.
     pub fn is_reuse_refused(&self) -> bool {
         matches!(self, Error::Server { code: 522, .. })
@@ -558,6 +569,19 @@ mod tests {
         assert!(check_path("/cube.3mf").is_ok());
         assert!(check_path("a\r\nDELE x").is_err());
         assert!(check_path("../x").is_err());
+    }
+
+    #[test]
+    fn full_card_is_recognised() {
+        let e = |code, m: &str| Error::Server {
+            code,
+            message: m.into(),
+        };
+        assert!(e(451, "Failure writing to local file.").is_storage_full());
+        assert!(e(552, "Exceeded storage allocation").is_storage_full());
+        assert!(e(452, "Insufficient storage").is_storage_full());
+        assert!(!e(451, "Requested action aborted").is_storage_full());
+        assert!(!e(550, "Failed to open file.").is_storage_full());
     }
 
     #[test]

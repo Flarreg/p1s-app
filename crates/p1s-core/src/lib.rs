@@ -109,6 +109,8 @@ pub enum Error {
     NotPrintable(String),
     #[error("the printer is busy ({0}); wait for the current job to finish or stop it first")]
     Busy(String),
+    #[error("the printer's microSD card is full; delete some files on the SD card screen and try again")]
+    StorageFull,
 }
 
 /// Whether the printer confirmed a command.
@@ -305,9 +307,35 @@ impl Printer {
     ) -> Result<Outcome, Error> {
         let options = self.prepare_print(bytes, file_name, options)?;
         let mut ftp = self.files().await?;
-        ftp.upload_bytes(bytes, &options.file, progress).await?;
+        if let Err(e) = ftp.upload_bytes(bytes, &options.file, progress).await {
+            drop(ftp);
+            // The printer keeps whatever arrived. A cut-off 3MF left on the
+            // card looks printable in the SD card list and frees no space,
+            // so take it off, on a fresh connection since this one may be
+            // dead. Best effort: the upload's error is what gets reported.
+            self.remove_partial(&options.file).await;
+            return Err(if e.is_storage_full() {
+                Error::StorageFull
+            } else {
+                e.into()
+            });
+        }
         let _ = ftp.quit().await;
         self.command(Command::StartPrint(options)).await
+    }
+
+    async fn remove_partial(&self, name: &str) {
+        let attempt = async {
+            let mut ftp = self.files().await?;
+            let r = ftp.delete(name).await;
+            let _ = ftp.quit().await;
+            r.map_err(Error::from)
+        };
+        match tokio::time::timeout(Duration::from_secs(10), attempt).await {
+            Ok(Ok(())) => tracing::info!(name, "removed a partial upload"),
+            Ok(Err(e)) => tracing::warn!(name, error = %e, "couldn't remove a partial upload"),
+            Err(_) => tracing::warn!(name, "timed out removing a partial upload"),
+        }
     }
 
     /// Download a file from the SD card, e.g. to preview a 3MF before reprinting it.

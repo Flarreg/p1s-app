@@ -111,6 +111,7 @@ impl From<p1s_core::Error> for P1sError {
             },
             E::ThreeMf(_) | E::NotPrintable(_) => Self::NotPrintable { message },
             E::Busy(_) => Self::Busy { message },
+            E::StorageFull => Self::Refused { message },
             E::Ftps(_) | E::Camera(_) => Self::Network { message },
         }
     }

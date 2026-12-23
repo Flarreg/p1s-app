@@ -151,6 +151,11 @@ pub(crate) struct Shared {
     /// nothing is read or written, like a link that died while an iPad slept.
     pub silent_below: std::sync::atomic::AtomicU64,
     pub next_session: std::sync::atomic::AtomicU64,
+    /// SD card size in bytes; `None` is unlimited.
+    pub sd_capacity: Mutex<Option<usize>>,
+    /// Cut the next upload's data connection after this many bytes, as when
+    /// the Wi-Fi drops mid-transfer.
+    pub cut_next_upload_after: Mutex<Option<usize>>,
 }
 
 impl Shared {
@@ -219,6 +224,8 @@ impl MockPrinter {
             shutdown,
             silent_below: std::sync::atomic::AtomicU64::new(0),
             next_session: std::sync::atomic::AtomicU64::new(0),
+            sd_capacity: Mutex::new(None),
+            cut_next_upload_after: Mutex::new(None),
         });
 
         let tasks = vec![
@@ -265,6 +272,36 @@ impl MockPrinter {
             .unwrap_or_else(|e| e.into_inner())
             .files
             .insert(name.trim_start_matches('/').to_string(), bytes);
+    }
+
+    /// Limit the simulated SD card to `bytes` (all files together), or
+    /// `None` for no limit. An upload that doesn't fit fails the way the
+    /// printer's FTP server does: `451 Failure writing to local file`, with
+    /// the part that fit left on the card.
+    pub fn set_sd_capacity(&self, bytes: Option<usize>) {
+        *self.shared.sd_capacity.lock().unwrap_or_else(|e| e.into_inner()) = bytes;
+    }
+
+    /// Make the next upload's connection drop after `bytes`, leaving the
+    /// partial file on the card as the real server does.
+    pub fn cut_next_upload_after(&self, bytes: usize) {
+        *self
+            .shared
+            .cut_next_upload_after
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(bytes);
+    }
+
+    /// Names of the files on the simulated SD card.
+    pub fn file_names(&self) -> Vec<String> {
+        self.shared
+            .sim
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .files
+            .keys()
+            .cloned()
+            .collect()
     }
 
     /// Show a fault on the running job (demo printer).

@@ -341,6 +341,9 @@ async fn wake_recovers_a_link_that_died_silently() {
 
     // The socket stays open but nothing flows, as after an iPad sleeps on Wi-Fi.
     m.silence_open_connections();
+    // A report already on its way when the link went quiet can still land;
+    // after a real sleep there is none in flight.
+    tokio::time::sleep(Duration::from_millis(150)).await;
     let started = std::time::Instant::now();
     assert!(
         !p.wake_with(Duration::ZERO, Duration::from_millis(500)).await,

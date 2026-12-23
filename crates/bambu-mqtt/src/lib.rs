@@ -290,10 +290,12 @@ impl PrinterClient {
         }
         let payload = serde_json::to_vec(&cmd.to_json(seq)).expect("command JSON serializes");
         // At-most-once: a command queued while offline must not fire later.
+        // try_publish, not publish: while the run loop waits out a backoff
+        // it doesn't drain the request channel, and awaiting room in it
+        // would leave the caller hanging with no timeout.
         self.inner
             .client
-            .publish(&self.inner.request_topic, QoS::AtMostOnce, false, payload)
-            .await?;
+            .try_publish(&self.inner.request_topic, QoS::AtMostOnce, false, payload)?;
         tracing::debug!(seq, command = cmd.name(), "sent");
         Ok(())
     }
@@ -533,9 +535,21 @@ async fn run(
                     _ = tokio::time::sleep(backoff(attempt)) => {}
                     _ = shared.kick.notified() => {}
                 }
+                // A command that slipped into the request channel as the link
+                // dropped (sent while the state still read Connected) would
+                // otherwise go out on the next link, seconds later.
+                discard_queued(&mut eventloop);
             }
         }
     }
+}
+
+/// Drops every request waiting to be sent, so nothing queued on a dead link
+/// reaches the printer after a reconnect. Only call while disconnected:
+/// `clean` also drops the network connection.
+fn discard_queued(eventloop: &mut EventLoop) {
+    eventloop.clean();
+    eventloop.pending.clear();
 }
 
 /// 1 s, 2 s, 4 s … capped at 30 s.
@@ -583,6 +597,32 @@ fn describe(e: &ConnectionError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn commands_queued_while_offline_are_dropped_before_reconnecting() {
+        let opts = MqttOptions::new("test", "127.0.0.1", 1);
+        let (client, mut eventloop) = AsyncClient::new(opts, 8);
+        client
+            .try_publish("device/x/request", QoS::AtMostOnce, false, b"{\"print\":{}}".to_vec())
+            .unwrap();
+        client
+            .try_publish("device/x/request", QoS::AtMostOnce, false, b"{}".to_vec())
+            .unwrap();
+        discard_queued(&mut eventloop);
+        assert!(eventloop.pending.is_empty(), "nothing left to send");
+        // The channel was drained too: a second clean finds nothing.
+        eventloop.clean();
+        assert!(eventloop.pending.is_empty(), "channel drained");
+    }
+
+    #[tokio::test]
+    async fn publish_never_waits_for_room_in_a_full_channel() {
+        let opts = MqttOptions::new("test", "127.0.0.1", 1);
+        let (client, _eventloop) = AsyncClient::new(opts, 1);
+        client.try_publish("t", QoS::AtMostOnce, false, vec![1]).unwrap();
+        // The second fails at once instead of waiting forever.
+        assert!(client.try_publish("t", QoS::AtMostOnce, false, vec![2]).is_err());
+    }
 
     #[test]
     fn backoff_grows_and_caps() {
