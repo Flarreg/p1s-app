@@ -31,7 +31,7 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 
 ## 5. Then
 - [x] Print failure detection: its messages gave temperatures in °C whatever the app was set to; now they follow the app's unit (°F for you). Changing the nozzle target mid-print, or a multi-colour job moving to a hotter filament, raised "failing heater" while the hotend was still heating; the watcher now gives a heater time to reach a new target (3 minutes nozzle, 10 bed) and still alerts if it never gets there (2 tests in p1s-watch). Needs device test: the app passing the unit (Swift, compiles on the next Mac build)
-- [ ] CAD tab
+- [x] CAD tab: the freeze after opening CAD is fixed (see above). Sketch solver: a zero or negative length, radius or diameter flattened the shape while the solver tried to meet it; now refused before anything moves (tests). Kernel: a NaN size made a box of garbage, a zero-radius cylinder and a NaN extrude went through; sizes are now checked in every primitive, extrude and revolve, and a box dragged the other way is the same box (21 new kernel checks, all pass on Linux with OpenCascade 7.6). Region finding checked with near-closed shapes and 40 overlapping circles. CI now builds and tests the kernel on Linux. Needs device test: CAD on the iPad
 
 ## Log
 - Dec 23: fake printer can now fill its SD card and cut an upload part way (`set_sd_capacity`, `cut_next_upload_after`), keeping the partial file like the real FTP server.
@@ -42,3 +42,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: item 3 done: 9 slicer tests; 4 more bugs fixed (cut-off STL, unchecked meshes to the slicer, greedy tray matching, silent one-colour prints).
 - Dec 23: item 4 done as far as this environment reaches; 8 sites need a check on the iPad.
 - Dec 23: failure detection improved (units, target changes).
+- Dec 23: item 5 done. Every item on the list is checked off or marked for a device test.

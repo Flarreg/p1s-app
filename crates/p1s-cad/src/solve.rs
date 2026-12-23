@@ -741,4 +741,57 @@ mod tests {
         let r = solve(&mut s, &SolveOptions::default());
         assert_eq!(r.status, SolveStatus::Invalid);
     }
+
+    #[test]
+    fn a_dimension_that_isnt_a_number_never_breaks_the_sketch() {
+        // A typed value can arrive as NaN or infinity (a cleared field, a
+        // division by zero in an expression). The sketch must stay drawable.
+        for bad in [f64::NAN, f64::INFINITY, -f64::INFINITY] {
+            let mut s = Sketch::new();
+            let l = s.add_rectangle(0.0, 0.0, 30.0, 20.0);
+            s.constrain(C::Length { line: l[0], value: bad });
+            let r = solve(&mut s, &SolveOptions::default());
+            assert_ne!(r.status, SolveStatus::Solved, "{bad}: {r:?}");
+            assert!(
+                s.points.iter().all(|p| p.x.is_finite() && p.y.is_finite()),
+                "{bad}: points became {:?}",
+                s.points
+            );
+        }
+    }
+
+    #[test]
+    fn a_negative_or_zero_length_is_refused_not_drawn_inside_out() {
+        let mut s = Sketch::new();
+        let l = s.add_rectangle(0.0, 0.0, 30.0, 20.0);
+        let before = s.points.clone();
+        s.constrain(C::Length {
+            line: l[0],
+            value: -10.0,
+        });
+        let r = solve(&mut s, &SolveOptions::default());
+        assert_ne!(r.status, SolveStatus::Solved, "{r:?}");
+        assert_eq!(s.points, before, "nothing moved for a value that can't be");
+    }
+
+    #[test]
+    fn a_big_sketch_solves_quickly() {
+        // 100 rectangles side by side, each sized and pinned: 400 lines.
+        let mut s = Sketch::new();
+        for i in 0..100 {
+            let x = f64::from(i) * 12.0;
+            let l = s.add_rectangle(x, 0.0, x + 10.0, 8.0);
+            s.constrain(C::Length {
+                line: l[0],
+                value: 10.0,
+            });
+            s.constrain(C::Length { line: l[1], value: 8.0 });
+        }
+        let started = std::time::Instant::now();
+        let r = solve(&mut s, &SolveOptions::default());
+        let took = started.elapsed();
+        assert_eq!(r.status, SolveStatus::Solved, "{r:?}");
+        // An iPad 10th gen is several times slower than the machine this runs on.
+        assert!(took.as_millis() < 1500, "took {took:?}");
+    }
 }

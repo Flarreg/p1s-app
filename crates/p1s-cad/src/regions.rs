@@ -1067,4 +1067,48 @@ mod tests {
         s.add_line(x, y);
         assert!(find_chain(&s).is_none());
     }
+
+    /// Four lines drawn by hand, the last corner `gap` mm short of the first.
+    fn nearly_closed(gap: f64) -> Sketch {
+        let mut s = Sketch::new();
+        let a = s.add_point(0.0, 0.0);
+        let b = s.add_point(30.0, 0.0);
+        let c = s.add_point(30.0, 20.0);
+        let d = s.add_point(0.0, 20.0);
+        let e = s.add_point(0.0, gap);
+        s.add_line(a, b);
+        s.add_line(b, c);
+        s.add_line(c, d);
+        s.add_line(d, e);
+        s
+    }
+
+    #[test]
+    fn a_shape_closed_by_eye_makes_a_region() {
+        // Points dropped on top of each other by touch land a hair apart.
+        let r = find_regions(&nearly_closed(1e-7));
+        assert_eq!(r.len(), 1, "closed within a ten-thousandth of a millimetre");
+        assert!(close(r[0].area, 600.0), "{}", r[0].area);
+    }
+
+    #[test]
+    fn a_shape_with_a_visible_gap_makes_no_region() {
+        assert!(
+            find_regions(&nearly_closed(0.5)).is_empty(),
+            "a half-millimetre gap is open"
+        );
+    }
+
+    #[test]
+    fn many_overlapping_circles_still_finish() {
+        let mut s = Sketch::new();
+        for i in 0..40 {
+            let c = s.add_point(f64::from(i) * 3.0, 0.0);
+            s.add_circle(c, 5.0);
+        }
+        let started = std::time::Instant::now();
+        let r = find_regions(&s);
+        assert!(!r.is_empty());
+        assert!(started.elapsed().as_millis() < 2000, "took {:?}", started.elapsed());
+    }
 }

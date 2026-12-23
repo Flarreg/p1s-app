@@ -436,6 +436,16 @@ impl Sketch {
                 if !v.is_finite() {
                     return Err(format!("constraint {i} has no value"));
                 }
+                // A length or radius below zero would turn the shape inside
+                // out (or flatten it) while the solver tried to meet it.
+                // Offsets along an axis or from a line can be negative.
+                let positive = matches!(
+                    c,
+                    Constraint::Length { .. } | Constraint::Radius { .. } | Constraint::Diameter { .. }
+                );
+                if (positive && v <= 0.0) || (matches!(c, Constraint::Distance { .. }) && v < 0.0) {
+                    return Err(format!("dimension {i} has to be more than zero"));
+                }
             }
         }
         Ok(())

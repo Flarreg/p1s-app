@@ -155,6 +155,17 @@ gp_Pnt pnt(const double p[3]) { return gp_Pnt(p[0], p[1], p[2]); }
 
 bool dir_ok(const double d[3]) { return std::isfinite(d[0]) && std::isfinite(d[1]) && std::isfinite(d[2]) && (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > 1e-24; }
 
+/// A size typed into a field: a finite number above `min`. NaN and
+/// infinity would otherwise build a shape of garbage coordinates.
+static void need_size(double v, const char *what, double min = 1e-6) {
+    if (!std::isfinite(v) || v < min) throw Standard_Failure(what);
+}
+
+static void need_finite(double v, const char *what) {
+    if (!std::isfinite(v)) throw Standard_Failure(what);
+}
+
+
 gp_Dir dir(const double d[3]) { return gp_Dir(d[0], d[1], d[2]); }
 
 gp_Ax3 axes(const CadPlane &p) { return gp_Ax3(pnt(p.origin), dir(p.normal), dir(p.xdir)); }
@@ -461,6 +472,9 @@ CadShape *cad_polyline_wire(const double *points3, int32_t count, int32_t closed
 CadShape *cad_extrude(const CadShape *profile, const double d[3], double forward, double backward, double taper) {
     return guard("Extrude", [&]() -> CadShape * {
         if (!dir_ok(d)) throw Standard_Failure("no direction");
+        need_finite(forward, "the distance isn't a number");
+        need_finite(backward, "the distance isn't a number");
+        need_finite(taper, "the taper angle isn't a number");
         gp_Dir n = dir(d);
         double total = forward + backward;
         if (std::fabs(total) < 1e-7) throw Standard_Failure("zero distance");
@@ -493,6 +507,8 @@ CadShape *cad_extrude(const CadShape *profile, const double d[3], double forward
 CadShape *cad_revolve(const CadShape *profile, const double o[3], const double d[3], double angle) {
     return guard("Revolve", [&]() -> CadShape * {
         if (!dir_ok(d)) throw Standard_Failure("no axis");
+        need_finite(angle, "the angle isn't a number");
+        if (std::fabs(angle) < 1e-9) throw Standard_Failure("a revolve needs an angle above zero");
         gp_Ax1 axis(pnt(o), dir(d));
         if (std::fabs(angle) >= 2 * M_PI - 1e-9) {
             BRepPrimAPI_MakeRevol r(profile->shape, axis);
@@ -545,23 +561,57 @@ CadShape *cad_loft(const CadShape *const *profiles, int32_t count, int32_t solid
 }
 
 CadShape *cad_box(const double o[3], double dx, double dy, double dz) {
-    return guard("Box", [&]() { return wrap(BRepPrimAPI_MakeBox(pnt(o), dx, dy, dz).Shape()); });
+    return guard("Box", [&]() {
+        // A box dragged the other way: the same box, from the other corner.
+        double at[3] = {o[0], o[1], o[2]};
+        double size[3] = {dx, dy, dz};
+        for (int i = 0; i < 3; i++) {
+            need_finite(size[i], "the size isn't a number");
+            need_finite(at[i], "the position isn't a number");
+            if (size[i] < 0) {
+                at[i] += size[i];
+                size[i] = -size[i];
+            }
+            need_size(size[i], "a box needs a size in every direction");
+        }
+        return wrap(BRepPrimAPI_MakeBox(pnt(at), size[0], size[1], size[2]).Shape());
+    });
 }
 
 CadShape *cad_cylinder(const double o[3], const double d[3], double r, double h) {
-    return guard("Cylinder", [&]() { return wrap(BRepPrimAPI_MakeCylinder(gp_Ax2(pnt(o), dir(d)), r, h).Shape()); });
+    return guard("Cylinder", [&]() {
+        if (!dir_ok(d)) throw Standard_Failure("no direction");
+        need_size(r, "a cylinder needs a radius above zero");
+        need_size(h, "a cylinder needs a height above zero");
+        return wrap(BRepPrimAPI_MakeCylinder(gp_Ax2(pnt(o), dir(d)), r, h).Shape());
+    });
 }
 
 CadShape *cad_sphere(const double c[3], double r) {
-    return guard("Sphere", [&]() { return wrap(BRepPrimAPI_MakeSphere(pnt(c), r).Shape()); });
+    return guard("Sphere", [&]() {
+        need_size(r, "a sphere needs a radius above zero");
+        return wrap(BRepPrimAPI_MakeSphere(pnt(c), r).Shape());
+    });
 }
 
 CadShape *cad_cone(const double o[3], const double d[3], double r1, double r2, double h) {
-    return guard("Cone", [&]() { return wrap(BRepPrimAPI_MakeCone(gp_Ax2(pnt(o), dir(d)), r1, r2, h).Shape()); });
+    return guard("Cone", [&]() {
+        if (!dir_ok(d)) throw Standard_Failure("no direction");
+        need_size(r1, "a cone's radius can't be below zero", 0.0);
+        need_size(r2, "a cone's radius can't be below zero", 0.0);
+        if (r1 + r2 < 1e-6) throw Standard_Failure("a cone needs a radius above zero at one end");
+        need_size(h, "a cone needs a height above zero");
+        return wrap(BRepPrimAPI_MakeCone(gp_Ax2(pnt(o), dir(d)), r1, r2, h).Shape());
+    });
 }
 
 CadShape *cad_torus(const double o[3], const double d[3], double r1, double r2) {
-    return guard("Torus", [&]() { return wrap(BRepPrimAPI_MakeTorus(gp_Ax2(pnt(o), dir(d)), r1, r2).Shape()); });
+    return guard("Torus", [&]() {
+        if (!dir_ok(d)) throw Standard_Failure("no direction");
+        need_size(r2, "a torus needs a tube radius above zero");
+        need_size(r1 - r2, "a torus's ring has to be bigger than its tube");
+        return wrap(BRepPrimAPI_MakeTorus(gp_Ax2(pnt(o), dir(d)), r1, r2).Shape());
+    });
 }
 
 CadShape *cad_boolean(const CadShape *a, const CadShape *b, int32_t op) {

@@ -467,6 +467,43 @@ int main(void) {
     CadShape *toobig = cad_fillet(box, verticals, 1, 50, 0);
     CHECK(!toobig, "huge fillet fails cleanly");
 
+    // Values a person can type into a feature's fields that make no shape:
+    // each must come back as an error message, never a crash or an empty solid.
+    {
+        double o[3] = {0, 0, 0}, z[3] = {0, 0, 1};
+        double nan = 0.0 / 0.0;
+        CHECK(!cad_box(o, 0, 10, 10), "zero-width box refused");
+        CadShape *flipped = cad_box((double[3]){5, 0, 0}, -5, 10, 10);
+        CadProperties fp;
+        CHECK(flipped && cad_properties(flipped, &fp) == 1 && NEAR(fp.volume, 500, 0.01), "a box dragged the other way is the same box");
+        cad_free(flipped);
+        CHECK(!cad_box(o, nan, 10, 10), "box with a NaN size refused");
+        CHECK(!cad_cylinder(o, z, 0, 10), "zero-radius cylinder refused");
+        CHECK(!cad_cylinder(o, (double[3]){0, 0, 0}, 5, 10), "cylinder with no direction refused");
+        CHECK(!cad_sphere(o, -1), "negative sphere refused");
+        CadShape *face = rect_with_hole();
+        CHECK(face != NULL, "profile for extrude checks");
+        CHECK(!cad_extrude(face, z, 0, 0, 0), "extrude of zero depth refused");
+        CHECK(!cad_extrude(face, z, nan, 0, 0), "extrude of NaN depth refused");
+        CHECK(!cad_extrude(face, (double[3]){0, 0, 0}, 10, 0, 0), "extrude with no direction refused");
+        CadShape *cube = cad_box(o, 10, 10, 10);
+        CHECK(!cad_scale(cube, o, 0), "scaling to nothing refused");
+        CHECK(!cad_scale(cube, o, nan), "scaling by NaN refused");
+        CHECK(!cad_shell(cube, (int32_t[1]){1}, 1, 20), "shell thicker than the part refused");
+        CHECK(!cad_thicken(face, 0), "thickening by zero refused");
+        CadShape *cyl = cad_cylinder(o, z, 5, 20);
+        CHECK(!cad_thread(cyl, 1, 0, 0, 0, 0, 0, 0), "thread with zero pitch refused");
+        CHECK(!cad_thread(cyl, 1, -1, 0, 0, 0, 0, 0), "thread with negative pitch refused");
+        CHECK(!cad_hole(cube, (double[3]){5, 5, 10}, (double[3]){0, 0, -1}, 0, 5, 0, 0, 0, 0, 0), "zero-diameter hole refused");
+        CHECK(!cad_chamfer(cube, (int32_t[1]){1}, 1, 0, 0), "zero chamfer refused");
+        CHECK(!cad_fillet(cube, (int32_t[1]){1}, 1, 0, 0), "zero fillet refused");
+        CHECK(!cad_fillet(cube, (int32_t[1]){1}, 1, nan, 0), "NaN fillet refused");
+        CHECK(!cad_revolve(face, o, z, 0), "revolve by zero degrees refused");
+        cad_free(face);
+        cad_free(cube);
+        cad_free(cyl);
+    }
+
     printf("%s (%d failures)\n", failures ? "FAILED" : "ok", failures);
     return failures ? 1 : 0;
 }

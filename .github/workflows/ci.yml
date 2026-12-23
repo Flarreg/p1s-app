@@ -14,3 +14,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+  cad-kernel:
+    # The CAD tab's OpenCascade kernel, built and tested against Ubuntu's
+    # OpenCascade so a kernel change is checked without a Mac.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libocct-modeling-algorithms-dev libocct-data-exchange-dev
+      - run: bash cad/kernel/test.sh
