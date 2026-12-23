@@ -2970,3 +2970,23 @@ dark, round 8 review. If the lowest is 7.2 or less: stop and report.
 - Controls heater steppers stay in 5 °C steps: the printer takes whole
   °C, so 10 °F steps can't land on round °F there. Settings rows (stored
   as decimals) do step 10 °F.
+
+## R9 Speed post-mortem: why "keep the last 3 screens built" froze the app
+
+What happened (round 8 build fa12a33):
+- RootView's detail column held up to 3 NavigationStacks in a ZStack, hidden with opacity 0.
+- The time profile shows the main thread busy 940 to 1000 ms of every second for the whole 90 s run. The hottest work was _UIHostingView.layoutSubviews and UIKitBarItemHost.sizeThatFits (about 5,900 samples): toolbar items measured again and again.
+- Every UI tour froze after leaving CAD ("main thread busy for 30.0s"). Screens showed the previous screen's title, and Library's toolbar showed on CAD, Queue and History.
+
+Why:
+- A NavigationSplitView's detail column has one navigation bar. Each NavigationStack inside it still sends its title and toolbar items up as preferences, whether or not it is visible: opacity 0 hides pixels, it doesn't remove a view from the hierarchy or from preference collection.
+- With 2 or 3 stacks in the column, the bar gets competing titles and items. Re-laying them out changes sizes, which re-runs layout: a loop.
+- Apple's forums show the same pattern breaking elsewhere. A developer who used "a ZStack so that state is maintained for all panels" in a NavigationSplitView detail got 100% CPU and a hang after a few sheets; Apple's DTS engineer suggested driving the detail directly from the selection instead (developer.apple.com/forums/thread/761816). Another thread reports multiple NavigationStacks in one split view sharing a single path (developer.apple.com/forums/thread/715764).
+- Round 8's research (D3.4) looked at rebuild cost but never at what hidden stacks do to the shared bar. The lesson: a change to navigation structure needs a UI tour before it ships, not only a syntax check and a compile.
+
+Fix (5b3b5bf): one NavigationStack in the detail column again, driven by router.section with .id, as in round 7.
+
+Better ways to make a return visit fast (for round 9, measured before choosing):
+1. Make the first build cheap rather than keeping screens alive: ShellFirst and ScreenPrewarm already do this; extend to the screens the round 7 profile showed slowest (Camera 1.6 s, Library 1.1 to 1.3 s first visit).
+2. Keep state, not views: scroll position, selected tab and loaded data live in models (Router, LibraryModel), so a rebuilt screen opens where it was left without staying built.
+3. A TabView with .sidebarAdaptable (iPadOS 18+) gives each screen its own navigation context, so kept tabs don't share one bar. The app targets iOS 17, and it changes the whole shell, so it's parked unless 1 and 2 fall short.
