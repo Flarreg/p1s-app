@@ -30,7 +30,7 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] Downloads: the in-app browser's download rules read through; the 3MF format's registered file type was missing from what counts as a model, so such downloads were refused (fixed, test in p1s-ffi/tests/explore.rs). Needs device test: an actual download from each site, since several need a sign-in
 
 ## 5. Then
-- [ ] Improve print failure detection (p1s-watch)
+- [x] Print failure detection: its messages gave temperatures in °C whatever the app was set to; now they follow the app's unit (°F for you). Changing the nozzle target mid-print, or a multi-colour job moving to a hotter filament, raised "failing heater" while the hotend was still heating; the watcher now gives a heater time to reach a new target (3 minutes nozzle, 10 bed) and still alerts if it never gets there (2 tests in p1s-watch). Needs device test: the app passing the unit (Swift, compiles on the next Mac build)
 - [ ] CAD tab
 
 ## Log
@@ -41,3 +41,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: item 1 done: 6 bugs fixed across connection, uploads, queue and conversion, each with a test.
 - Dec 23: item 3 done: 9 slicer tests; 4 more bugs fixed (cut-off STL, unchecked meshes to the slicer, greedy tray matching, silent one-colour prints).
 - Dec 23: item 4 done as far as this environment reaches; 8 sites need a check on the iPad.
+- Dec 23: failure detection improved (units, target changes).

@@ -271,3 +271,88 @@ fn margins() {
         );
     }
 }
+
+fn report(t: f64, nozzle: f32, target: f32) -> StatusInput {
+    StatusInput {
+        time_s: t,
+        active: true,
+        printing: true,
+        job: "cube".into(),
+        layer: 10,
+        total_layers: 150,
+        percent: 20,
+        nozzle: Some(nozzle),
+        nozzle_target: Some(target),
+        bed: Some(55.0),
+        bed_target: Some(55.0),
+        part_fan_percent: Some(100),
+        material: Some("PLA".into()),
+        spool_left: Some(60),
+    }
+}
+
+#[test]
+fn temperatures_in_findings_use_the_persons_unit() {
+    let mut w = Watch::new(Sensitivity::Normal);
+    w.set_fahrenheit(true);
+    // 190 °C against a 230 °C target for a minute: a real problem.
+    for i in 0..40 {
+        w.update_status(report(f64::from(i) * 2.0, 190.0, 230.0));
+    }
+    let v = w.verdict(80.0);
+    let f = v
+        .findings
+        .iter()
+        .find(|f| f.kind == FindingKind::NozzleTemperature)
+        .expect("nozzle alert");
+    assert!(
+        f.detail.contains("374 °F") && f.detail.contains("446 °F"),
+        "{}",
+        f.detail
+    );
+    assert!(!f.detail.contains("°C"), "{}", f.detail);
+
+    let mut w = Watch::new(Sensitivity::Normal);
+    for i in 0..40 {
+        w.update_status(report(f64::from(i) * 2.0, 190.0, 230.0));
+    }
+    let v = w.verdict(80.0);
+    let f = v
+        .findings
+        .iter()
+        .find(|f| f.kind == FindingKind::NozzleTemperature)
+        .unwrap();
+    assert!(f.detail.contains("190 °C"), "Celsius stays the default: {}", f.detail);
+}
+
+#[test]
+fn changing_the_nozzle_target_mid_print_is_not_a_failing_heater() {
+    // The person raises the nozzle by 40 °C from the Dashboard, or a
+    // multi-colour job switches to a hotter filament; a slow hotend in a
+    // cold room takes a while to get there.
+    let mut w = Watch::new(Sensitivity::Normal);
+    let mut t = 0.0;
+    for _ in 0..30 {
+        w.update_status(report(t, 220.0, 220.0));
+        t += 2.0;
+    }
+    let mut temp = 220.0f32;
+    for _ in 0..45 {
+        temp = (temp + 0.5).min(260.0);
+        w.update_status(report(t, temp, 260.0));
+        t += 2.0;
+    }
+    let v = w.verdict(t);
+    assert!(
+        !v.findings.iter().any(|f| f.kind == FindingKind::NozzleTemperature),
+        "heating to a new target isn't a fault: {:?}",
+        v.findings
+    );
+    // If it never gets there, it is.
+    for _ in 0..120 {
+        w.update_status(report(t, 225.0, 260.0));
+        t += 2.0;
+    }
+    let v = w.verdict(t);
+    assert!(v.findings.iter().any(|f| f.kind == FindingKind::NozzleTemperature));
+}

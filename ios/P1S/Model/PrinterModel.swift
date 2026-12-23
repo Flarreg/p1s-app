@@ -76,6 +76,8 @@ final class PrinterModel {
     @ObservationIgnored private var alertedKinds: Set<WatchFindingKind> = []
     @ObservationIgnored private var pausedKinds: Set<WatchFindingKind> = []
     @ObservationIgnored private var watchJob: String?
+    /// The unit last given to the watcher, so its messages match the app's.
+    @ObservationIgnored private var watchFahrenheit: Bool?
 
     /// Short message shown in a banner, e.g. "Paused" or an error.
     var banner: Banner?
@@ -671,6 +673,11 @@ final class PrinterModel {
     }
 
     private func watchStatus(_ snapshot: StatusSnapshot) {
+        let fahrenheit = Prefs.temperatureUnit == .fahrenheit
+        if fahrenheit != watchFahrenheit {
+            watch.setFahrenheit(fahrenheit: fahrenheit)
+            watchFahrenheit = fahrenheit
+        }
         if snapshot.jobName != watchJob {
             watchJob = snapshot.jobName
             alertedKinds = []

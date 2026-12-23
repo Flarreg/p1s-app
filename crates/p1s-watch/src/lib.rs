@@ -211,6 +211,8 @@ impl Timer {
 #[derive(Debug)]
 pub struct Watch {
     sensitivity: Sensitivity,
+    /// Write temperatures in findings in °F instead of °C.
+    fahrenheit: bool,
     job: String,
     last: Option<StatusInput>,
     dismissed: HashSet<FindingKind>,
@@ -236,6 +238,12 @@ pub struct Watch {
     nozzle_off: Timer,
     nozzle_way_off: Timer,
     bed_off: Timer,
+    /// The last targets seen, and until when a heater that is still
+    /// heating or cooling to a new target isn't judged.
+    nozzle_goal: Option<f32>,
+    nozzle_settle_until: f64,
+    bed_goal: Option<f32>,
+    bed_settle_until: f64,
     fan_off: Timer,
     layer: u32,
     layer_since: f64,
@@ -249,6 +257,7 @@ impl Watch {
     pub fn new(sensitivity: Sensitivity) -> Self {
         Self {
             sensitivity,
+            fahrenheit: false,
             job: String::new(),
             last: None,
             dismissed: HashSet::new(),
@@ -270,6 +279,10 @@ impl Watch {
             nozzle_off: Timer::default(),
             nozzle_way_off: Timer::default(),
             bed_off: Timer::default(),
+            nozzle_goal: None,
+            nozzle_settle_until: 0.0,
+            bed_goal: None,
+            bed_settle_until: 0.0,
             fan_off: Timer::default(),
             layer: 0,
             layer_since: 0.0,
@@ -284,14 +297,29 @@ impl Watch {
         self.sensitivity = s;
     }
 
+    /// Write temperatures in findings in °F (true) or °C (false, the default).
+    pub fn set_fahrenheit(&mut self, on: bool) {
+        self.fahrenheit = on;
+    }
+
+    /// A temperature from the printer (°C) in the person's unit.
+    fn temp(&self, celsius: f32) -> String {
+        if self.fahrenheit {
+            format!("{:.0} °F", celsius * 9.0 / 5.0 + 32.0)
+        } else {
+            format!("{celsius:.0} °C")
+        }
+    }
+
     /// Stop reporting this kind of finding until the next job.
     pub fn dismiss(&mut self, kind: FindingKind) {
         self.dismissed.insert(kind);
     }
 
     fn reset_job(&mut self, job: &str) {
-        let sensitivity = self.sensitivity;
+        let (sensitivity, fahrenheit) = (self.sensitivity, self.fahrenheit);
         *self = Self::new(sensitivity);
+        self.fahrenheit = fahrenheit;
         self.job = job.to_string();
     }
 
@@ -337,17 +365,40 @@ impl Watch {
     }
 
     fn check_reports(&mut self, s: &StatusInput, now: f64, found: &mut Vec<Finding>) {
+        // A new target (the person changed it, or a multi-colour job moved
+        // to a filament printed hotter) gives the heater time to get there
+        // before it's judged: a slow hotend in a cold room can take minutes.
+        if let Some(goal) = s.nozzle_target {
+            if self.nozzle_goal.is_some_and(|g| (g - goal).abs() >= 5.0) {
+                self.nozzle_settle_until = now + 180.0;
+            }
+            self.nozzle_goal = Some(goal);
+        }
+        if let Some(goal) = s.bed_target {
+            if self.bed_goal.is_some_and(|g| (g - goal).abs() >= 3.0) {
+                self.bed_settle_until = now + 600.0;
+            }
+            self.bed_goal = Some(goal);
+        }
         if let (Some(t), Some(goal)) = (s.nozzle, s.nozzle_target.filter(|g| *g >= 150.0)) {
             let off = (t - goal).abs();
-            let way = self.nozzle_way_off.hold(off >= 25.0, now);
-            let some = self.nozzle_off.hold(off >= 12.0, now);
+            if now < self.nozzle_settle_until && off >= 12.0 {
+                // Still on its way; once it arrives, the wait is over.
+                self.nozzle_way_off.hold(false, now);
+                self.nozzle_off.hold(false, now);
+            } else {
+                self.nozzle_settle_until = 0.0;
+            }
+            let judged = now >= self.nozzle_settle_until;
+            let way = self.nozzle_way_off.hold(judged && off >= 25.0, now);
+            let some = self.nozzle_off.hold(judged && off >= 12.0, now);
             if way >= 45.0 {
                 found.push(finding(
                     FindingKind::NozzleTemperature,
                     Level::Alert,
                     0.8,
                     "Nozzle far off its temperature",
-                    format!("{t:.0} °C for a target of {goal:.0} °C for over 45 s. A failing heater, a loose thermistor or a blob of filament around the hotend can cause this."),
+                    format!("{} for a target of {} for over 45 s. A failing heater, a loose thermistor or a blob of filament around the hotend can cause this.", self.temp(t), self.temp(goal)),
                 ));
             } else if some >= 90.0 {
                 found.push(finding(
@@ -355,19 +406,26 @@ impl Watch {
                     Level::Watch,
                     0.55,
                     "Nozzle off its temperature",
-                    format!("{t:.0} °C for a target of {goal:.0} °C for over 90 s."),
+                    format!("{} for a target of {} for over 90 s.", self.temp(t), self.temp(goal)),
                 ));
             }
         }
         if let (Some(t), Some(goal)) = (s.bed, s.bed_target.filter(|g| *g >= 35.0)) {
-            if self.bed_off.hold((t - goal).abs() >= 8.0, now) >= 180.0 {
+            let off = (t - goal).abs() >= 8.0;
+            if !(now < self.bed_settle_until && off) {
+                self.bed_settle_until = 0.0;
+            }
+            let judged = now >= self.bed_settle_until;
+            if self.bed_off.hold(judged && off, now) >= 180.0 {
                 found.push(finding(
                     FindingKind::BedTemperature,
                     Level::Watch,
                     0.5,
                     "Bed off its temperature",
                     format!(
-                        "{t:.0} °C for a target of {goal:.0} °C for over 3 minutes. Parts can lift at the corners."
+                        "{} for a target of {} for over 3 minutes. Parts can lift at the corners.",
+                        self.temp(t),
+                        self.temp(goal)
                     ),
                 ));
             }

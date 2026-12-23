@@ -167,6 +167,11 @@ impl FailureWatch {
         self.with(|w| w.set_sensitivity(sensitivity.into()));
     }
 
+    /// Write temperatures in findings in °F (true) or °C (false).
+    pub fn set_fahrenheit(&self, fahrenheit: bool) {
+        self.with(|w| w.set_fahrenheit(fahrenheit));
+    }
+
     pub fn update_status(&self, status: StatusSnapshot) {
         let now = self.now();
         self.with(|w| w.update_status(input(&status, now)));
