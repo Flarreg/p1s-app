@@ -3,7 +3,7 @@
 Working list set by the owner on Dec 23, 2026. An item is checked only after its tests pass. Items that need a real iPad or P1S are marked "needs device test". Rust core and slicer are tested on Linux; Macs are used only for app screens and final builds.
 
 ## Carried over
-- [ ] Round 8 freeze fix: one navigation stack in the detail column again (5b3b5bf). Waiting on a Mac build and a UI tour to confirm.
+- [x] Round 8 freeze fix: one navigation stack in the detail column again (5b3b5bf). The dark main-screen tour now reaches all 12 screens with no stalls (it froze after CAD before). Needs device test on the iPad.
 
 ## 1. Rust core: bugs in connection, uploads, queue, history, file conversion (a test for each fix)
 - [ ] Printer connection (bambu-mqtt, bambu-tls, p1s-core)
