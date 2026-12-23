@@ -20,10 +20,10 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] App closing mid-upload: no print starts, the printer stays idle, the next upload of the same name replaces the leftover. Known gap: the leftover half file stays on the card until then
 
 ## 3. Slicer tests (p1s-slicer, toolpath, threemf)
-- [ ] Huge files
-- [ ] Broken meshes
-- [ ] Multi-color
-- [ ] Many copies on one plate
+- [x] Huge files: a file over the limit is refused before any of it uploads; a 20 MB, 400,000-triangle STL slices; a cut-off upload is refused (`p1s-slicer/tests/slicer_cases.rs`)
+- [x] Broken meshes: cut-off STL, faces pointing at missing corners, empty files, NaN corners and junk PLY get a clear 422 naming the file and never reach the slicer; a mesh with a few broken triangles slices without them. Fixed on the way: a cut-off binary STL was half read, and the server sent every STL to the slicer unchecked
+- [x] Multi-color: 4 filaments load in order with a planned 4 × 4 purge matrix; OBJ colours reach the slicer. Fixed: tray matching was greedy (could swap close colours) and a two-colour model with one matching tray printed in one colour silently; now matched together, and an unmatched colour is reported
+- [x] Many copies on one plate: a 100-copy project goes to the slicer as one project with its layout kept, and the preview shows all 100 in place. Needs device test: a real OrcaSlicer run on the PC (these tests use a stand-in script)
 
 ## 4. Model sites (p1s-explore)
 - [ ] Check search and downloads on each site and fix what's broken
@@ -38,3 +38,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: fixed: a failed or cut-off upload left a half file on the SD card that looked printable; it's now removed, and a full card gets its own message (p1s-core, bambu-ftps, tests).
 - Dec 23: made `wake_recovers_a_link_that_died_silently` wait out a report already in flight (flaky under load).
 - Dec 23: item 1 done: 6 bugs fixed across connection, uploads, queue and conversion, each with a test.
+- Dec 23: item 3 done: 9 slicer tests; 4 more bugs fixed (cut-off STL, unchecked meshes to the slicer, greedy tray matching, silent one-colour prints).
