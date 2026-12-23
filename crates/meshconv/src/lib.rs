@@ -161,6 +161,17 @@ impl Mesh {
         Ok(())
     }
 
+    /// Remove triangles with a corner that isn't a finite number (NaN or
+    /// infinity), which would otherwise be written into the STL and stop
+    /// the slicer. Returns how many were removed.
+    pub(crate) fn drop_non_finite(&mut self) -> usize {
+        let before = self.triangles.len();
+        let verts = &self.vertices;
+        self.triangles
+            .retain(|t| t.iter().all(|&i| verts[i as usize].iter().all(|c| c.is_finite())));
+        before - self.triangles.len()
+    }
+
     pub(crate) fn scale(&mut self, factor: f32) {
         for v in &mut self.vertices {
             for c in v.iter_mut() {
@@ -265,9 +276,19 @@ pub fn needs_conversion(format: Format, bytes: &[u8]) -> bool {
 pub fn convert(name: &str, bytes: &[u8], resolve: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Converted> {
     let format =
         Format::detect(name, bytes).ok_or_else(|| bad(format!("{name} isn't a model format this app can convert")))?;
-    let (mesh, notes) = read(format, bytes, resolve)?;
+    let (mut mesh, mut notes) = read(format, bytes, resolve)?;
+    let dropped = mesh.drop_non_finite();
     if mesh.triangles.is_empty() {
+        if dropped > 0 {
+            return Err(bad(format!("{name} has coordinates that aren't numbers")));
+        }
         return Err(Error::Empty(name.into()));
+    }
+    if dropped > 0 {
+        notes.push(format!(
+            "Left out {dropped} broken {} whose corners weren't numbers.",
+            if dropped == 1 { "triangle" } else { "triangles" }
+        ));
     }
     let size = mesh.size();
     let largest = size.iter().cloned().fold(0.0f32, f32::max);

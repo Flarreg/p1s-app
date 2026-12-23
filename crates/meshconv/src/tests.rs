@@ -777,3 +777,62 @@ fn threemf_components_that_multiply_are_refused_quickly() {
     assert!(shape("a.3mf", &zip, 1, &none, PREVIEW_TRIANGLES).is_err());
     assert!(start.elapsed().as_secs() < 10);
 }
+
+fn binary_stl_with(header: &[u8], count: u32, tris: &[[f32; 9]], trailing: usize) -> Vec<u8> {
+    let mut v = vec![b' '; 80];
+    v[..header.len()].copy_from_slice(header);
+    v.extend_from_slice(&count.to_le_bytes());
+    for t in tris {
+        v.extend_from_slice(&[0u8; 12]);
+        for x in t {
+            v.extend_from_slice(&x.to_le_bytes());
+        }
+        v.extend_from_slice(&[0, 0]);
+    }
+    v.extend(std::iter::repeat_n(0u8, trailing));
+    v
+}
+
+const TRI: [f32; 9] = [0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0];
+
+#[test]
+fn binary_stl_with_a_header_that_starts_with_solid() {
+    // SolidWorks and others write "solid" at the start of binary headers.
+    let bytes = binary_stl_with(b"solid part exported", 1, &[TRI], 0);
+    let c = convert("p.stl", &bytes, &none).unwrap();
+    assert_eq!(c.triangles, 1);
+}
+
+#[test]
+fn binary_stl_with_bytes_after_the_last_triangle() {
+    // Some exporters pad the file; the triangles are all there.
+    let bytes = binary_stl_with(b"exporter", 2, &[TRI, TRI], 7);
+    let c = convert("p.stl", &bytes, &none).expect("padded binary STL reads");
+    assert_eq!(c.triangles, 2);
+}
+
+#[test]
+fn binary_stl_with_a_zero_triangle_count_in_the_header() {
+    // A few exporters never fill the count in.
+    let bytes = binary_stl_with(b"exporter", 0, &[TRI, TRI, TRI], 0);
+    let c = convert("p.stl", &bytes, &none).expect("count taken from the length");
+    assert_eq!(c.triangles, 3);
+}
+
+#[test]
+fn a_vertex_that_isnt_a_number_never_reaches_the_slicer() {
+    let obj = b"v 0 0 0\nv 10 0 0\nv 0 10 0\nv nan 0 0\nf 1 2 3\nf 1 2 4\n";
+    let c = convert("bad.obj", obj, &none).expect("the good triangle still converts");
+    for t in stl_triangles(&c.stl) {
+        for v in t {
+            assert!(v.iter().all(|x| x.is_finite()), "NaN written into the STL: {v:?}");
+        }
+    }
+    assert_eq!(c.triangles, 1, "the broken triangle was left out");
+    assert!(
+        c.notes.iter().any(|n| n.contains("broken triangle")),
+        "and the person is told"
+    );
+    // Nothing but broken triangles is an error, not an empty STL.
+    assert!(convert("bad.obj", b"v nan 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", &none).is_err());
+}

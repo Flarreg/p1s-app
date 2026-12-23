@@ -21,16 +21,41 @@ pub fn looks_like(bytes: &[u8]) -> bool {
     head.starts_with(b"solid") && head.windows(5).any(|w| w == b"facet")
 }
 
+/// Text STL: `solid` and then `facet` lines. Binary files often start
+/// with `solid` too, so the word alone isn't enough.
+fn is_ascii(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(1024)];
+    let start = head.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(head.len());
+    // Valid text, allowing a character cut off at the end of the sample.
+    let text = match std::str::from_utf8(head) {
+        Ok(_) => true,
+        Err(e) => e.error_len().is_none(),
+    };
+    text && head[start..].starts_with(b"solid")
+        && (head.windows(5).any(|w| w == b"facet") || head.windows(8).any(|w| w == b"endsolid"))
+}
+
 pub fn read(bytes: &[u8]) -> Result<Mesh> {
     if is_binary(bytes) {
-        read_binary(bytes)
-    } else {
+        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+        read_binary(bytes, n)
+    } else if is_ascii(bytes) || bytes.len() < 84 {
         read_ascii(bytes)
+    } else {
+        // Binary with a count that doesn't match the length: padding after
+        // the last triangle, or a count the exporter never filled in. Read
+        // what the length holds, trusting a smaller count when there is one.
+        let fit = (bytes.len() - 84) / 50;
+        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+        let n = if n == 0 || n > fit { fit } else { n };
+        if n == 0 {
+            return read_ascii(bytes);
+        }
+        read_binary(bytes, n)
     }
 }
 
-fn read_binary(bytes: &[u8]) -> Result<Mesh> {
-    let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+fn read_binary(bytes: &[u8], n: usize) -> Result<Mesh> {
     if n > MAX_TRIANGLES {
         return Err(crate::Error::TooBig("the STL".into()));
     }
