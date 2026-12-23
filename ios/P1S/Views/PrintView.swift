@@ -396,6 +396,7 @@ struct PrintView: View {
             }
             Spacer()
             Image(systemName: "arrow.right").foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
             Menu {
                 ForEach(availableTrays, id: \.index) { t in
                     Button {

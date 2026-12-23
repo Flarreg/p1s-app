@@ -398,6 +398,9 @@ struct LayerPreview: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // VoiceOver hears the line type and whether it's drawn.
+                .accessibilityValue(visible ? "Shown" : "Hidden")
+                .accessibilityHint(visible ? "Hides this line type" : "Shows this line type")
                 .contextMenu {
                     Button("Show only \(item.name)", systemImage: "eye.circle") {
                         hidden = Set(path.features.map(\.code)).subtracting([item.code])
