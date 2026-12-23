@@ -407,3 +407,65 @@ fn a_failed_save_leaves_memory_as_it_was() {
         "nothing was thrown away"
     );
 }
+
+#[test]
+fn a_confirmed_clear_plate_stays_confirmed_while_the_printer_still_shows_finish() {
+    // A P1S stays in FINISH until the next job, and the app calls observe on
+    // every report: the same finished job must not ask for a clear plate
+    // again right after the person confirmed it.
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "Part", None, None).unwrap();
+    let item = lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    let finished = status("FINISH", "from_studio.3mf", 100);
+    lib.observe(&finished).unwrap();
+    assert!(lib.plate_needs_clearing());
+    lib.confirm_plate_clear().unwrap();
+    for _ in 0..3 {
+        lib.observe(&finished).unwrap();
+    }
+    assert!(!lib.plate_needs_clearing(), "not asked again for the same job");
+    assert_eq!(lib.next_step(&finished), NextStep::Ready { item_id: item.id });
+}
+
+#[test]
+fn our_own_finished_print_does_not_ask_twice_either() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "Part", None, None).unwrap();
+    let item = lib.enqueue(&m.id, 1, 2, QueueOptions::default()).unwrap();
+    lib.mark_started(&item.id, "Part.3mf").unwrap();
+    lib.observe(&status("RUNNING", "Part.3mf", 10)).unwrap();
+    let done = status("FINISH", "Part.3mf", 100);
+    lib.observe(&done).unwrap();
+    lib.confirm_plate_clear().unwrap();
+    lib.observe(&done).unwrap();
+    assert_eq!(lib.next_step(&done), NextStep::Ready { item_id: item.id });
+}
+
+#[test]
+fn the_same_file_printed_again_elsewhere_asks_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut lib = Library::open(dir.path()).unwrap();
+    let m = lib.add_model(&sliced(&[1], false), "Part", None, None).unwrap();
+    lib.enqueue(&m.id, 1, 1, QueueOptions::default()).unwrap();
+    lib.observe(&status("FINISH", "bracket.3mf", 100)).unwrap();
+    lib.confirm_plate_clear().unwrap();
+    // Someone prints the same file again from Bambu Studio.
+    lib.observe(&status("RUNNING", "bracket.3mf", 20)).unwrap();
+    lib.observe(&status("FINISH", "bracket.3mf", 100)).unwrap();
+    assert!(lib.plate_needs_clearing(), "a new part is on the plate");
+}
+
+#[test]
+fn a_similar_file_name_is_not_mistaken_for_our_job() {
+    let mut s = status("RUNNING", "cube_v2.gcode.3mf", 10);
+    assert!(!job_matches(&s, "cube.gcode.3mf"), "cube_v2 isn't cube");
+    assert!(job_matches(&s, "cube_v2.3mf"));
+    s.gcode_file = Some("/sdcard/Cube.gcode.3mf".into());
+    assert!(job_matches(&s, "cube.3mf"), "path and case don't matter");
+    s.gcode_file = None;
+    s.job_name = Some("cube".into());
+    assert!(job_matches(&s, "cube.gcode.3mf"), "job name alone");
+    assert!(!job_matches(&s, ".3mf"), "an empty stem matches nothing");
+}

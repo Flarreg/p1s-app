@@ -161,6 +161,11 @@ struct State {
     /// Set when a print ends; cleared when the person confirms a clear plate.
     #[serde(default)]
     plate_needs_clearing: bool,
+    /// The finished job that last asked for a clear plate. The printer keeps
+    /// showing FINISH for it until the next job starts; without this, the
+    /// next report after the person confirmed would ask again.
+    #[serde(default)]
+    flagged_job: Option<String>,
     #[serde(default)]
     next_id: u64,
 }
@@ -778,6 +783,7 @@ impl Library {
                         events.push(QueueEvent::Failed { item_id, reason });
                     }
                     self.state.plate_needs_clearing = true;
+                    self.state.flagged_job = Some(job_key(status));
                 } else if !seen_active && !state.is_active() && now().saturating_sub(started_unix) > START_TIMEOUT_SECS
                 {
                     // The printer never picked the job up (it refused it,
@@ -790,12 +796,22 @@ impl Library {
                 }
             }
             None => {
-                // A job from elsewhere ran and ended: its part is on the plate.
-                if matches!(state, GcodeState::Finish | GcodeState::Failed) && !self.state.plate_needs_clearing {
+                if state.is_active() {
+                    // A new job is running: when it ends, it asks again.
+                    if self.state.flagged_job.is_some() {
+                        before = Some(self.state.clone());
+                        self.state.flagged_job = None;
+                    }
+                } else if matches!(state, GcodeState::Finish | GcodeState::Failed) && !self.state.plate_needs_clearing {
+                    // A job from elsewhere ran and ended: its part is on the
+                    // plate, unless the person already cleared it for this job.
+                    let key = job_key(status);
                     let has_waiting = self.state.queue.iter().any(|q| q.state == ItemState::Waiting);
-                    if has_waiting && status.percent.is_some_and(|p| p > 0) {
+                    let already = self.state.flagged_job.as_deref() == Some(key.as_str());
+                    if has_waiting && !already && status.percent.is_some_and(|p| p > 0) {
                         before = Some(self.state.clone());
                         self.state.plate_needs_clearing = true;
+                        self.state.flagged_job = Some(key);
                     }
                 }
             }
@@ -808,19 +824,33 @@ impl Library {
 }
 
 /// Whether the printer's current job is the file we sent. When the printer
-/// doesn't say which file it runs, assume it is.
+/// doesn't say which file it runs, assume it is. Names are compared whole
+/// (folder, case and `.gcode`/`.3mf` endings aside), so `cube_v2` from
+/// another app isn't taken for our `cube`.
 fn job_matches(status: &PrinterStatus, sd_name: &str) -> bool {
-    let stem = sd_name
-        .rsplit('/')
-        .next()
-        .unwrap_or(sd_name)
-        .trim_end_matches(".3mf")
-        .trim_end_matches(".gcode");
+    let ours = file_stem(sd_name);
     let names = [status.gcode_file.as_deref(), status.job_name.as_deref()];
-    if names.iter().all(|n| n.is_none_or(str::is_empty)) {
+    if names.iter().all(|n| n.is_none_or(|n| n.trim().is_empty())) {
         return true;
     }
-    names.iter().flatten().any(|n| n.contains(stem))
+    !ours.is_empty() && names.iter().flatten().any(|n| file_stem(n) == ours)
+}
+
+/// A file name without its folder, its `.gcode`/`.3mf` endings and case.
+fn file_stem(name: &str) -> String {
+    let base = name.trim().rsplit(['/', '\\']).next().unwrap_or("");
+    let mut stem = base;
+    for ext in [".3mf", ".gcode", ".3mf", ".gcode"] {
+        stem = strip_suffix_ignore_case(stem, ext);
+    }
+    stem.trim().to_lowercase()
+}
+
+/// Which job the printer shows, for remembering a confirmed clear plate.
+fn job_key(status: &PrinterStatus) -> String {
+    let file = status.gcode_file.as_deref().map(file_stem).unwrap_or_default();
+    let job = status.job_name.as_deref().map(file_stem).unwrap_or_default();
+    format!("{file}|{job}")
 }
 
 fn clean_name(name: &str) -> String {
