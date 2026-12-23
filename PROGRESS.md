@@ -26,7 +26,8 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] Many copies on one plate: a 100-copy project goes to the slicer as one project with its layout kept, and the preview shows all 100 in place. Needs device test: a real OrcaSlicer run on the PC (these tests use a stand-in script)
 
 ## 4. Model sites (p1s-explore)
-- [ ] Check search and downloads on each site and fix what's broken
+- [x] Search pages checked live on Dec 23 in a browser or by fetch: Printables, MakerWorld, Thangs and STLFinder show results for the app's search links. Needs device test: Thingiverse (its API needs your key), Cults3D, MyMiniFactory, GrabCAD, CGTrader, Sketchfab, Creality Cloud and Yeggi turned this environment's requests away, so only the in-app browser on the iPad can check them
+- [x] Downloads: the in-app browser's download rules read through; the 3MF format's registered file type was missing from what counts as a model, so such downloads were refused (fixed, test in p1s-ffi/tests/explore.rs). Needs device test: an actual download from each site, since several need a sign-in
 
 ## 5. Then
 - [ ] Improve print failure detection (p1s-watch)
@@ -39,3 +40,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: made `wake_recovers_a_link_that_died_silently` wait out a report already in flight (flaky under load).
 - Dec 23: item 1 done: 6 bugs fixed across connection, uploads, queue and conversion, each with a test.
 - Dec 23: item 3 done: 9 slicer tests; 4 more bugs fixed (cut-off STL, unchecked meshes to the slicer, greedy tray matching, silent one-colour prints).
+- Dec 23: item 4 done as far as this environment reaches; 8 sites need a check on the iPad.

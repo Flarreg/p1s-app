@@ -180,6 +180,7 @@ pub fn explore_is_model_download(file_name: String, mime_type: Option<String>) -
                 | "model/x.stl-binary"
                 | "model/x.stl-ascii"
                 | "model/3mf"
+                | "application/vnd.ms-package.3dmanufacturing-3dmodel+xml"
                 | "model/obj"
                 | "model/step"
                 | "model/gltf-binary"

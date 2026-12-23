@@ -12,7 +12,7 @@ use p1s_ffi::*;
 use p1s_mock::{MockConfig, MockPrinter};
 
 const TV: &str = "https://tv.test";
-const STL: &[u8] = b"solid clip\n facet normal 0 0 1\n outer loop\n endloop\n endfacet\nendsolid\n";
+const STL: &[u8] = b"solid clip\n facet normal 0 0 1\n outer loop\n vertex 0 0 0\n vertex 20 0 0\n vertex 0 20 0\n endloop\n endfacet\nendsolid\n";
 
 fn sliced(printer: &str) -> Vec<u8> {
     let info = format!(
@@ -363,6 +363,11 @@ async fn warnings_and_missing_setup_are_reported() {
         Some("Printables".into())
     );
     assert!(explore_is_model_download("x.STL".into(), None));
+    // The 3MF format's own registered type, which some sites send.
+    assert!(explore_is_model_download(
+        "download".into(),
+        Some("application/vnd.ms-package.3dmanufacturing-3dmodel+xml".into())
+    ));
     assert!(explore_is_model_download("download".into(), Some("model/3mf".into())));
     assert!(explore_is_model_download("part.glb".into(), None));
     assert!(explore_is_model_download("parts.tar.gz".into(), None));
