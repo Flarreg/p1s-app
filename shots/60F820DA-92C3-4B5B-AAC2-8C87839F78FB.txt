@@ -1,0 +1,5 @@
+Query chain:
+ →Find: Target Application 'app.p1s.control'
+  ↪︎Find: Descendants matching type Any
+    ↪︎Find: Elements matching predicate '"gate.next" IN identifiers'
+      ↪︎Find: First Match
