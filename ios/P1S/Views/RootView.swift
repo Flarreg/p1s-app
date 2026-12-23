@@ -13,8 +13,6 @@ struct RootView: View {
     @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
     @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
     @State private var dropTargeted = false
-    /// Screens kept built, oldest first; the current one is last.
-    @State private var kept: [Router.Section] = []
     /// Shown unless the person hides it with the sidebar button. CAD used to
     /// hide it by itself, but that animated the whole split view in and out
     /// on every visit (the slowest part of opening CAD and of leaving it),
@@ -30,71 +28,23 @@ struct RootView: View {
         Router.Section.visible(order: sidebarOrder, hidden: sidebarHidden)
     }
 
-    /// The screen beside the sidebar. The last few screens visited stay
-    /// built, hidden, so going back to one is one frame instead of a fresh
-    /// build (and keeps its scroll position and any page opened in it), the
-    /// way chat apps keep recent conversations ready.
+    /// The screen beside the sidebar: one navigation stack showing the
+    /// current screen. Round 8 kept the last 3 screens built in a ZStack,
+    /// but each hidden stack still pushed its title and toolbar to the one
+    /// bar of the split view's detail column; the bar re-measured them in a
+    /// loop (main thread 100% busy, wrong titles), so only one is built.
     private var detailColumn: some View {
-        let current = router.section ?? .dashboard
-        let shown = kept.contains(current) ? kept : kept + [current]
-        return ZStack {
-            ForEach(shown, id: \.self) { section in
-                let active = section == current
-                screenStack(section)
-                    .opacity(active ? 1 : 0)
-                    .allowsHitTesting(active)
-                    .accessibilityHidden(!active)
-                    // CAD and Library have keyboard shortcuts (letters in a
-                    // sketch, ⌘⌫ to remove models) that must not fire from
-                    // behind another screen. Only they are disabled while
-                    // hidden: disabling a screen redraws every control in it.
-                    .disabled(!active && Self.hasShortcuts.contains(section))
-                    .zIndex(active ? 1 : 0)
-                    .environment(\.screenActive, active)
-            }
-        }
-        // No fade between screens, as in Settings and Files: a fade keeps
-        // the old screen drawing while the new one is built, and stuttered
-        // on a busy first frame.
-        .onChange(of: router.section, initial: true) { _, section in
-            let now = section ?? .dashboard
-            let wasKept = kept.contains(now)
-            var list = kept.filter { $0 != now && Self.keepable.contains($0) }
-            list.append(now)
-            // The current screen plus the last two keepable ones before it.
-            while list.filter({ $0 != now }).count > 2, let i = list.firstIndex(where: { $0 != now }) {
-                list.remove(at: i)
-            }
-            kept = list
-            // A switch back to a kept screen is timed here; a new build is
-            // timed by its own onAppear.
-            if wasKept, Perf.enabled {
-                let since = router.sectionChangedAt
-                Task { @MainActor in
-                    let ms = (CACurrentMediaTime() - since) * 1000
-                    if since > 0, ms < 5000 { Perf.shared.add("screen.\(now.rawValue)", ms) }
-                }
-            }
-        }
-    }
-
-    /// Screens that can stay built while hidden: none of them streams the
-    /// camera, holds a file waiting to print or lists the SD card, which
-    /// must be read fresh on each visit.
-    private static let keepable: Set<Router.Section> = [.dashboard, .controls, .device, .explore, .library, .cad, .queue]
-    private static let hasShortcuts: Set<Router.Section> = [.library, .cad]
-
-    private func screenStack(_ section: Router.Section) -> some View {
         NavigationStack {
-            detail(for: section)
+            detail(for: router.section ?? .dashboard)
                 // Every top-level screen opens with the same large title,
                 // on a cold launch as much as after a switch.
                 .navigationBarTitleDisplayMode(.large)
+                .id(router.section)
                 .onAppear {
                     // The next turn of the run loop is after the first
                     // layout, close to the first frame.
                     guard Perf.enabled else { return }
-                    let key = "screen.\(section.rawValue)"
+                    let key = "screen.\((router.section ?? .dashboard).rawValue)"
                     let since = router.sectionChangedAt
                     Task { @MainActor in
                         let ms = (CACurrentMediaTime() - since) * 1000
@@ -102,6 +52,9 @@ struct RootView: View {
                     }
                 }
         }
+        // No fade between screens, as in Settings and Files: a fade keeps
+        // the old screen drawing while the new one is built, and stuttered
+        // on a busy first frame.
     }
 
     /// The screens with what sits over them: the palette, banners, the
