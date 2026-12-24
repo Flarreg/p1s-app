@@ -91,6 +91,11 @@ private struct AttentionSection: View {
                 // The same hold-to-stop as the Dashboard's critical card, so
                 // a critical alert never shows here without a way to stop.
                 if alerts.contains(where: { $0.level == .critical }) {
+                    // The controls the fix steps name ("Bed off below").
+                    if alerts.contains(where: { $0.level == .critical && ($0.origin == .printer || $0.origin == .demo) }) {
+                        WarningControls()
+                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    }
                     EmergencyStopPanel()
                 }
             } header: {
@@ -106,7 +111,7 @@ private struct AttentionSection: View {
 
     private func footer(_ alerts: [IssueAlert]) -> String {
         if alerts.contains(where: { $0.level == .critical }) {
-            return "Until what's red is fixed, starting a print takes three confirmations. Fixing it lifts this by itself."
+            return AlertCenter.gateRule
         }
         if alerts.contains(where: { $0.level == .serious }) {
             return "Starting a print asks you once first."

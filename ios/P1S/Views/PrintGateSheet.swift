@@ -93,7 +93,9 @@ struct PrintGateSheet: View {
         .task(id: step) {
             // Step 1 has no wait; steps 2 and 3 of a critical gate do.
             guard request.critical, step > 1 else { secondsLeft = 0; return }
-            secondsLeft = Self.wait
+            // Already set by the button that moved here, so the wait shows
+            // in the step's first frame.
+            if secondsLeft == 0 { secondsLeft = Self.wait }
             while secondsLeft > 0 {
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
@@ -144,11 +146,14 @@ struct PrintGateSheet: View {
             subtitle: "Until this is fixed, printing takes three confirmations. Here's what's wrong and how to fix it."
         ) {
             ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
+            if request.alerts.contains(where: { $0.origin == .printer || $0.origin == .demo }) {
+                WarningControls()
+            }
         } actions: {
             // The safe choice is the big one. No button takes Return,
             // so nothing goes through by reflex (Escape still cancels).
             dontPrintButton
-            Button { step = 2 } label: {
+            Button { secondsLeft = Self.wait; step = 2 } label: {
                 Text("Print anyway…").frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -162,7 +167,7 @@ struct PrintGateSheet: View {
     private var criticalSecond: some View {
         WarningScreen(
             kind: "Step 2 of 3: what can happen",
-            icon: "exclamationmark.triangle.fill",
+            icon: "exclamationmark.octagon.fill",
             title: "Printing now can break your printer",
             subtitle: "Here's what it can cost you if this goes wrong."
         ) {
@@ -186,7 +191,7 @@ struct PrintGateSheet: View {
         } actions: {
             if secondsLeft > 0 { WaitBar(secondsLeft: secondsLeft, total: Self.wait) }
             dontPrintButton
-            Button(role: .destructive) { step = 3 } label: {
+            Button(role: .destructive) { secondsLeft = Self.wait; step = 3 } label: {
                 // The count is on the button too, so waiting and ready
                 // never look alike.
                 Text(secondsLeft > 0 ? "I understand the risk (\(secondsLeft))" : "I understand the risk")
@@ -228,16 +233,6 @@ struct PrintGateSheet: View {
                 Text("Final chance").font(.largeTitle.weight(.bold))
             }
             Spacer(minLength: 12)
-            // The way out sits in the fixed header, so the keyboard can
-            // never cover it.
-            Button { AlertCenter.shared.answer(false) } label: {
-                Text("Don't print").padding(.horizontal, 6).padding(.vertical, 4)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.white)
-            .keyboardShortcut(.cancelAction)
-            .foregroundStyle(Color(red: 0.62, green: 0.05, blue: 0.06))
-            .accessibilityIdentifier("gate.cancel")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 24)
@@ -254,7 +249,7 @@ struct PrintGateSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("To print anyway, type \(Text("\(Self.phrase)").bold()) below.")
-                    TextField("", text: $typed, prompt: Text(Self.phrase).foregroundStyle(Color.white.opacity(0.45)))
+                    TextField("", text: $typed, prompt: Text("Type the two words here").foregroundStyle(Color.white.opacity(0.45)))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.done)
@@ -285,11 +280,25 @@ struct PrintGateSheet: View {
         // Pinned to the bottom edge, which rides up with the keyboard, so
         // the hold is always in sight.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HoldToOverride(label: overrideLabel,
-                           waiting: secondsLeft,
-                           locked: !typedOK) {
-                AlertCenter.shared.overrode(request.alerts)
-                AlertCenter.shared.answer(true)
+            // The way out first and biggest, in the same place as on steps
+            // 1 and 2. The bar rides up with the keyboard, so it's always
+            // in sight.
+            VStack(spacing: 10) {
+                Button { AlertCenter.shared.answer(false) } label: {
+                    Text("Don't print").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(.white)
+                .foregroundStyle(Color.finalWarning)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("gate.cancel")
+                HoldToOverride(label: overrideLabel,
+                               waiting: secondsLeft,
+                               locked: !typedOK) {
+                    AlertCenter.shared.overrode(request.alerts)
+                    AlertCenter.shared.answer(true)
+                }
             }
             .foregroundStyle(.white)
             .frame(maxWidth: 620)
@@ -297,11 +306,11 @@ struct PrintGateSheet: View {
             .padding(.top, 12)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity)
-            .background(Color(red: 0.62, green: 0.05, blue: 0.06))
+            .background(Color.finalWarning)
         }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .background(Color(red: 0.62, green: 0.05, blue: 0.06).ignoresSafeArea())
+        .background(Color.finalWarning.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
     }
 
@@ -394,14 +403,17 @@ private struct HoldToOverride: View {
             .font(.body.weight(.semibold))
             .monospacedDigit()
             .multilineTextAlignment(.center)
-            .foregroundStyle(ready ? Color.white : Color.white.opacity(0.55))
+            .foregroundStyle(ready ? Color.finalWarning : Color.white.opacity(0.7))
             .frame(maxWidth: .infinity, minHeight: 50)
             .padding(.horizontal, 12)
             .background {
                 GeometryReader { geo in
+                    // Locked: a dim outline. Ready: solid white. Held: a red
+                    // bar fills it from the left over the two seconds.
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.25))
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.35))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(ready ? Color.white : Color.black.opacity(0.25))
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.finalWarning.opacity(0.3))
                             .frame(width: geo.size.width * progress)
                     }
                 }
@@ -468,4 +480,9 @@ private struct GateNextStyle: ButtonStyle {
             )
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
+}
+
+extension Color {
+    /// The deep red of the gate's final step.
+    static let finalWarning = Color(red: 0.62, green: 0.05, blue: 0.06)
 }

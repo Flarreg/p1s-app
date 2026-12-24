@@ -53,12 +53,25 @@ struct PlaygroundStart: View {
     @State private var confirm = false
 
     var body: some View {
-        Button { confirm = true } label: {
-            Text(title).frame(maxWidth: .infinity)
-        }
-            .buttonStyle(.borderedProminent)
+        let canStart = enabled && model.playgroundReady && !runner.running
+        VStack(spacing: 6) {
+            Group {
+                // Not ready: a grey button that still reads on the dark bar
+                // (a disabled filled one was nearly invisible), and why.
+                if canStart {
+                    Button { confirm = true } label: { Text(title).frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button { confirm = true } label: { Text(title).frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                        .disabled(true)
+                }
+            }
             .controlSize(.large)
-            .disabled(!enabled || !model.playgroundReady || runner.running)
+            if !canStart, let why = runner.running ? "Running. Stop is at the bottom of the screen." : model.playgroundBlocker {
+                Text(why).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
             .confirmationDialog("\(title)?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Start") { runner.run(title, model: model, steps: steps()) }
             } message: {

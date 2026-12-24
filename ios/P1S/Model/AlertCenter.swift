@@ -14,6 +14,10 @@ import Observation
 final class AlertCenter {
     static let shared = AlertCenter()
 
+    /// The one way the app says what a critical problem does to printing,
+    /// so the warning, the Dashboard and Device all say it alike.
+    static let gateRule = "Until it's fixed, starting a print takes three confirmations."
+
     /// Set at launch; status is read from here.
     weak var printer: PrinterModel?
 
@@ -99,7 +103,7 @@ final class AlertCenter {
                            steps: [nozzle ? "Open Controls and tap Nozzle, then Turn off." : "Open Controls and tap Bed, then Turn off.",
                                    "Or start the print you heated it for."],
                            fixedWhen: "The heater shows Off on the Dashboard, and this note goes away.",
-                           goTo: .controls)]
+                           goTo: .controls, codeNote: "")]
     }
     @ObservationIgnored private var memo: (inputs: Inputs, alerts: [IssueAlert])?
 

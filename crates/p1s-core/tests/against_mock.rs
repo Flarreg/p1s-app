@@ -389,3 +389,31 @@ async fn wake_skips_the_backoff_wait() {
     );
     drop(m2);
 }
+
+/// What the critical warning's controls send: both heaters off and every
+/// fan at full, against the fake printer.
+#[tokio::test]
+async fn warning_controls_turn_heaters_off_and_fans_up() {
+    let m = mock().await;
+    let p = connected(&m).await;
+    p.command(Command::SetNozzleTemp(220)).await.unwrap();
+    p.command(Command::SetBedTemp(60)).await.unwrap();
+    wait_until(&p, "heaters on", |s| {
+        s.nozzle_target == Some(220.0) && s.bed_target == Some(60.0)
+    })
+    .await;
+
+    assert_eq!(p.command(Command::SetNozzleTemp(0)).await.unwrap(), Outcome::Confirmed);
+    assert_eq!(p.command(Command::SetBedTemp(0)).await.unwrap(), Outcome::Confirmed);
+    for fan in [p1s_core::Fan::Part, p1s_core::Fan::Aux, p1s_core::Fan::Chamber] {
+        p.command(Command::SetFan(fan, 100)).await.unwrap();
+    }
+    wait_until(&p, "heaters off", |s| {
+        s.nozzle_target == Some(0.0) && s.bed_target == Some(0.0)
+    })
+    .await;
+    wait_until(&p, "fans at full", |s| {
+        s.part_fan_percent == Some(100) && s.aux_fan_percent == Some(100) && s.chamber_fan_percent == Some(100)
+    })
+    .await;
+}

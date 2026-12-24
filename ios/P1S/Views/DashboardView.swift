@@ -254,7 +254,7 @@ private struct JobHeader: View {
                         Button("Start a print", systemImage: "play.fill") { router.section = .print }
                             .primaryActionStyle()
                         if held {
-                            Text("Takes three confirmations until the problem above is fixed")
+                            Text(AlertCenter.gateRule)
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -457,14 +457,14 @@ private struct ConditionsPanel: View {
                     ForEach(options, id: \.1) { name, celsius in
                         Text("\(Format.temp(Float(celsius))) for \(name)").tag(Optional(celsius))
                     }
+                    // In the picker, like the fans' Off, so an idle heater
+                    // shows its check too.
+                    Label("Off", systemImage: "power").tag(Optional(UInt16(0)))
                 }
                 .pickerStyle(.inline)
-                // Always listed, like the fans' Off, and greyed while it's off.
-                Button("Turn off", systemImage: "power") { request(which, 0) }
-                    .disabled((target ?? 0) == 0)
             }
             Divider()
-            Button("Set another in Controls…", systemImage: "slider.horizontal.3") { router.section = .controls }
+            Button("More in Controls…", systemImage: "slider.horizontal.3") { router.section = .controls }
         } label: {
             temperature(title, icon: nozzle ? "flame" : "square.stack.3d.down.forward",
                         nozzle ? status.nozzleTemp : status.bedTemp, target: target, tappable: true)
@@ -525,7 +525,7 @@ private struct ConditionsPanel: View {
             }
             .pickerStyle(.inline)
             Divider()
-            Button("Set another in Controls…", systemImage: "slider.horizontal.3") { router.section = .controls }
+            Button("More in Controls…", systemImage: "slider.horizontal.3") { router.section = .controls }
         } label: {
             ReadingRow(title: title, icon: icon, value: Format.percent(value),
                        numeric: value.map(Double.init), tappable: true)

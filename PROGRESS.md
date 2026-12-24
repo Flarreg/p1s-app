@@ -77,3 +77,13 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 24: PrintDeck-dec24-round10.ipa built from d77d377; full dark-mode FullTourTests passed on a Mac (after GitHub dropped two runs waiting for a Mac).
 - Dec 24: small speed items from round 10: timelapse dates reuse two formatters instead of making one per date; Library file-type badges use a plain fill instead of a blur per tile.
 - Dec 24 ~04:30Z: the build of 4a8276c was dropped twice by GitHub (no Mac runner within 15 min); re-queued. The two changes are small (a formatter and a badge fill) and syntax-checked.
+
+## Round 11 (from docs/review-round10.md and your Dec 24 feedback)
+- [x] Emergency stop pinned with the warning's bottom buttons (landscape hid it)
+- [x] One sentence for the three-confirmations rule (warning, Dashboard, Device)
+- [x] Critical faults: Bambu's own fix steps for 0300-0100-0001-0001/0002 (bed heater), 0300-0100-0001-0006 (bed sensor), 0300-0200-0001-0001 (nozzle heater short), 0300-0200-0001-0003 (nozzle overheat), 0300-0200-0001-0007 (nozzle sensor open), 0300-0300-0001-0001 (hotend fan). Other codes get safe steps for their part, never a look-it-up step; the code is small print. Test checks no step says look up.
+- [x] Controls on the warning, Device and print-gate step 1: live temps with Nozzle off and Bed off, Pause and Stop (Stop asks first), Fans to full. Fake-printer test of those commands.
+- [x] Print gate: one icon on all steps, Don't print at the bottom on step 3 too, wait shown from the step's first frame, typing box hint isn't the answer, hold button solid when ready with a fill while held
+- [x] Playground: disabled start buttons readable, with the reason under them
+- [x] Dashboard heater menu: Off in the picker so it shows a check; "More in Controls…"
+- Not done: codes whose Bambu page couldn't be read (left to safe part steps, see the review notes); light-mode and Speed grading wait on a free Mac.

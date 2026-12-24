@@ -338,6 +338,14 @@ private struct PlaygroundReadiness: View {
 
 extension PrinterModel {
     var playgroundReady: Bool { isConnected && status?.jobActive != true && homed }
+
+    /// Why Playground can't move the printer yet, in a line; nil when it can.
+    var playgroundBlocker: String? {
+        if !isConnected { return "Connect to the printer first." }
+        if status?.jobActive == true { return "Wait for the print to finish first." }
+        if !homed { return "Home the printer first, on the Playground screen." }
+        return nil
+    }
 }
 
 /// The 256 × 256 mm bed from above, with a path on it. Y points to the back.

@@ -54,6 +54,8 @@ pub struct IssueAlert {
     pub fixed_when: String,
     /// The screen in the app where the fix starts, for a button there.
     pub go_to: Option<AlertPlace>,
+    /// Small print under the steps, such as the printer's fault code.
+    pub code_note: String,
 }
 
 /// A screen in the app a fix can start on.
@@ -81,49 +83,138 @@ fn hms_search(code: &str) -> String {
     code.replace('_', "-")
 }
 
-/// Steps for a fault the printer reports, by the part it names. Bambu's own
-/// page for each code has that code's exact steps; these are the safe
-/// first moves for the part, then where to find that page.
+/// What Bambu's own page for a code says is wrong, and its fix, in our
+/// words. Only codes whose page was read and that page (or the P1 guide it
+/// points to) gives steps for; checked Dec 24, 2026 against
+/// wiki.bambulab.com/en/x1/troubleshooting/hmscode/<code>, which Bambu
+/// says covers the P1 series too. Steps the person can't do safely at home
+/// (mains wiring, soldering) are left to Bambu's support, and the steps
+/// say so.
+fn hms_known(code: &str) -> Option<(&'static str, &'static [&'static str])> {
+    // Power off and unplug, and let it cool: every hardware step starts
+    // there, as Bambu's pages do.
+    Some(match code {
+        // "The heatbed temperature is abnormal; the heater may be short
+        // circuit / open circuit, or the thermal switch may be open." The
+        // code pages give no steps; Bambu's P1 guide for a bed that won't
+        // heat covers the checks.
+        "0300_0100_0001_0001" | "0300_0100_0001_0002" => (
+            "The bed's heater reads as shorted or broken, so the printer can't heat the bed safely.",
+            &[
+                "Turn the bed heater off with Bed off below, and stop the print if one is running.",
+                "Switch the printer off at the power switch on its back and unplug it. The bed runs on mains power.",
+                "Take off the back panel and check the bed's power cable and the cable from the mainboard to the power board are pushed fully in.",
+                "Plug in and switch on. If the fault comes back, the bed or its power board needs checking or replacing: contact Bambu Lab support before printing again.",
+            ],
+        ),
+        // "The heatbed temperature is abnormal; the sensor may have a short
+        // circuit." The page only says to power off first.
+        "0300_0100_0001_0006" => (
+            "The bed's temperature sensor reads as shorted, so the printer can't tell how hot the bed is.",
+            &[
+                "Turn the bed heater off with Bed off below, and stop the print if one is running.",
+                "Switch the printer off at the power switch on its back and unplug it. The bed runs on mains power.",
+                "Contact Bambu Lab support with this code. Don't print until it's fixed: the bed could overheat with nothing to stop it.",
+            ],
+        ),
+        // "The nozzle temperature is abnormal, the heater may be short
+        // circuit."
+        "0300_0200_0001_0001" => (
+            "The nozzle's heater reads as shorted.",
+            &[
+                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.",
+                "Switch the printer off and unplug it. Let the nozzle cool for 10 minutes.",
+                "Take off the toolhead's front cover and look at the heater's two wires: the plastic on them shouldn't be torn, and they shouldn't touch.",
+                "Check the heater's plug sits square in its socket.",
+                "Plug in and switch on. If the fault comes back, the heater needs replacing: contact Bambu Lab support.",
+            ],
+        ),
+        // "The nozzle temperature is abnormal, the heater is over
+        // temperature."
+        "0300_0200_0001_0003" => (
+            "The nozzle got hotter than it should.",
+            &[
+                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.",
+                "Let the nozzle cool, then switch the printer off and unplug it.",
+                "Check the silicone sock on the hotend is on properly and not torn. Replace it if it is.",
+                "Take off the toolhead's front cover and unplug and replug the 10-pin plug, checking it for burn marks.",
+                "If the fault comes back, the heater, its sensor or the toolhead board needs replacing: contact Bambu Lab support.",
+            ],
+        ),
+        // "The nozzle temperature is abnormal, the sensor may be open
+        // circuit."
+        "0300_0200_0001_0007" => (
+            "The nozzle's temperature sensor reads as disconnected, so the printer can't tell how hot the nozzle is.",
+            &[
+                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.",
+                "Let the nozzle cool, then switch the printer off and unplug it.",
+                "Take off the toolhead's front cover and unplug and replug the sensor's cable.",
+                "Unplug and replug the 10-pin plug on the toolhead board, checking it for burn marks.",
+                "Plug in and switch on. If the fault comes back, the sensor or its wire is broken: contact Bambu Lab support.",
+            ],
+        ),
+        // "The speed of the hotend fan is too slow or stopped."
+        "0300_0300_0001_0001" => (
+            "The hotend fan is too slow or stopped, so heat can creep up and jam the hotend.",
+            &[
+                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running. The fan stops by itself below 50 °C (122 °F).",
+                "Take off the toolhead's front cover and spin the fan with a pen or screwdriver, never a finger. Take out any filament caught in it.",
+                "Unplug the fan's small 4-pin plug and push it back in firmly.",
+                "Unplug and replug the 10-pin plug on the toolhead board.",
+                "Heat the nozzle to 51 °C (124 °F) and check that the fan spins and the fault clears. If not, the fan or the toolhead board needs replacing: contact Bambu Lab support.",
+            ],
+        ),
+        _ => return None,
+    })
+}
+
+/// An HMS code as Bambu's help site searches for it: `0300-0100-0001-0001`.
+fn hms_code_note(code: &str) -> String {
+    format!("Printer code {}", hms_search(code))
+}
+
+/// Steps for a fault the printer reports. Codes Bambu documents get their
+/// own steps; any other code gets the safe moves for its part, all things
+/// the warning's own controls or the person can do now, and its code in
+/// small print.
 fn hms_steps(code: &str, level: AlertLevel) -> (Vec<String>, String, Option<AlertPlace>) {
-    let search = hms_search(code);
-    let lookup = format!(
-        "Look up the exact steps: on wiki.bambulab.com, open HMS and search for {search}. The printer's screen also shows a QR code that opens the same page."
-    );
     let fixed = "The printer stops reporting the fault, and this warning closes by itself.".to_string();
-    let mut module = code.split('_');
-    let (m, g) = (module.next().unwrap_or(""), module.next().unwrap_or(""));
+    if let Some((_, steps)) = hms_known(code) {
+        return (steps.iter().map(|s| s.to_string()).collect(), fixed, None);
+    }
+    let mut parts = code.split('_');
+    let (m, g) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let critical = level == AlertLevel::Critical;
     let steps: Vec<String> = match (m, g.get(..2).unwrap_or("")) {
         ("0300", "01") => vec![
-            "Turn the bed heater off: Controls, Bed, Turn off.".into(),
-            "Switch the printer off with the power switch on its back and leave the bed to cool for 10 minutes.".into(),
-            "Switch it back on. If the fault doesn't come back, it's fixed.".into(),
-            lookup,
-            "If it still shows, contact Bambu Lab support with a photo and the code. Don't print until they say it's safe.".into(),
+            "Turn the bed heater off with Bed off below, and stop the print if one is running.".into(),
+            "Switch the printer off at the power switch on its back and unplug it. The bed runs on mains power.".into(),
+            "Check the bed's power cable at the back is pushed fully in, then switch on again.".into(),
+            "If the fault comes back, contact Bambu Lab support with the code below. Don't print until it's fixed.".into(),
         ],
-        ("0300", "03") => vec![
-            "Turn the nozzle heater off: Controls, Nozzle, Turn off. The hotend fan stops by itself below 50 °C (122 °F).".into(),
-            "Pull off the toolhead's front cover and spin the fan with a pen or screwdriver, never a finger. Take out any filament caught in it.".into(),
-            "Unplug the fan's small 4-pin plug and push it back in firmly.".into(),
-            "Heat the nozzle to 51 °C (124 °F). The fan should start; if the fault clears, it's fixed.".into(),
-            lookup,
+        ("0300", "02") => vec![
+            "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.".into(),
+            "Let the nozzle cool, then switch the printer off and unplug it.".into(),
+            "Take off the toolhead's front cover and check the heater and sensor plugs sit square in their sockets.".into(),
+            "If the fault comes back, contact Bambu Lab support with the code below.".into(),
+        ],
+        ("0300", "03") | ("0300", "04") => vec![
+            "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.".into(),
+            "Take off the toolhead's front cover and spin the fans with a pen or screwdriver, never a finger. Take out any filament caught in them.".into(),
+            "Push each fan's plug back in firmly, then switch on again.".into(),
+            "If the fault comes back, contact Bambu Lab support with the code below.".into(),
         ],
         _ => vec![
-            if level == AlertLevel::Critical {
-                "Stop any print and turn the heaters off: Controls, Nozzle and Bed, Turn off.".into()
+            if critical {
+                "Stop the print with Stop print below, and turn both heaters off.".into()
             } else {
                 "Finish or pause what's printing.".into()
             },
             "Switch the printer off with the power switch on its back, wait a minute, and switch it on again.".into(),
-            lookup,
-            "If it comes back after the steps on that page, contact Bambu Lab support with the code.".into(),
+            "If the fault comes back, contact Bambu Lab support with the code below. Don't print until they say it's safe.".into(),
         ],
     };
-    let place = match (m, g.get(..2).unwrap_or("")) {
-        ("0300", "01") | ("0300", "03") => Some(AlertPlace::Controls),
-        _ if level == AlertLevel::Critical => Some(AlertPlace::Controls),
-        _ => None,
-    };
-    (steps, fixed, place)
+    (steps, fixed, if critical { None } else { Some(AlertPlace::Controls) })
 }
 
 /// One maintenance job from the app's log.
@@ -198,6 +289,7 @@ fn alert(
         steps: Vec::new(),
         fixed_when: String::new(),
         go_to: None,
+        code_note: String::new(),
     }
 }
 
@@ -246,9 +338,11 @@ pub fn evaluate_alerts(
                 level,
                 Printer,
                 name,
-                &format!(
-                    "The printer found a problem with {part}. This goes away by itself once it's fixed. Its code is {} on Bambu's help site.",
-                    hms_search(&a.code)
+                // What Bambu's page says, in plain words, when it has one;
+                // the code itself goes in the small print.
+                &hms_known(&a.code).map_or_else(
+                    || format!("The printer found a problem with {part}."),
+                    |(why, _)| why.to_string(),
                 ),
                 &match level {
                     Critical => {
@@ -259,13 +353,14 @@ pub fn evaluate_alerts(
                 },
                 // The code is already in the line above; saying it twice
                 // only made the card longer.
-                "Look this fault up on the printer's screen or its help page, and follow the steps there.",
+                "Turn the heaters off, then follow the steps on the warning.",
             ));
             let (steps, fixed, place) = hms_steps(&a.code, level);
             if let Some(last) = out.last_mut() {
                 last.steps = steps;
                 last.fixed_when = fixed;
                 last.go_to = place;
+                last.code_note = hms_code_note(&a.code);
             }
         }
 
@@ -674,15 +769,28 @@ mod step_tests {
         }];
         let mut all = evaluate_alerts(None, maint, t, demo);
         all.extend(spool_alerts(spools));
-        for code in ["0300_0100_0001_0001", "0300_0300_0001_0001", "0500_0300_0001_0002"] {
+        for code in [
+            "0300_0100_0001_0001",
+            "0300_0100_0001_0006",
+            "0300_0200_0001_0001",
+            "0300_0200_0001_0003",
+            "0300_0200_0001_0007",
+            "0300_0300_0001_0001",
+            "0300_0100_0001_0009",
+            "0500_0300_0001_0002",
+        ] {
             let (steps, fixed, _) = hms_steps(code, AlertLevel::Critical);
             assert!(steps.len() >= 3, "{code}");
-            assert!(
-                steps.iter().any(|s| s.contains(&code.replace('_', "-"))),
-                "{code} names its search"
-            );
+            // No step sends the person off to look the fix up.
+            assert!(steps.iter().all(|s| !s.to_lowercase().contains("look up")), "{code}");
             assert!(!fixed.is_empty());
         }
+        assert!(hms_known("0300_0200_0001_0007").is_some());
+        assert!(
+            hms_known("0300_0100_0001_0009").is_none(),
+            "no invented steps for an unread page"
+        );
+        assert_eq!(hms_code_note("0300_0200_0001_0007"), "Printer code 0300-0200-0001-0007");
         assert!(all.len() >= 3);
         for a in &all {
             assert!(a.steps.len() >= 2, "{}", a.id);

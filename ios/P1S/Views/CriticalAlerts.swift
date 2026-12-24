@@ -76,10 +76,18 @@ private struct CriticalAlertSheet: View {
             // The title already names a single problem, so its card doesn't.
             // With one problem, its screen is the big button at the bottom.
             ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: !one, go: one ? nil : go) }
-            EmergencyStopPanel()
-            Text("Until this is fixed, starting a print takes three confirmations. That lifts by itself once it's fixed.")
+            // The steps say "Bed off below" and the like: the controls they
+            // need are here, so fixing it never means leaving the warning.
+            if alerts.contains(where: { $0.origin == .printer || $0.origin == .demo }) {
+                WarningControls()
+            }
+            Text(AlertCenter.gateRule)
                 .font(.footnote).foregroundStyle(.secondary)
         } actions: {
+            // Pinned with the buttons, so it's on screen however long the
+            // steps above are (in landscape they pushed it out of sight).
+            EmergencyStopPanel()
+                .padding(.bottom, 4)
             // Only the emergency stop is red; fixing it is the calm way out.
             if one, let place = alerts[0].goTo {
                 Button { go(place) } label: {
@@ -391,6 +399,12 @@ struct FixSteps: View {
                 }
                 .padding(.top, 4)
             }
+            if !alert.codeNote.isEmpty {
+                Text(alert.codeNote)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
             if let place = alert.goTo, let go {
                 Button {
                     go(place)
@@ -436,6 +450,117 @@ extension Router {
             showMaintenance = true
         case .sdCard: section = .files
         case .settings: section = .settings
+        }
+    }
+}
+
+/// The printer's controls a critical fault needs at once, on the warning
+/// itself: live temperatures with each heater's off switch, pause or stop
+/// for a running print, and the fans at full to cool down.
+struct WarningControls: View {
+    @Environment(PrinterModel.self) private var model
+    @State private var confirmStop = false
+
+    var body: some View {
+        let s = model.status
+        let connected = model.isConnected
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Printer controls").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            heater("Nozzle", icon: "flame", now: s?.nozzleTemp, target: s?.nozzleTarget, key: "nozzle") {
+                try await $0.setNozzleTemp(celsius: 0)
+            }
+            heater("Bed", icon: "square.stack.3d.down.forward", now: s?.bedTemp, target: s?.bedTarget, key: "bed") {
+                try await $0.setBedTemp(celsius: 0)
+            }
+            HStack(spacing: 10) {
+                if s?.jobActive == true {
+                    if s?.state == .paused {
+                        Button {
+                            confirmStop = true
+                        } label: {
+                            Label("Stop print", systemImage: "stop.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.statusRed)
+                    } else {
+                        Button {
+                            model.perform("Pause", success: "Paused") { try await $0.pause() }
+                        } label: {
+                            Label(model.pending == "Pause" ? "Pausing…" : "Pause print", systemImage: "pause.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.pending != nil)
+                        Button {
+                            confirmStop = true
+                        } label: {
+                            Label("Stop print", systemImage: "stop.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.statusRed)
+                    }
+                }
+                Button {
+                    for fan in [FanKind.part, .aux, .chamber] {
+                        model.perform("Fans to full", key: "fan.\(fan)") { try await $0.setFan(fan: fan, percent: 100) }
+                    }
+                } label: {
+                    Label("Fans to full", systemImage: "fan").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint("Runs the part, aux and chamber fans at full to cool the printer")
+            }
+            .controlSize(.large)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .disabled(!connected)
+        .overlay(alignment: .bottomLeading) {
+            if !connected {
+                Text("Not connected to the printer, so these can't be sent.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .padding(16)
+            }
+        }
+        .confirmationDialog("Stop this print?", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("Stop print", role: .destructive) {
+                model.perform("Stop", success: "Print stopped") { try await $0.stop() }
+            }
+        } message: {
+            Text("The job is canceled and can't be resumed.")
+        }
+    }
+
+    /// A heater's live temperature, its target, and its off switch.
+    private func heater(_ title: String, icon: String, now: Float?, target: Float?, key: String,
+                        off: @escaping (PrinterSession) async throws -> CommandResult) -> some View {
+        let on = (target ?? 0) > 0
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 22)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    Text(on ? "\(Format.temp(now)) heating to \(Format.temp(target))" : "\(Format.temp(now)), heater off")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+                Spacer(minLength: 12)
+                Button {
+                    model.perform("\(title) off", key: key, off)
+                } label: {
+                    Text("\(title) off").frame(minWidth: 96)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.statusRed)
+                .disabled(!on)
+                .accessibilityHint(on ? "Turns the \(title.lowercased()) heater off" : "The heater is already off")
+            }
+            if model.commandStates[key] != nil {
+                CommandStatus(key: key).padding(.leading, 32)
+            }
         }
     }
 }
