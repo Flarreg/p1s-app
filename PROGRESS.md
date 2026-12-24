@@ -99,3 +99,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - [ ] Sidebar selection look (9): left to the system; needs a look on a device
   - [ ] Margin drift and link styles (12, 15): need screen-by-screen work with pictures
   - Tour pictures now saved as they're taken (survive the 90-minute limit). Dark mode only from now on, as you asked.
+- Dec 24, 2:57 PM: dark tour of every screen passed (9 tests, 147 pictures, saved as taken). Jog pad Home button spelled out after the pictures showed an icon only. PrintDeck-dec24-round11b.ipa built from d6bca69. Round 11 review waits on the user's OK to start the reviewer.
