@@ -174,8 +174,8 @@ struct PrintGateSheet: View {
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.statusRed.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.statusRed.opacity(0.5), lineWidth: 1))
+                .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.statusRed.opacity(0.5), lineWidth: 1))
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("What a repair means").font(.headline)
@@ -350,7 +350,11 @@ private struct AlertConsequence: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.statusRed.opacity(alert.level == .critical ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // The same card as the full-screen warning's: a plain fill with an
+        // edge in the alert's colour.
+        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder((alert.level == .critical ? Color.statusRed : Color.statusOrange).opacity(0.5), lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 

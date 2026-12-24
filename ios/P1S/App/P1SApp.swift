@@ -63,6 +63,8 @@ struct P1SApp: App {
                 }
         }
         .commands {
+            // View › Show/Hide Sidebar (⌃⌘S), as system apps have.
+            SidebarCommands()
             // Edit › Undo and Redo: favourites, renames, removals and the queue.
             // On the CAD tab they step through the design's own history instead.
             CommandGroup(replacing: .undoRedo) {

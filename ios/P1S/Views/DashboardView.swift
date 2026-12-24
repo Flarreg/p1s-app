@@ -295,24 +295,28 @@ private struct JobHeader: View {
 /// The print path of the file printing now, following the printer's layer.
 private struct FollowPrintView: View {
     let job: PrinterModel.SentJob
-    @Environment(PrinterModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// Copied from the status by `LayerTracker`, so this view redraws when
+    /// the layer changes, not on every report (temperatures, fans…).
+    @State private var layer: UInt32?
+    @State private var total: UInt32?
 
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
                 ModelPreview(source: job.source, name: job.name, height: geo.size.height,
-                             allowsFullScreen: false, initialMode: .layers, liveLayer: model.status?.layer)
+                             allowsFullScreen: false, initialMode: .layers, liveLayer: layer)
             }
             .padding()
             .screenBackground()
+            .background { LayerTracker(layer: $layer, total: $total) }
             .navigationTitle(job.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text(job.name).font(.headline).lineLimit(1)
-                        if let layer = model.status?.layer, let total = model.status?.totalLayers, total > 0 {
+                        if let layer, let total, total > 0 {
                             Text("Printing layer \(layer) of \(total)")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -323,6 +327,19 @@ private struct FollowPrintView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+    }
+}
+
+/// Reads the live status on its own, and passes on only the layer.
+private struct LayerTracker: View {
+    @Environment(PrinterModel.self) private var model
+    @Binding var layer: UInt32?
+    @Binding var total: UInt32?
+
+    var body: some View {
+        Color.clear
+            .onChange(of: model.status?.layer, initial: true) { _, now in if layer != now { layer = now } }
+            .onChange(of: model.status?.totalLayers, initial: true) { _, now in if total != now { total = now } }
     }
 }
 

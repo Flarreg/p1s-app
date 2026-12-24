@@ -64,12 +64,13 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] 5 No grey slab under bottom buttons; visible Close (Polish)
 - [x] 6 Dark red text and emergency stop contrast (Accessibility)
 - [x] 7 Even gate button heights (Layout)
-- [ ] 8 Menu commands not tied to the section; Show/Hide Sidebar (Speed, Navigation)
-- [ ] 9 Follow-print view not redrawn by every report (Speed)
+- [ ] 8 Menu commands not tied to the section; Show/Hide Sidebar (Speed, Navigation). Show/Hide Sidebar added; the commands change waits until its cost is measured.
+- [x] 9 Follow-print view not redrawn by every report (Speed)
 - [x] 10 Playground icon without sparkles (Polish)
 - [x] 11 Progress on Pause/Resume/Stop; sending line for heater and fan picks (Feedback)
-- [ ] 12 One alert card style; statusRed (Layout)
+- [x] 12 One alert card style; statusRed (Layout)
 - [x] 13 Device offline: only printer parts disabled, with the reason (Empty states)
 - [x] 14 Try again on Library and Print errors; red for errors (Empty states)
 - [x] 15 Wording fixes (Wording)
 - Dec 24, batch 1 of the round 10 list done (items 1-7, 10, 11, 13-15); 8, 9 and 12 left. Needs device test (screens).
+- Dec 24, batch 2: follow-print view redraws only on a new layer; one alert card style across the warning, gate steps and Device; View menu gets Show/Hide Sidebar.
