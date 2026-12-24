@@ -46,3 +46,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: kernel tests also pass on OpenCascade 7.9 (the iPad's version) in CI; that run found an inward shell thicker than half the part built a broken solid instead of failing, now refused.
 - Dec 23: PrintDeck-dec23.ipa built with everything above (4e65c23). A research helper's ranked list for the weakest review categories is in docs/research-round9.md.
 - Dec 23: printer readings of "nan" or "inf" are now dropped instead of shown as temperatures (bambu-proto, test).
+- Dec 24: from the research: History no longer builds the queue screen twice; sidebar scroll on a switch is no longer animated; light-mode orange moved to 0xAD5700 so serious alerts don't look red; Device's critical alerts get the hold-to-stop; white filament swatches get a 3.4:1 ring. Needs device test (screens).
