@@ -500,8 +500,11 @@ struct InlineError: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.statusOrange)
+            // Red, as error banners are; orange stays for "sort out before
+            // printing".
+            Image(systemName: "exclamationmark.octagon.fill")
+                .foregroundStyle(.statusRed)
+                .accessibilityHidden(true)
             Text(message).font(.callout)
             Spacer(minLength: 0)
             if let retry {

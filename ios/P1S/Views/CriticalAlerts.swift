@@ -93,10 +93,12 @@ private struct CriticalAlertSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+            // A plain text button under the main one: a grey pill on the
+            // dark page was nearly invisible.
             Button { dismiss() } label: {
-                Text("Close").frame(maxWidth: .infinity)
+                Text("Close").frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.borderless)
             .keyboardShortcut(.cancelAction)
             .accessibilityHint("The problem stays on the Dashboard and Device screens")
         }
@@ -293,13 +295,17 @@ extension Color {
         return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : lightColor })
     }
 
-    /// Red for warning text on light red: darker than system red in light
-    /// mode so it reads at 4.5:1, system red in dark mode.
+    /// Red for warning text: darker than system red in light mode, and
+    /// Apple's increased-contrast red (#FF6961) in dark mode, so it reads at
+    /// 4.5:1 or better on the dark cards (system red was 4.1:1 on #2C2C2E).
     static let dangerText = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? .systemRed
+            ? UIColor(red: 1.0, green: 0.412, blue: 0.380, alpha: 1)
             : UIColor(red: 0.70, green: 0.07, blue: 0.08, alpha: 1)
     })
+    /// The emergency stop's fill: deep red in both modes, so its white text
+    /// reads at 5.4:1 (system red under white was 3.4:1).
+    static let stopFill = Color(red: 0.843, green: 0.0, blue: 0.082)
 }
 
 /// Emergency stop as a press-and-hold: a second's hold, with the bar
@@ -319,7 +325,7 @@ private struct HoldToStop: View {
             .background {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.statusRed)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.stopFill)
                         RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.3))
                             .frame(width: geo.size.width * progress)
                     }
@@ -360,7 +366,6 @@ struct FixSteps: View {
     let alert: IssueAlert
     /// Opens the screen for `alert.goTo`. Nil leaves the button out.
     var go: ((AlertPlace) -> Void)?
-    @State private var showMaintenance = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -388,23 +393,13 @@ struct FixSteps: View {
             }
             if let place = alert.goTo, let go {
                 Button {
-                    if place == .maintenance { showMaintenance = true } else { go(place) }
+                    go(place)
                 } label: {
                     Label(Self.label(place), systemImage: Self.icon(place))
                 }
                 .buttonStyle(.bordered)
                 .padding(.top, 4)
                 .accessibilityHint("Goes to the screen where the fix starts")
-            }
-        }
-        .sheet(isPresented: $showMaintenance) {
-            NavigationStack {
-                MaintenanceView()
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showMaintenance = false }
-                        }
-                    }
             }
         }
     }
@@ -435,7 +430,10 @@ extension Router {
     func open(_ place: AlertPlace) {
         switch place {
         case .controls: section = .controls
-        case .device, .maintenance: section = .device
+        case .device: section = .device
+        case .maintenance:
+            section = .device
+            showMaintenance = true
         case .sdCard: section = .files
         case .settings: section = .settings
         }

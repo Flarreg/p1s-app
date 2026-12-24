@@ -191,6 +191,8 @@ final class Router {
     /// The model at the top of the Library grid, so a visit back opens
     /// where it was left. Not observed: only the grid reads it, once.
     @ObservationIgnored var libraryTopID: String?
+    /// Opens Maintenance on the Device screen, from a warning's button.
+    var showMaintenance = false
     /// A saved model to open on Library, from the command palette.
     var openModelID: String?
     /// Speed tests: `openModelID` value that opens the library's first model.

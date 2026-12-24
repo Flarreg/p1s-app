@@ -6,6 +6,7 @@ import SwiftUI
 /// under its device page.
 struct DeviceView: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
     @State private var editing: EditTarget?
 
     struct EditTarget: Identifiable {
@@ -15,17 +16,31 @@ struct DeviceView: View {
 
     var body: some View {
         let s = model.status
+        let offline = !model.isConnected
         Form {
-            AttentionSection()
-            AMSSection(status: s) { editing = EditTarget(tray: $0) }
-            PrintOptionsSection()
-            PrinterChecksSection(status: s)
-            NozzleSection(status: s)
-            CalibrationSection(status: s)
+            if offline {
+                // Say why the printer's settings are greyed; Maintenance,
+                // kept on this iPad, still works.
+                Section {
+                    Label("Not connected to the printer. Its settings show again once it reports. Maintenance still works.",
+                          systemImage: "wifi.slash")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Group {
+                AttentionSection()
+                AMSSection(status: s) { editing = EditTarget(tray: $0) }
+                PrintOptionsSection()
+                PrinterChecksSection(status: s)
+                NozzleSection(status: s)
+                CalibrationSection(status: s)
+            }
+            .disabled(offline)
             Section("More") {
                 NavigationLink { TimelapseListView() } label: {
                     Label("Timelapses", systemImage: "film.stack")
                 }
+                .disabled(offline)
                 NavigationLink { MaintenanceView() } label: {
                     HStack {
                         Label("Maintenance", systemImage: "wrench.adjustable")
@@ -39,13 +54,18 @@ struct DeviceView: View {
                 NavigationLink { FirmwareView() } label: {
                     Label("Firmware", systemImage: "cpu")
                 }
+                .disabled(offline)
             }
         }
         .formStyle(.grouped)
         .listSectionSpacing(24)
         .screenBackground()
         .navigationTitle("Device")
-        .disabled(!model.isConnected)
+        // A warning's "Open Maintenance" lands here and goes straight on.
+        .navigationDestination(isPresented: Binding(get: { router.showMaintenance },
+                                                    set: { router.showMaintenance = $0 })) {
+            MaintenanceView()
+        }
         .sheet(item: $editing) { target in
             FilamentEditor(tray: target.tray, active: s?.activeTray == target.tray.index)
         }

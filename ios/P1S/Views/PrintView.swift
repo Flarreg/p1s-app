@@ -120,7 +120,7 @@ struct PrintView: View {
                     .controlSize(.large)
             }
             if let error {
-                InlineError(message: error).frame(maxWidth: 480)
+                InlineError(message: error, retry: { showImporter = true }).frame(maxWidth: 480)
             }
         }
         .padding()
@@ -323,7 +323,7 @@ struct PrintView: View {
                     }
                 }
                 if let error {
-                    InlineError(message: error)
+                    InlineError(message: error, retry: { Task { await startPrint() } })
                 }
             }
             .padding(.horizontal, 20)

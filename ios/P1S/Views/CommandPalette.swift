@@ -250,7 +250,7 @@ struct CommandPalette: View {
             Task { await model.refresh() }
         })
         out.append(PaletteItem(id: "playground", title: "Playground", subtitle: "Draw, music, lithophanes and more",
-                               icon: "sparkles", keywords: "fun draw music lithophane image etch spirograph tilt",
+                               icon: "paintbrush.pointed", keywords: "fun draw music lithophane image etch spirograph tilt",
                                kind: .action) {
             router.showPlayground = true
         })

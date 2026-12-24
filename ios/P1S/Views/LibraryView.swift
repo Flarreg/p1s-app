@@ -32,7 +32,7 @@ struct LibraryView: View {
         @Bindable var library = library
         ScrollView {
             if let error = library.loadError {
-                InlineError(message: error).padding([.horizontal, .top])
+                InlineError(message: error, retry: { library.reload() }).padding([.horizontal, .top])
             }
             LazyVGrid(columns: columns, spacing: 24) {
                 ForEach(library.models, id: \.id) { model in

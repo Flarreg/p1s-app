@@ -18,7 +18,15 @@ struct HistoryView: View {
     enum Filter: String, CaseIterable, Identifiable {
         case all, finished, failed, cancelled
         var id: String { rawValue }
-        var title: String { rawValue.capitalized }
+        // US spelling, as the rows say ("Canceled").
+        var title: String {
+            switch self {
+            case .all: "All"
+            case .finished: "Finished"
+            case .failed: "Failed"
+            case .cancelled: "Canceled"
+            }
+        }
         func includes(_ outcome: PrintHistory.Entry.Outcome) -> Bool {
             switch self {
             case .all: true
@@ -29,7 +37,35 @@ struct HistoryView: View {
         }
     }
 
-    private var shown: [PrintHistory.Entry] {
+    /// What the filter and search keep, worked out when they or the
+    /// history change, not on every redraw (ticking a table row used to run
+    /// the whole search again).
+    @State private var shownList: [PrintHistory.Entry] = []
+    @State private var shownSummary: PrintHistory.Summary?
+    /// Bumped when `shownList` changes, for the animation.
+    @State private var shownRevision = 0
+
+    private struct ShownKey: Equatable {
+        var filter: Filter
+        var text: String
+        var chips: [SearchChip]
+        var entries: [PrintHistory.Entry]
+    }
+
+    private var shownKey: ShownKey {
+        ShownKey(filter: filter, text: query.text, chips: query.chips, entries: history.entries)
+    }
+
+    private func refreshShown() {
+        let list = computeShown()
+        if list != shownList || shownSummary == nil {
+            shownList = list
+            shownSummary = history.summary(of: list)
+            shownRevision += 1
+        }
+    }
+
+    private func computeShown() -> [PrintHistory.Entry] {
         let base = history.entries.filter { filter.includes($0.outcome) }
         guard !query.isEmpty else { return base }
         let items = base.map { e in
@@ -65,13 +101,13 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        let list = shown
+        let list = shownList
         Group {
             // A full-width iPad gets a sortable table, the way Files and Mail
             // lay out long lists; a narrow window keeps the grouped list.
             if sizeClass == .regular {
                 VStack(spacing: 0) {
-                    SummaryRow(summary: history.summary(of: list))
+                    SummaryRow(summary: shownSummary ?? history.summary(of: list))
                         .padding(.horizontal, 20)
                         .padding(.vertical, 12)
                     table(list)
@@ -97,7 +133,8 @@ struct HistoryView: View {
             }
         }
         .screenBackground()
-        .animation(.dsSpring, value: list.map(\.id))
+        .animation(.dsSpring, value: shownRevision)
+        .onChange(of: shownKey, initial: true) { refreshShown() }
         .smartSearchable($query, keys: Self.keys, values: Self.values, prompt: "Search prints",
                          when: !history.entries.isEmpty)
         .navigationTitle("History")
@@ -138,7 +175,7 @@ struct HistoryView: View {
     private func groupedList(_ list: [PrintHistory.Entry]) -> some View {
             List {
                 Section {
-                    SummaryRow(summary: history.summary(of: list))
+                    SummaryRow(summary: shownSummary ?? history.summary(of: list))
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))

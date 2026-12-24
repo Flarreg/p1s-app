@@ -118,7 +118,7 @@ struct PrintGateSheet: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
                 Button { AlertCenter.shared.answer(true) } label: {
-                    Text("Print anyway").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Text("Print anyway").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 Button("Don't print") { AlertCenter.shared.answer(false) }
@@ -126,6 +126,7 @@ struct PrintGateSheet: View {
                     .padding(.vertical, 4)
                     .keyboardShortcut(.cancelAction)
             }
+            .controlSize(.large)
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
             .background(.bar)
@@ -163,7 +164,7 @@ struct PrintGateSheet: View {
             kind: "Step 2 of 3: what can happen",
             icon: "exclamationmark.triangle.fill",
             title: "Printing now can break your printer",
-            subtitle: "This is what can happen if you print with this problem."
+            subtitle: "Here's what it can cost you if this goes wrong."
         ) {
             ForEach(request.alerts, id: \.id) { a in
                 VStack(alignment: .leading, spacing: 6) {
@@ -306,7 +307,7 @@ struct PrintGateSheet: View {
 
     private var dontPrintButton: some View {
         Button { AlertCenter.shared.answer(false) } label: {
-            Text("Don't print").frame(maxWidth: .infinity).padding(.vertical, 6)
+            Text("Don't print").frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .keyboardShortcut(.cancelAction)
@@ -329,7 +330,7 @@ private struct AlertConsequence: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: alert.level == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(alert.level == .critical ? .red : .statusOrange)
+                    .foregroundStyle(alert.level == .critical ? .statusRed : .statusOrange)
                     .accessibilityHidden(true)
                 Text(alert.title).font(.headline)
             }
@@ -454,10 +455,12 @@ private struct GateNextStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(ready ? Color.white : Color.secondary)
-            .padding(.vertical, 8)
+            // The same height and capsule as the large system button above
+            // it, so the two choices differ by colour, not size.
+            .frame(minHeight: 50)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(ready ? Color.statusRed : Color(uiColor: .tertiarySystemFill))
+                Capsule()
+                    .fill(ready ? Color.stopFill : Color(uiColor: .tertiarySystemFill))
             )
             .opacity(configuration.isPressed ? 0.8 : 1)
     }

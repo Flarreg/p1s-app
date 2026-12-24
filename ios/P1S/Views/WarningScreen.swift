@@ -57,7 +57,10 @@ struct WarningScreen<Content: View, Actions: View>: View {
                     .padding(.horizontal, 28)
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity)
-                    .background(.bar)
+                    // The page's own colour, not a grey bar: no slab under
+                    // the buttons when nothing scrolls, and text that does
+                    // scroll goes under them cleanly.
+                    .background(Color(uiColor: .systemBackground))
             }
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())

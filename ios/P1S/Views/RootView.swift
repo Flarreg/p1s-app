@@ -317,14 +317,14 @@ struct RootView: View {
     private func detail(for section: Router.Section) -> some View {
         switch section {
         case .dashboard: DashboardView()
-        case .camera: ShellFirst(title: "Camera") { CameraView() }
+        case .camera: ShellFirst(key: "camera", title: "Camera") { CameraView() }
         case .print: PrintView()
         case .explore: ExploreView()
-        case .cad: ShellFirst(title: nil) { CadView() }
+        case .cad: ShellFirst(key: "cad", title: CadStore.shared.doc.name) { CadView() }
         case .library: LibraryView()
-        case .queue, .history: ShellFirst(title: "Print queue") { PrintsView() }
+        case .queue, .history: ShellFirst(key: "queue", title: "Print queue") { PrintsView() }
         case .files: FilesView()
-        case .controls: ShellFirst(title: "Controls") { ControlsView() }
+        case .controls: ShellFirst(key: "controls", title: "Controls") { ControlsView() }
         case .device: DeviceView()
         case .settings: SettingsView()
         }
@@ -393,17 +393,10 @@ private struct SidebarRow: View {
         }
         .badge(showBadges ? badge : nil)
         .accessibilityIdentifier("sidebar.\(section.rawValue)")
-        // The rounded highlight already marks the row; the square focus
-        // ring drawn over it doubled the outline.
-        .focusEffectDisabled()
         .onChange(of: current) { _, now in if now { picks += 1 } }
-        // The screen you're on is always marked, whatever the system's own
-        // sidebar highlight does.
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(current ? Color.appAccent.opacity(0.16) : .clear)
-                .padding(.horizontal, 8)
-        )
+        // The system's own selection marks the row, and its keyboard focus
+        // draws on top of that alone. A custom highlight under it was what
+        // made the doubled blue outline, so there's none.
         // No fade on the highlight: it ran in the same frames the new screen
         // was being built in, so it stuttered. It moves at once, as in the
         // system's own sidebars; the icon's bounce is the tap's feedback.
@@ -693,43 +686,8 @@ private struct SidebarSearchField: View {
         .accessibilityLabel("Search everything")
         .accessibilityIdentifier("sidebar.search")
         .accessibilityHint("Screens, settings, printer commands and saved models.")
-        .background(SidebarFocusOff())
     }
 }
-
-/// With a keyboard attached, the sidebar list drew a blue focus ring around
-/// the selected row on top of the selection itself, and `focusEffectDisabled`
-/// doesn't reach it. This finds the sidebar's own collection view (this view
-/// sits in its first row) and turns keyboard focus off for it; screens are
-/// still reachable by ⌘K and the shortcuts.
-private struct SidebarFocusOff: UIViewRepresentable {
-    func makeUIView(context: Context) -> Finder { Finder() }
-    func updateUIView(_ uiView: Finder, context: Context) {}
-
-    final class Finder: UIView {
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            isAccessibilityElement = false
-        }
-        required init?(coder: NSCoder) { nil }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard window != nil else { return }
-            var view = superview
-            while let v = view {
-                if let list = v as? UICollectionView {
-                    list.allowsFocus = false
-                    return
-                }
-                view = v.superview
-            }
-        }
-    }
-}
-
-
 
 /// The sidebar column, as a view of its own: RootView's body re-runs when
 /// anything it reads changes (sheets, banners, the palette), and as a
@@ -779,7 +737,7 @@ private struct SidebarColumn: View {
                             // button rather than a screen of its own.
                             if group == .printer {
                                 Button { router.showPlayground = true } label: {
-                                    Label("Playground", systemImage: "sparkles")
+                                    Label("Playground", systemImage: "paintbrush.pointed")
                                         .foregroundStyle(.primary)
                                         .tapBounce(router.showPlayground)
                                 }
@@ -892,16 +850,35 @@ private struct ScreenPrewarm<Content: View>: View {
 /// title and background at once, and the controls are built on the next
 /// frames, so the sidebar answers straight away instead of freezing while
 /// everything is made.
+/// Screens built once this run: going back to one skips its shell, so it
+/// doesn't blink in a second time (the detail column is rebuilt on every
+/// switch, which reset the shell's own state). Outside `ShellFirst` because
+/// a generic type can't hold a static stored property.
+private enum BuiltScreens {
+    /// Only touched from views, on the main thread.
+    nonisolated(unsafe) static var keys: Set<String> = []
+}
+
 private struct ShellFirst<Content: View>: View {
-    let title: String?
+    /// Read only while the shell shows, so CAD's document name doesn't
+    /// redraw the whole window when it changes.
+    let title: () -> String?
     @ViewBuilder let content: () -> Content
-    @State private var ready = false
+    private let key: String
+    @State private var ready: Bool
+
+    init(key: String, title: @escaping @autoclosure () -> String?, @ViewBuilder content: @escaping () -> Content) {
+        self.key = key
+        self.title = title
+        self.content = content
+        _ready = State(initialValue: BuiltScreens.keys.contains(key))
+    }
 
     var body: some View {
         Group {
             if ready {
                 content()
-            } else if let title {
+            } else if let title = title() {
                 Color.clear
                     .screenBackground()
                     .navigationTitle(title)
@@ -910,9 +887,11 @@ private struct ShellFirst<Content: View>: View {
             }
         }
         .task {
+            guard !ready else { return }
             // About one frame, so the shell is drawn before the build.
             try? await Task.sleep(for: .milliseconds(20))
             ready = true
+            BuiltScreens.keys.insert(key)
         }
     }
 }

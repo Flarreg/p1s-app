@@ -247,8 +247,8 @@ pub fn evaluate_alerts(
                 Printer,
                 name,
                 &format!(
-                    "The printer reports fault {} with {part}. This clears once the printer stops reporting it.",
-                    a.code
+                    "The printer found a problem with {part}. This goes away by itself once it's fixed. Its code is {} on Bambu's help site.",
+                    hms_search(&a.code)
                 ),
                 &match level {
                     Critical => {

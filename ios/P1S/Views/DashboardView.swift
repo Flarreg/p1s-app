@@ -73,14 +73,20 @@ struct DashboardView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if let s = model.status, s.jobActive {
+                    // While a command is on its way, its button shows a
+                    // spinner in place of its icon, so a tap visibly took.
                     if s.state == .paused {
-                        Button("Resume", systemImage: "play.fill") {
+                        Button {
                             model.perform("Resume", success: "Resumed") { try await $0.resume() }
+                        } label: {
+                            sending("Resume", icon: "play.fill")
                         }
                         .disabled(model.pending != nil)
                     } else {
-                        Button("Pause", systemImage: "pause.fill") {
+                        Button {
                             model.perform("Pause", success: "Paused") { try await $0.pause() }
+                        } label: {
+                            sending("Pause", icon: "pause.fill")
                         }
                         .disabled(model.pending != nil)
                     }
@@ -88,12 +94,14 @@ struct DashboardView: View {
                         router.showSkipParts = true
                     }
                     .help("Stop printing some parts of this job")
-                    Button("Stop", systemImage: "stop.fill", role: .destructive) {
+                    Button(role: .destructive) {
                         if SettingsRegistry.bool(SettingKey.confirmStop) {
                             confirmStop = true
                         } else {
                             model.perform("Stop", success: "Print stopped") { try await $0.stop() }
                         }
+                    } label: {
+                        sending("Stop", icon: "stop.fill")
                     }
                     .disabled(model.pending != nil)
                 }
@@ -362,17 +370,22 @@ private struct ConditionsPanel: View {
         let _ = Perf.shared.count("conditions.body")
         Panel("Conditions") {
             heater(.nozzle)
+            inFlight("nozzle")
             RowDivider(inset: 48)
             heater(.bed)
+            inFlight("bed")
             RowDivider(inset: 48)
             temperature("Chamber", icon: "thermometer.medium", status.chamberTemp, target: nil)
             if showFans {
                 RowDivider(inset: 48)
                 fan("Part fan", icon: "fan", .part, status.partFanPercent)
+                inFlight("fan.\(FanKind.part)")
                 RowDivider(inset: 48)
                 fan("Aux fan", icon: "fan", .aux, status.auxFanPercent)
+                inFlight("fan.\(FanKind.aux)")
                 RowDivider(inset: 48)
                 fan("Chamber fan", icon: "wind", .chamber, status.chamberFanPercent)
+                inFlight("fan.\(FanKind.chamber)")
             }
             RowDivider(inset: 48)
             speed
@@ -434,7 +447,7 @@ private struct ConditionsPanel: View {
                     .disabled((target ?? 0) == 0)
             }
             Divider()
-            Button("Other temperature…", systemImage: "slider.horizontal.3") { router.section = .controls }
+            Button("Set another in Controls…", systemImage: "slider.horizontal.3") { router.section = .controls }
         } label: {
             temperature(title, icon: nozzle ? "flame" : "square.stack.3d.down.forward",
                         nozzle ? status.nozzleTemp : status.bedTemp, target: target, tappable: true)
@@ -442,6 +455,21 @@ private struct ConditionsPanel: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier(nozzle ? "dash.nozzle" : "dash.bed")
         .accessibilityHint("Shows temperatures to set.")
+    }
+
+    /// Under a row whose menu just sent something: "Sending…", or what went
+    /// wrong. Once the printer confirms, the row's own reading shows it, so
+    /// the line goes away.
+    @ViewBuilder
+    private func inFlight(_ key: String) -> some View {
+        switch model.commandStates[key] {
+        case .sending?, .unverified?, .refused?:
+            CommandStatus(key: key)
+                .padding(.leading, 48)
+                .padding(.bottom, 8)
+        default:
+            EmptyView()
+        }
     }
 
     /// Sends a heater change, asking first above the warning point set in
@@ -480,7 +508,7 @@ private struct ConditionsPanel: View {
             }
             .pickerStyle(.inline)
             Divider()
-            Button("Other speed…", systemImage: "slider.horizontal.3") { router.section = .controls }
+            Button("Set another in Controls…", systemImage: "slider.horizontal.3") { router.section = .controls }
         } label: {
             ReadingRow(title: title, icon: icon, value: Format.percent(value),
                        numeric: value.map(Double.init), tappable: true)
@@ -834,6 +862,24 @@ private struct DashboardCameraFrame: View {
     var body: some View {
         if let image = model.cameraImage {
             Image(uiImage: image).resizable().scaledToFit()
+        }
+    }
+}
+
+extension DashboardView {
+    /// A toolbar button's label: its icon, or a spinner while that command
+    /// is being sent. The title stays for VoiceOver and the menu bar.
+    @ViewBuilder
+    func sending(_ title: String, icon: String) -> some View {
+        if model.pending == title {
+            Label {
+                Text(title)
+            } icon: {
+                ProgressView().controlSize(.small)
+            }
+            .accessibilityValue("Sending")
+        } else {
+            Label(title, systemImage: icon)
         }
     }
 }
