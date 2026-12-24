@@ -45,9 +45,9 @@ struct RemoteControlView: View {
                     Button {
                         if SettingsRegistry.bool(SettingKey.confirmHome) { confirmHome = true } else { home() }
                     } label: {
-                        // Words as well as the icon: a house alone read as
-                        // "home screen", not "home the axes".
-                        Label("Home axes", systemImage: "house").labelStyle(.titleAndIcon)
+                        // Words, not a house icon: the toolbar drops a label's
+                        // title, and a house alone read as "home screen".
+                        Text("Home axes")
                     }
                     .disabled(busy || !model.isConnected || model.commandStates["home"] == .sending)
                 }
