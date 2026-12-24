@@ -74,3 +74,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] 15 Wording fixes (Wording)
 - Dec 24, batch 1 of the round 10 list done (items 1-7, 10, 11, 13-15); 8, 9 and 12 left. Needs device test (screens).
 - Dec 24, batch 2: follow-print view redraws only on a new layer; one alert card style across the warning, gate steps and Device; View menu gets Show/Hide Sidebar.
+- Dec 24: PrintDeck-dec24-round10.ipa built from d77d377; full dark-mode FullTourTests passed on a Mac (after GitHub dropped two runs waiting for a Mac).
