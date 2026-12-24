@@ -115,3 +115,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - needs device test: all of the above against the real printer
   - [x] P1S has no chamber sensor: chamber temperature no longer shown; no lidar: first-layer inspection option removed and off by default
   - [x] Firmware update in progress shown on the Dashboard with its percentage; prints refused until it's done (test)
+  - [x] Real P1S presents an X.509 version 1 certificate (other Rust clients hit this); rustls' signature check rejects v1 with UnsupportedCertVersion, so no connection would have worked. Fallback checks the handshake signature with the certificate's own key; in-memory handshake tests for TLS 1.2 and 1.3, wrong-key and pin checks; test failed before the fix. The fake printer now presents a v1 certificate too, so every connection test covers it.

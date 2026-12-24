@@ -127,6 +127,7 @@ impl ServerCertVerifier for PinnedVerifier {
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
         crypto::verify_tls12_signature(message, cert, dss, &self.algorithms)
+            .or_else(|e| verify_with_cert_key(message, cert, dss, &self.algorithms, false, e))
     }
 
     fn verify_tls13_signature(
@@ -136,11 +137,141 @@ impl ServerCertVerifier for PinnedVerifier {
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
         crypto::verify_tls13_signature(message, cert, dss, &self.algorithms)
+            .or_else(|e| verify_with_cert_key(message, cert, dss, &self.algorithms, true, e))
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.algorithms.supported_schemes()
     }
+}
+
+/// Checks a handshake signature with the key from the certificate, read
+/// directly. Bambu printers (the P1S among them) present X.509 version 1
+/// certificates, and the web-PKI parser rustls checks signatures with only
+/// accepts version 3, so a real printer's handshake failed with
+/// `UnsupportedCertVersion` though its signature was good. Used only after
+/// that check fails; the signature itself is still verified, with the same
+/// algorithms, so a pinned printer still can't be impersonated.
+fn verify_with_cert_key(
+    message: &[u8],
+    cert: &CertificateDer<'_>,
+    dss: &DigitallySignedStruct,
+    algorithms: &WebPkiSupportedAlgorithms,
+    tls13: bool,
+    original: rustls::Error,
+) -> Result<HandshakeSignatureValid, rustls::Error> {
+    use SignatureScheme as S;
+    let tls13_scheme = matches!(
+        dss.scheme,
+        S::ECDSA_NISTP256_SHA256
+            | S::ECDSA_NISTP384_SHA384
+            | S::ECDSA_NISTP521_SHA512
+            | S::RSA_PSS_SHA256
+            | S::RSA_PSS_SHA384
+            | S::RSA_PSS_SHA512
+            | S::ED25519
+            | S::ED448
+    );
+    if tls13 && !tls13_scheme {
+        return Err(original);
+    }
+    let Some((alg_id, key)) = spki(cert.as_ref()) else {
+        return Err(original);
+    };
+    let Some(&(_, algs)) = algorithms.mapping.iter().find(|(s, _)| *s == dss.scheme) else {
+        return Err(original);
+    };
+    // TLS 1.3 allows only the scheme's first algorithm, as rustls does.
+    let algs = if tls13 { &algs[..algs.len().min(1)] } else { algs };
+    let ok = algs
+        .iter()
+        .filter(|a| a.public_key_alg_id().as_ref() == alg_id)
+        .any(|a| a.verify_signature(key, message, dss.signature()).is_ok());
+    if ok {
+        Ok(HandshakeSignatureValid::assertion())
+    } else {
+        Err(original)
+    }
+}
+
+/// One DER element: (tag, contents, rest). Definite lengths only, as DER
+/// requires.
+fn der(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, rest) = input.split_first()?;
+    let (&first, rest) = rest.split_first()?;
+    let (len, rest) = if first < 0x80 {
+        (first as usize, rest)
+    } else {
+        let n = (first & 0x7F) as usize;
+        if n == 0 || n > 4 || rest.len() < n {
+            return None;
+        }
+        let len = rest[..n].iter().fold(0usize, |acc, b| (acc << 8) | *b as usize);
+        (len, &rest[n..])
+    };
+    (rest.len() >= len).then(|| (tag, &rest[..len], &rest[len..]))
+}
+
+/// The certificate's public key: its algorithm identifier (the contents of
+/// the AlgorithmIdentifier sequence) and the subjectPublicKey bits. Works
+/// for version 1 and version 3 certificates alike.
+fn spki(cert: &[u8]) -> Option<(&[u8], &[u8])> {
+    const SEQUENCE: u8 = 0x30;
+    let (SEQUENCE, cert, _) = der(cert)? else { return None };
+    let (SEQUENCE, tbs, _) = der(cert)? else { return None };
+    let mut rest = tbs;
+    // [0] version, present in v2 and v3, absent in v1.
+    if rest.first() == Some(&0xA0) {
+        rest = der(rest)?.2;
+    }
+    // serialNumber, signature, issuer, validity, subject.
+    for _ in 0..5 {
+        rest = der(rest)?.2;
+    }
+    let (SEQUENCE, info, _) = der(rest)? else { return None };
+    let (SEQUENCE, alg_id, after) = der(info)? else {
+        return None;
+    };
+    let (0x03, bits, _) = der(after)? else { return None };
+    // A BIT STRING starts with its count of unused bits, 0 for a key.
+    let (&0, key) = bits.split_first()? else { return None };
+    Some((alg_id, key))
+}
+
+/// The same certificate in the shape of an X.509 version 1 certificate:
+/// its version field and extensions taken out, the key kept. A real P1S
+/// presents a v1 certificate, so the fake printer uses this to be like one.
+/// The CA signature no longer matches, which pinning doesn't look at.
+pub fn as_version_1(v3: &[u8]) -> Option<Vec<u8>> {
+    fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        let n = body.len();
+        if n < 0x80 {
+            out.push(n as u8);
+        } else if n < 0x100 {
+            out.extend([0x81, n as u8]);
+        } else {
+            out.extend([0x82, (n >> 8) as u8, n as u8]);
+        }
+        out.extend_from_slice(body);
+        out
+    }
+    let (0x30, cert, _) = der(v3)? else { return None };
+    let (0x30, tbs, after_tbs) = der(cert)? else {
+        return None;
+    };
+    let mut body = Vec::new();
+    let mut rest = tbs;
+    while !rest.is_empty() {
+        let (tag, contents, next) = der(rest)?;
+        if tag != 0xA0 && tag != 0xA3 {
+            body.extend(tlv(tag, contents));
+        }
+        rest = next;
+    }
+    let mut whole = tlv(0x30, &body);
+    whole.extend_from_slice(after_tbs);
+    Some(tlv(0x30, &whole))
 }
 
 // ring builds cleanly for iOS and Linux without cmake; the printer doesn't
@@ -228,5 +359,112 @@ mod tests {
         assert_eq!(pin.fingerprint(), Some(Fingerprint::of(b"a")));
         pin.check_or_record(Fingerprint::of(b"a")).unwrap();
         assert!(pin.check_or_record(Fingerprint::of(b"b")).is_err());
+    }
+}
+
+/// A printer's version 1 certificate, end to end: an in-memory handshake
+/// between this crate's client config and a rustls server presenting a v1
+/// certificate, the kind a real P1S has. Before the fallback, this failed
+/// with `UnsupportedCertVersion`.
+#[cfg(test)]
+mod v1_cert_tests {
+    use super::*;
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+    use rustls::server::{ClientHello, ResolvesServerCert};
+    use rustls::sign::CertifiedKey;
+    use rustls::{ClientConnection, ServerConfig, ServerConnection};
+
+    #[derive(Debug)]
+    struct Fixed(Arc<CertifiedKey>);
+    impl ResolvesServerCert for Fixed {
+        fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn handshake(
+        cert_der: Vec<u8>,
+        signing_key_pkcs8: Vec<u8>,
+        client: Arc<ClientConfig>,
+    ) -> Result<(), rustls::Error> {
+        let provider = provider();
+        let key = provider
+            .key_provider
+            .load_private_key(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(signing_key_pkcs8)))
+            .unwrap();
+        let certified = Arc::new(CertifiedKey::new(vec![CertificateDer::from(cert_der)], key));
+        let server_config = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Fixed(certified)));
+        let mut c = ClientConnection::new(client, server_name("192.168.1.50").unwrap()).unwrap();
+        let mut s = ServerConnection::new(Arc::new(server_config)).unwrap();
+        for _ in 0..20 {
+            let mut buf = Vec::new();
+            while c.wants_write() {
+                c.write_tls(&mut buf).unwrap();
+            }
+            let mut slice = &buf[..];
+            while !slice.is_empty() {
+                s.read_tls(&mut slice).unwrap();
+            }
+            s.process_new_packets()?;
+            let mut buf = Vec::new();
+            while s.wants_write() {
+                s.write_tls(&mut buf).unwrap();
+            }
+            let mut slice = &buf[..];
+            while !slice.is_empty() {
+                c.read_tls(&mut slice).unwrap();
+            }
+            c.process_new_packets()?;
+            if !c.is_handshaking() && !s.is_handshaking() {
+                return Ok(());
+            }
+        }
+        Err(rustls::Error::General("handshake didn't finish".into()))
+    }
+
+    #[test]
+    fn spki_is_found_in_v1_and_v3_certificates_alike() {
+        let k = rcgen::generate_simple_self_signed(vec!["printer".into()]).unwrap();
+        let v3 = k.cert.der().to_vec();
+        let v1 = as_version_1(&v3).unwrap();
+        assert_ne!(v1, v3);
+        assert!(spki(&v1).is_some());
+        assert_eq!(spki(&v1), spki(&v3));
+        assert_eq!(
+            spki(&[0x30, 0x05, 1, 2]),
+            None,
+            "junk is refused, not read past its end"
+        );
+    }
+
+    #[test]
+    fn a_version_1_printer_certificate_connects_over_tls_12_and_13() {
+        let k = rcgen::generate_simple_self_signed(vec!["printer".into()]).unwrap();
+        let v1 = as_version_1(k.cert.der()).unwrap();
+        let key = k.key_pair.serialize_der();
+        handshake(v1.clone(), key.clone(), client_config(CertPin::trust_on_first_use())).expect("TLS 1.3");
+        handshake(
+            v1.clone(),
+            key.clone(),
+            ftps_client_config(CertPin::trust_on_first_use()),
+        )
+        .expect("TLS 1.2");
+        // Still pinned: a different certificate after the first is refused.
+        let pin = CertPin::pinned(Fingerprint::of(k.cert.der()));
+        assert!(handshake(v1, key, client_config(pin)).is_err());
+    }
+
+    #[test]
+    fn a_wrong_key_still_fails() {
+        let a = rcgen::generate_simple_self_signed(vec!["printer".into()]).unwrap();
+        let b = rcgen::generate_simple_self_signed(vec!["impostor".into()]).unwrap();
+        let v1 = as_version_1(a.cert.der()).unwrap();
+        let wrong = b.key_pair.serialize_der();
+        assert!(handshake(v1.clone(), wrong.clone(), client_config(CertPin::trust_on_first_use())).is_err());
+        assert!(handshake(v1, wrong, ftps_client_config(CertPin::trust_on_first_use())).is_err());
     }
 }

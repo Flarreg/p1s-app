@@ -201,6 +201,7 @@ name = "bambu-tls"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "rcgen",
  "rustls",
  "sha2",
  "thiserror",
@@ -945,6 +946,7 @@ name = "p1s-mock"
 version = "0.1.0"
 dependencies = [
  "bambu-proto",
+ "bambu-tls",
  "bytes",
  "clap",
  "hex",

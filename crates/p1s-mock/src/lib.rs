@@ -57,8 +57,13 @@ impl Identity {
     pub fn generate(serial: &str) -> Result<Self, Error> {
         let names = vec![serial.to_string(), "localhost".to_string()];
         let ck = rcgen::generate_simple_self_signed(names).map_err(|e| Error::Cert(e.to_string()))?;
+        // A real P1S presents an X.509 version 1 certificate, which some TLS
+        // stacks reject; the fake printer does the same so every test
+        // connects the way the app will to a real one.
+        let cert_der = bambu_tls::as_version_1(ck.cert.der())
+            .ok_or_else(|| Error::Cert("couldn't make a version 1 certificate".into()))?;
         Ok(Self {
-            cert_der: ck.cert.der().to_vec(),
+            cert_der,
             key_der: ck.key_pair.serialize_der(),
         })
     }
@@ -362,16 +367,31 @@ impl MockPrinter {
 const TLS13_ONLY: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
 const BOTH: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13, &rustls::version::TLS12];
 
+#[derive(Debug)]
+struct FixedCert(Arc<rustls::sign::CertifiedKey>);
+
+impl rustls::server::ResolvesServerCert for FixedCert {
+    fn resolve(&self, _: rustls::server::ClientHello<'_>) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        Some(self.0.clone())
+    }
+}
+
 fn acceptor(id: &Identity, tls13_only: bool) -> Result<TlsAcceptor, Error> {
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cert = CertificateDer::from(id.cert_der.clone());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.key_der.clone()));
+    // Not with_single_cert: it checks the key against the certificate with
+    // a parser that only reads version 3, and this certificate is version 1.
+    let signer = provider
+        .key_provider
+        .load_private_key(key)
+        .map_err(|e| Error::Cert(e.to_string()))?;
+    let certified = Arc::new(rustls::sign::CertifiedKey::new(vec![cert], signer));
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(if tls13_only { TLS13_ONLY } else { BOTH })
         .map_err(|e| Error::Cert(e.to_string()))?
         .with_no_client_auth()
-        .with_single_cert(vec![cert], key)
-        .map_err(|e| Error::Cert(e.to_string()))?;
+        .with_cert_resolver(Arc::new(FixedCert(certified)));
     Ok(TlsAcceptor::from(Arc::new(config)))
 }

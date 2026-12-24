@@ -19,6 +19,7 @@ cli = ["dep:clap", "dep:tracing-subscriber", "tokio/signal"]
 [dependencies]
 bytes = "1"
 rcgen.workspace = true
+bambu-tls.workspace = true
 rumqttc = { version = "0.25", default-features = false }
 rustls.workspace = true
 serde_json.workspace = true
