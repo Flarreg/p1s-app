@@ -333,7 +333,10 @@ struct EtchTool: View {
         } action: {
             // The dials act as you turn them, so the bottom shows what the
             // printer did with the last turn rather than a start button.
-            CommandStatus(key: "move", idle: "Turn a dial to move the toolhead.")
+            // Says what's in the way first, so it never asks for a turn
+            // that would do nothing.
+            CommandStatus(key: "move", idle: model.playgroundBlocker
+                ?? (armed ? "Turn a dial to move the toolhead." : "Turn on Dials move the toolhead first."))
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }

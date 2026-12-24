@@ -134,7 +134,9 @@ struct CommandPalette: View {
                 }
                 .padding(8)
             }
-            .frame(maxHeight: 420)
+            // Only as tall as its results (rows are 48 pt and 2 apart), so
+            // two results don't sit in a tall empty panel.
+            .frame(height: shown.isEmpty ? 92 : min(420, CGFloat(shown.count) * 50 + 16))
             .onChange(of: selection) { _, i in
                 guard shown.indices.contains(i) else { return }
                 proxy.scrollTo(shown[i].id)
@@ -143,7 +145,8 @@ struct CommandPalette: View {
     }
 
     private func row(_ item: PaletteItem, selected: Bool) -> some View {
-        HStack(spacing: 12) {
+        // Icons sit on the title's line, not centred on title and subtitle.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: item.icon)
                 .font(.body)
                 .frame(width: 28)

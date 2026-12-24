@@ -38,10 +38,7 @@ final class FullTourTests: XCTestCase {
                 } else {
                     Thread.sleep(forTimeInterval: 0.3)
                 }
-                let shot = uprightScreenshot(app)
-                shot.name = "\(label)-\(modeName)-\(name)"
-                shot.lifetime = .keepAlways
-                add(shot)
+                add(tourShot(app, named: "\(label)-\(modeName)-\(name)"))
             }
             if tourFixedMode == nil { setAppTheme(dark: true) }
         }
@@ -155,8 +152,8 @@ final class FullTourTests: XCTestCase {
     // MARK: Settings
 
     private let groups: [(String, String, [String])] = [
-        ("printer", "Printer", ["printer", "demo", "saved", "controls", "camera", "detection", "safety"]),
-        ("printing", "Printing and filament", ["printing", "filament", "alerts", "explore", "pcServer", "history"]),
+        ("printer", "Printer", ["printer", "demo", "saved", "controls", "camera", "detection", "safety", "alerts"]),
+        ("printing", "Printing and filament", ["printing", "filament", "explore", "pcServer", "history"]),
         ("appearance", "Appearance and layout", ["appearance", "units", "sidebar", "dashboard", "library", "cad"]),
         ("advanced", "Advanced", ["performance", "shortcuts", "storage", "diagnostics"]),
     ]

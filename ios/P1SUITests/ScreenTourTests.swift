@@ -50,10 +50,7 @@ final class ScreenTourTests: XCTestCase {
                     setAppTheme(dark: modeName == "dark")
                     Thread.sleep(forTimeInterval: 1.2)
                 }
-                let shot = uprightScreenshot(app)
-                shot.name = "\(label)-\(modeName)-\(name)"
-                shot.lifetime = .keepAlways
-                add(shot)
+                add(tourShot(app, named: "\(label)-\(modeName)-\(name)"))
             }
             if tourFixedMode == nil { setAppTheme(dark: true) }
         }
@@ -149,6 +146,20 @@ func printPerf(_ app: XCUIApplication) {
 /// landscape pictures came out cut off; the screen's own picture doesn't.
 func uprightScreenshot(_ app: XCUIApplication) -> XCTAttachment {
     XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+}
+
+/// A named picture for the results, also written to SHOT_DIR on the test
+/// Mac at once, so a run stopped by the time limit keeps what it took.
+func tourShot(_ app: XCUIApplication, named name: String) -> XCTAttachment {
+    let screenshot = XCUIScreen.main.screenshot()
+    let shot = XCTAttachment(screenshot: screenshot)
+    shot.name = name
+    shot.lifetime = .keepAlways
+    if let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty {
+        let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")
+        try? screenshot.pngRepresentation.write(to: url)
+    }
+    return shot
 }
 
 /// Switches the app under test to light or dark. The simulator's own

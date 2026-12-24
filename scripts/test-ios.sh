@@ -57,6 +57,11 @@ echo "==> UI tests"
 LOG="$BUILD/test.log"
 # xcodebuild hands TEST_RUNNER_* variables to the tests without the prefix.
 if [[ -n "${TOUR_MODE:-}" ]]; then export TEST_RUNNER_TOUR_MODE="$TOUR_MODE"; fi
+# Each picture is also written here the moment it's taken, so a run that
+# hits the job's time limit still keeps every picture taken so far (the
+# test results bundle is only readable once the run ends cleanly).
+export TEST_RUNNER_SHOT_DIR="$ROOT/ios/build/shots-live"
+mkdir -p "$TEST_RUNNER_SHOT_DIR"
 ARGS=()
 # Several tests can be named, separated by commas.
 if [[ -n "${ONLY:-}" ]]; then

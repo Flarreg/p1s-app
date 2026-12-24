@@ -170,12 +170,17 @@ struct SettingRow: View {
                         typed = Self.editable(value, step: step, unit: unit)
                         typing = true
                     } label: {
+                        // In a light field, so it reads as a value you can
+                        // tap and type (dim tinted text read as a link).
                         Text(Self.shown(value, step: step, unit: unit))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.primary)
                             .contentTransition(.numericText(value: value))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .accessibilityHint("Type a value")
                 }
             } onIncrement: {

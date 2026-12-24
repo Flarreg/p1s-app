@@ -45,7 +45,9 @@ struct RemoteControlView: View {
                     Button {
                         if SettingsRegistry.bool(SettingKey.confirmHome) { confirmHome = true } else { home() }
                     } label: {
-                        Label("Home", systemImage: "house")
+                        // Words as well as the icon: a house alone read as
+                        // "home screen", not "home the axes".
+                        Label("Home axes", systemImage: "house").labelStyle(.titleAndIcon)
                     }
                     .disabled(busy || !model.isConnected || model.commandStates["home"] == .sending)
                 }
@@ -156,7 +158,7 @@ struct RemoteControlView: View {
                     // front middle, bed lowered to 150 mm.
                     moveTo(x: w / 2, y: margin, z: 150, label: "Park for maintenance")
                 } label: {
-                    Label("Park", systemImage: "wrench.adjustable").frame(maxWidth: .infinity, minHeight: 36)
+                    Label("Park", systemImage: "parkingsign").frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.bordered)
                 .help("Toolhead to the front, bed down to 150 mm, for cleaning or a nozzle swap")
@@ -233,9 +235,13 @@ private struct ZRocker: View {
     let jog: (Float, Float, Float) -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
+            // Says which way the bed goes: on a P1S the bed moves, not the
+            // nozzle, so "up" brings it closer to the nozzle.
             JogButton(symbol: "arrow.up", label: "Bed up, Z minus", enabled: enabled) { jog(0, 0, -min(step, 10)) }
-            Text("Z").font(.headline).foregroundStyle(.secondary).frame(height: 76)
+            Text("Bed up").font(.caption).foregroundStyle(.secondary)
+            Text("Z").font(.headline).foregroundStyle(.secondary).frame(height: 40)
+            Text("Bed down").font(.caption).foregroundStyle(.secondary)
             JogButton(symbol: "arrow.down", label: "Bed down, Z plus", enabled: enabled) { jog(0, 0, min(step, 10)) }
         }
     }

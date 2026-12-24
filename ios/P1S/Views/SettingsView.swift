@@ -137,9 +137,11 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .printer:
             [(nil, [.printer, .demo]),
-             ("On the printer", [.controls, .camera, .detection, .safety])]
+             // Alerts beside Warnings and safety, so everything about being
+             // warned is in one place.
+             ("On the printer", [.controls, .camera, .detection, .safety, .alerts])]
         case .printing:
-            [(nil, [.printing, .filament, .alerts]),
+            [(nil, [.printing, .filament]),
              ("Models and slicing", [.explore, .pcServer]),
              ("Records", [.history])]
         case .appearance:
@@ -444,6 +446,27 @@ private struct SavedPrintersView: View {
     private var currentSerial: String? { model.isDemo ? nil : model.settings?.serial }
 
     var body: some View {
+        if printers.isEmpty {
+            // The same empty-state shape as Library and History: what it
+            // is, and the one thing to do.
+            ContentUnavailableView {
+                Label("No printers saved yet", systemImage: "printer")
+            } description: {
+                Text("A printer is saved here when you connect to it, with its access code, so you can switch between printers later.")
+            } actions: {
+                NavigationLink("Add a printer") { SetupView(isFirstRun: false, addingNew: true) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+            }
+            .screenBackground()
+            .navigationTitle("Saved printers")
+            .onAppear { printers = SettingsStore.savedPrinters() }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         Form {
             Section {
                 ForEach(printers, id: \.serial) { p in
@@ -469,9 +492,7 @@ private struct SavedPrintersView: View {
                     }
                 }
             } footer: {
-                Text(printers.isEmpty
-                     ? "No printers saved yet."
-                     : "Tap one to switch to it. Swipe to forget a printer you don't use; the one connected now can be removed from Printer connection.")
+                Text("Tap one to switch to it. Swipe to forget a printer you don't use; the one connected now can be removed from Printer connection.")
             }
             Section {
                 NavigationLink("Add a printer") { SetupView(isFirstRun: false, addingNew: true) }

@@ -89,3 +89,13 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Not done: codes whose Bambu page couldn't be read (left to safe part steps, see the review notes); light-mode and Speed grading wait on a free Mac.
 - Dec 24: round 11 full tour on a Mac: every test passed except the command palette one (its search field didn't get the keyboard at launch); GitHub stopped the run at its time limit before it saved pictures. Palette now asks for focus again a moment later; the test taps the field.
 - Dec 24 ~18:00Z: short tour of the warning screens and palette (run 51631019684) dropped twice by GitHub with no Mac runner. Pictures of round 11 wait on a free Mac.
+- Dec 24 evening, rest of the round 10 review:
+  - [x] Command palette: icons on the title line, panel sized to its results, page dimmed behind (item 11)
+  - [x] Settings number values shown as tappable fields, not dim links (13)
+  - [x] Two-dial line says what's in the way (14)
+  - [x] Jog pad: Home axes spelled out, Bed up/Bed down labels, parking icon (16)
+  - [x] Saved printers empty state like Library's (17)
+  - [x] Alerts and banners moved next to Warnings and safety (18, half); the Explore page's slicer address and the PC server page are left as they are, since they set different things
+  - [ ] Sidebar selection look (9): left to the system; needs a look on a device
+  - [ ] Margin drift and link styles (12, 15): need screen-by-screen work with pictures
+  - Tour pictures now saved as they're taken (survive the 90-minute limit). Dark mode only from now on, as you asked.

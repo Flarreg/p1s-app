@@ -62,8 +62,13 @@ jobs:
           if [ -d ios/build/tests.xcresult ]; then
             xcrun xcresulttool export attachments --path ios/build/tests.xcresult --output-path results/shots || true
           fi
+          # Pictures written as they were taken, named by screen: kept even
+          # when the run was stopped before its results bundle was complete.
+          if ls ios/build/shots-live/*.png >/dev/null 2>&1; then
+            mkdir -p results/shots/named && cp ios/build/shots-live/*.png results/shots/named/
+          fi
           # Shrink the pictures so the branch stays small.
-          for f in results/shots/*.png; do [ -f "$f" ] && sips -s format jpeg -s formatOptions 70 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null && rm "$f"; done
+          for f in results/shots/*.png results/shots/named/*.png; do [ -f "$f" ] && sips -s format jpeg -s formatOptions 70 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null && rm "$f"; done
           ls results/shots | head -60
           branch="ui-results/${GITHUB_REF_NAME//\//-}"
           cd results

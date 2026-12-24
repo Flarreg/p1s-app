@@ -108,7 +108,9 @@ struct RootView: View {
         .overlay(alignment: .top) {
             if router.showPalette && model.isConfigured {
                 ZStack(alignment: .top) {
-                    Color.black.opacity(0.18)
+                    // Dim enough that the palette reads as on top, as
+                    // Spotlight's does.
+                    Color.black.opacity(0.35)
                         .ignoresSafeArea()
                         .onTapGesture { withAnimation(.dsPop) { router.showPalette = false } }
                         .accessibilityHidden(true)
