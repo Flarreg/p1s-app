@@ -68,6 +68,11 @@ private struct AttentionSection: View {
                 ForEach(alerts, id: \.id) { a in
                     AttentionRow(alert: a)
                 }
+                // The same hold-to-stop as the Dashboard's critical card, so
+                // a critical alert never shows here without a way to stop.
+                if alerts.contains(where: { $0.level == .critical }) {
+                    EmergencyStopPanel()
+                }
             } header: {
                 Text("Needs attention")
             } footer: {

@@ -191,9 +191,10 @@ struct FilamentSwatch: View {
     var hex: String?
     var size: CGFloat = 22
 
-    /// Strong enough in dark mode that a black spool's dot stays visible.
+    /// Strong enough in dark mode that a black spool's dot stays visible,
+    /// and in light mode that a white one does (3.4:1 on white).
     private static let ring = Color(uiColor: UIColor { t in
-        t.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0, alpha: 0.22)
+        t.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0, alpha: 0.45)
     })
 
     var body: some View {

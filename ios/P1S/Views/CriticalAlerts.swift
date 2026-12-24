@@ -276,7 +276,9 @@ extension Color {
     /// Status colours: the system colours in dark mode, darker ones in light
     /// mode (Apple's Increase Contrast shades) so status text and marks
     /// read at 4.5:1 on white. System orange and green are 2.2:1 there.
-    static let statusOrange = adaptive(dark: .systemOrange, light: 0xC93400)
+    // 0xAD5700 (hue 30°) rather than 0xC93400 (hue 16°), which read as red
+    // beside statusRed in light mode. 5.07:1 on white, 4.55:1 on grouped grey.
+    static let statusOrange = adaptive(dark: .systemOrange, light: 0xAD5700)
     static let statusGreen = adaptive(dark: .systemGreen, light: 0x1E7A34)
     static let statusRed = adaptive(dark: .systemRed, light: 0xD70015)
     /// The favourite star: a deep gold in light mode (system yellow is

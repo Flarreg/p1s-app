@@ -39,7 +39,10 @@ struct RootView: View {
                 // Every top-level screen opens with the same large title,
                 // on a cold launch as much as after a switch.
                 .navigationBarTitleDisplayMode(.large)
-                .id(router.section)
+                // History is a tab of the Print queue screen: the same
+                // identity, so picking it doesn't build that screen twice
+                // (once as History, again when it becomes the queue).
+                .id(router.section == .history ? .queue : router.section)
                 .onAppear {
                     // The next turn of the run loop is after the first
                     // layout, close to the first frame.
@@ -802,7 +805,10 @@ private struct SidebarColumn: View {
             // under the footer.
             .onChange(of: router.section) { _, section in
                 guard let section else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(section.id) }
+                // No animation: it ran in the same frames as building the
+                // new screen. A tapped row is already on screen anyway; this
+                // matters for a jump from search or a shortcut.
+                proxy.scrollTo(section.id)
             }
             }
             .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
