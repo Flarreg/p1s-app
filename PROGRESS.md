@@ -55,3 +55,20 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 24: PrintDeck-dec24.ipa built from 07b19de with everything above; dark-mode tour of the critical warning screens passed.
 - Dec 24: Playground: Lithophane and Image Print now use the same split layout as the other tools (settings left, picture right, Make the print at the bottom), and the bottom bar uses the bar material on every tool so it matches the background. Needs device test (screens).
 - Dec 24: clearer fixes on every warning: numbered steps, one act each, naming the part or button (for printer faults, safe first steps for the part, then the code to search on Bambu's help site, as Bambu's HMS pages suggest), a "You'll know it's fixed when" line, and a button straight to the screen where the fix starts (Controls, Device, Maintenance, SD card or Settings). Shown on the full-screen warning, the Dashboard card, Device and the print-start warning. Test checks every alert has steps. Needs device test (screens).
+
+## Round 10 fix list (from docs/research-round10.md)
+- [ ] 1 History work out of body (Speed)
+- [ ] 2 Shell only on first visit; CAD shell title (Speed)
+- [ ] 3 Sidebar keyboard focus back (Navigation, Accessibility)
+- [ ] 4 Open Maintenance goes to Maintenance, no modal on the warning (Navigation, Alerts)
+- [ ] 5 No grey slab under bottom buttons; visible Close (Polish)
+- [ ] 6 Dark red text and emergency stop contrast (Accessibility)
+- [ ] 7 Even gate button heights (Layout)
+- [ ] 8 Menu commands not tied to the section; Show/Hide Sidebar (Speed, Navigation)
+- [ ] 9 Follow-print view not redrawn by every report (Speed)
+- [ ] 10 Playground icon without sparkles (Polish)
+- [ ] 11 Progress on Pause/Resume/Stop; sending line for heater and fan picks (Feedback)
+- [ ] 12 One alert card style; statusRed (Layout)
+- [ ] 13 Device offline: only printer parts disabled, with the reason (Empty states)
+- [ ] 14 Try again on Library and Print errors; red for errors (Empty states)
+- [ ] 15 Wording fixes (Wording)
