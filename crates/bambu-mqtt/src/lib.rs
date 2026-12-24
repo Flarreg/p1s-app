@@ -69,7 +69,7 @@ impl std::fmt::Display for FatalReason {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::BadAccessCode => f.write_str(
-                "the printer rejected the access code; check it on the printer screen (it can change after a firmware update)",
+                "the printer turned down the access code. It changes every time LAN Only Mode or Developer Mode is switched, so read it again on the printer's WLAN page and enter it here. If it matches, restart the printer",
             ),
             Self::CertificateChanged(msg) => f.write_str(msg),
         }

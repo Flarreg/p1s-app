@@ -363,6 +363,9 @@ impl Printer {
             return Err(Error::NotPrintable("there's no microSD card in the printer".into()));
         }
         let plan = plan_print(bytes, Some(options.plate), &status)?;
+        if let Some(plate) = plan.project.plate(plan.plate) {
+            fits_printer(plate, status.nozzle_diameter.as_deref()).map_err(Error::NotPrintable)?;
+        }
         if options.use_ams && options.ams_mapping.is_empty() {
             if !plan.mapping.is_complete() {
                 let missing: Vec<String> = plan
@@ -381,6 +384,40 @@ impl Printer {
         options.file = file_name.trim_start_matches('/').to_string();
         Ok(options)
     }
+}
+
+/// Printers whose files a P1S turns away ("not compatible with current
+/// printer model", 0500-4037). A file for the X1 family runs on a P1S, and
+/// an unknown id is let through: the printer has the last word.
+const OTHER_PRINTERS: &[(&str, &str)] = &[("N1", "A1 mini"), ("N2S", "A1"), ("O1D", "H2D")];
+
+/// Checks the printer itself makes once the file arrives, done here first so
+/// a mismatch is caught before an upload rather than as an error code after
+/// it: the slicer's nozzle size against the installed one (0500-4038), and
+/// files sliced for a printer of another kind.
+pub fn fits_printer(plate: &threemf::Plate, printer_nozzle: Option<&str>) -> Result<(), String> {
+    if let Some(name) = plate
+        .printer_model_id
+        .as_deref()
+        .and_then(|id| OTHER_PRINTERS.iter().find(|(m, _)| *m == id.trim()))
+        .map(|(_, name)| name)
+    {
+        return Err(format!(
+            "this file was sliced for a Bambu Lab {name}, and the P1S won't print it. Slice it again for the P1S"
+        ));
+    }
+    let size = |s: &str| s.split(',').next().and_then(|v| v.trim().parse::<f32>().ok());
+    if let (Some(file), Some(installed)) = (
+        plate.nozzle_diameter.as_deref().and_then(size),
+        printer_nozzle.and_then(size),
+    ) {
+        if (file - installed).abs() > 0.01 {
+            return Err(format!(
+                "this file was sliced for a {file} mm nozzle, but the printer has a {installed} mm nozzle. Slice it again for {installed} mm, or set the right nozzle on the Device screen if the printer has it wrong"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// [`Printer::plan_print`] without a connection, for previews.
@@ -414,4 +451,48 @@ pub fn plan_print(bytes: &[u8], plate: Option<u32>, status: &PrinterStatus) -> R
         mapping,
         project,
     })
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::fits_printer;
+
+    fn plate(model: Option<&str>, nozzle: Option<&str>) -> threemf::Plate {
+        threemf::Plate {
+            index: 1,
+            sliced: true,
+            printer_model_id: model.map(String::from),
+            nozzle_diameter: nozzle.map(String::from),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_p1s_file_with_the_right_nozzle_fits() {
+        assert!(fits_printer(&plate(Some("C12"), Some("0.4")), Some("0.4")).is_ok());
+        assert!(
+            fits_printer(&plate(Some("BL-P001"), Some("0.4")), Some("0.4")).is_ok(),
+            "X1 files run on a P1S"
+        );
+        assert!(
+            fits_printer(&plate(None, None), None).is_ok(),
+            "nothing known, nothing refused"
+        );
+        assert!(
+            fits_printer(&plate(Some("C12"), Some("0.4")), None).is_ok(),
+            "printer hasn't said yet"
+        );
+    }
+
+    #[test]
+    fn a_wrong_nozzle_or_printer_is_refused_before_upload() {
+        let e = fits_printer(&plate(Some("C12"), Some("0.6")), Some("0.4")).unwrap_err();
+        assert!(e.contains("0.6 mm nozzle") && e.contains("0.4 mm"), "{e}");
+        let e = fits_printer(&plate(Some("N1"), Some("0.4")), Some("0.4")).unwrap_err();
+        assert!(e.contains("A1 mini"), "{e}");
+        assert!(
+            fits_printer(&plate(Some("C12"), Some("0.4,0.4")), Some("0.40")).is_ok(),
+            "same size written two ways"
+        );
+    }
 }

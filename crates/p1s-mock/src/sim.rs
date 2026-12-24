@@ -157,6 +157,11 @@ pub struct SimState {
     pub chamber_light: bool,
     pub print_error: u32,
     pub hms: Vec<(u32, u32)>,
+    /// Off: like a printer with Developer Mode off (or on but not yet
+    /// restarted). Status still flows, but commands are acknowledged and
+    /// ignored, and HMS 0500_0500_0001_0007 ("MQTT command verification
+    /// failed") appears, as other LAN apps saw on current firmware.
+    pub developer_mode: bool,
     /// Parts of the running job skipped with `skip_objects`.
     pub skipped: Vec<u64>,
     /// Files on the simulated SD card.
@@ -242,6 +247,7 @@ impl SimState {
             chamber_light: true,
             print_error: 0,
             hms: Vec::new(),
+            developer_mode: true,
             skipped: Vec::new(),
             files: BTreeMap::new(),
             received: Vec::new(),
@@ -667,6 +673,24 @@ impl SimState {
                 }}));
             }
         }
+        if !self.developer_mode {
+            if let Some((_, body)) = req
+                .as_object()
+                .and_then(|o| o.iter().find(|(k, _)| matches!(k.as_str(), "print" | "system")))
+            {
+                const VERIFY_FAILED: (u32, u32) = (0x0500_0500, 0x0001_0007);
+                if !self.hms.contains(&VERIFY_FAILED) {
+                    self.hms.push(VERIFY_FAILED);
+                }
+                let mut ack = body.clone();
+                if let Some(o) = ack.as_object_mut() {
+                    o.insert("result".into(), json!("success"));
+                }
+                let key = if req.get("print").is_some() { "print" } else { "system" };
+                out.push(json!({ key: ack }));
+                return out;
+            }
+        }
         if let Some(sys) = req.get("system") {
             let command = sys.get("command").and_then(Value::as_str).unwrap_or("");
             let mut result: Result<(), String> = Ok(());
@@ -1085,6 +1109,22 @@ mod tests {
             &json!({"print": {"command": "project_file", "sequence_id": "2", "url": "file:///sdcard/missing.3mf"}}),
         );
         assert_eq!(out[0]["print"]["result"], "fail");
+    }
+
+    #[test]
+    fn developer_mode_off_acks_but_ignores_commands() {
+        let mut s = SimState::new();
+        s.developer_mode = false;
+        s.files.insert("cube.3mf".into(), vec![1, 2, 3]);
+        let out = s.handle(&json!({"print": {"command": "project_file", "sequence_id": "1", "url": "ftp://cube.3mf", "subtask_name": "cube"}}));
+        assert_eq!(out[0]["print"]["result"], "success");
+        assert_ne!(s.gcode_state, "PREPARE");
+        assert!(s.hms.contains(&(0x0500_0500, 0x0001_0007)));
+        let out = s.handle(&json!({"pushing": {"command": "pushall", "sequence_id": "2"}}));
+        assert!(
+            out[0]["print"]["hms"].as_array().is_some_and(|h| !h.is_empty()),
+            "status still flows"
+        );
     }
 
     #[test]

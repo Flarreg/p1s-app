@@ -100,3 +100,16 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - [ ] Margin drift and link styles (12, 15): need screen-by-screen work with pictures
   - Tour pictures now saved as they're taken (survive the 90-minute limit). Dark mode only from now on, as you asked.
 - Dec 24, 2:57 PM: dark tour of every screen passed (9 tests, 147 pictures, saved as taken). Jog pad Home button spelled out after the pictures showed an icon only. PrintDeck-dec24-round11b.ipa built from d6bca69. Round 11 review waits on the user's OK to start the reviewer.
+- Dec 24 evening, day-one prep for the real P1S (arrives Dec 25), from research on firmware 01.10/01.11, Bambu's error list and other LAN apps' troubleshooting:
+  - [x] HMS 0500_0500_0001_0007 (Developer Mode off or not applied) shown as "The printer is turning down commands" with steps, Serious not Critical; fake printer can simulate it; end-to-end test
+  - [x] 0500 system codes no longer called mainboard damage
+  - [x] Plain words for ~90 print_error codes from Bambu's list (no SD card, AMS slot empty, nozzle mismatch...) on the Dashboard
+  - [x] Wrong nozzle size or other-printer files refused before upload (tests)
+  - [x] Print taken but not started: message after 90 s
+  - [x] Setup steps: restart after Developer Mode, access code changes, 2.4 GHz, reserve IP; wrong code / IP / Local Network messages
+  - [x] Slow first connection: checks and a button to the printer details after 20 s
+  - [x] Upload save wait 120 s for slow SD cards
+  - [x] Calibration runs kept out of History and spool counts
+  - [x] Camera explains one viewer at a time
+  - [x] Sidebar: soft fill marks the open screen
+  - needs device test: all of the above against the real printer

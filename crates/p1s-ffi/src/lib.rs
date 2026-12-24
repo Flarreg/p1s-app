@@ -29,6 +29,7 @@ mod alerts;
 mod handy;
 mod make;
 mod music;
+mod print_errors;
 mod remote;
 mod search;
 mod watch;
@@ -308,6 +309,8 @@ pub struct StatusSnapshot {
     /// A job failure, unless it was a cancellation.
     pub error_code: Option<String>,
     pub error_help_url: Option<String>,
+    /// What the error means and what to do, when the code is a known one.
+    pub error_text: Option<String>,
     pub alerts: Vec<Alert>,
     /// The running job's file on the SD card, as the printer names it.
     pub gcode_file: Option<String>,
@@ -401,6 +404,9 @@ impl StatusSnapshot {
             nozzle_diameter: s.nozzle_diameter.clone(),
             error_code: error.map(|e| e.id()),
             error_help_url: error.map(|e| e.wiki_url()),
+            error_text: error
+                .and_then(|e| print_errors::print_error_text(&e.id()))
+                .map(String::from),
             gcode_file: s.gcode_file.clone(),
             skipped_parts: s.skipped_objects.clone(),
             alerts: s

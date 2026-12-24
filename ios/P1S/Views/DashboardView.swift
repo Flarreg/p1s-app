@@ -182,6 +182,10 @@ private struct SavedStatusNote: View {
 
 private struct WaitingView: View {
     @Environment(PrinterModel.self) private var model
+    @Environment(Router.self) private var router
+    @State private var slow = false
+
+    static let slowHelp = "This is taking longer than it should. Check that the IP address and serial number match the printer's screen, that the printer and this iPad are on the same Wi-Fi, and that Local Network is on for PrintDeck in the iPad's Settings, Privacy & Security."
 
     var body: some View {
         let _ = Perf.shared.markOnce("launch.waitingBody")
@@ -199,11 +203,24 @@ private struct WaitingView: View {
                 ContentUnavailableView {
                     Label(Format.connection(model.connection), systemImage: "printer")
                 } description: {
-                    Text("Waiting for the printer's first report.")
+                    Text(slow ? Self.slowHelp : "Waiting for the printer's first report.")
                 } actions: {
-                    ProgressView()
+                    if slow {
+                        Button("Check printer details") { router.openSettings(.printer) }
+                            .primaryActionStyle().controlSize(.large)
+                        Button("Try again") { model.reconnect() }
+                    } else {
+                        ProgressView()
+                    }
                 }
             }
+        }
+        // A first report takes a second or two. Past 20, something in the
+        // details or the network is off, and a spinner alone looked stuck.
+        .task(id: model.isDemo) {
+            slow = false
+            try? await Task.sleep(for: .seconds(20))
+            slow = true
         }
         .frame(maxWidth: .infinity, minHeight: 420)
         .animation(.dsSpring, value: Format.connection(model.connection))
@@ -608,8 +625,12 @@ private struct AlertsPanel: View {
     var body: some View {
         Panel("Needs attention") {
             if let code = status.errorCode {
-                row(icon: "xmark.octagon.fill", title: "The print stopped with an error",
-                    detail: "The printer reports error \(code).", color: .dangerText)
+                // The printer's own words for the code, in plain language,
+                // with the code after it for looking up or support.
+                row(icon: "xmark.octagon.fill", title: "The printer stopped with an error",
+                    detail: status.errorText.map { "\($0) Printer code \(code.replacingOccurrences(of: "_", with: "-"))." }
+                        ?? "The printer reports error \(code.replacingOccurrences(of: "_", with: "-")). Check the printer's screen for what it says.",
+                    color: .dangerText)
                 if !alerts.isEmpty { RowDivider(inset: 48) }
             }
             ForEach(Array(alerts.enumerated()), id: \.element.id) { i, alert in

@@ -417,3 +417,23 @@ async fn warning_controls_turn_heaters_off_and_fans_up() {
     })
     .await;
 }
+
+/// Developer Mode off on current firmware: the upload works and the print
+/// command is acknowledged, but the printer never starts and reports HMS
+/// 0500_0500_0001_0007. The app relies on that code to explain it.
+#[tokio::test]
+async fn developer_mode_off_leaves_the_printer_idle_with_its_code() {
+    let m = mock().await;
+    m.with_state(|s| s.developer_mode = false);
+    let p = connected(&m).await;
+    let bytes = sliced_3mf(&[1]);
+    p.upload_and_print(&bytes, "cube.gcode.3mf", PrintOptions::new("cube"), |_, _| {})
+        .await
+        .expect("the printer takes the file and acknowledges the command");
+    wait_until(&p, "verification code reported", |s| {
+        s.hms.iter().any(|h| h.id() == "0500_0500_0001_0007")
+    })
+    .await;
+    let s = p.current_status();
+    assert!(!s.state.as_ref().is_some_and(|st| st.is_active()), "never started: {:?}", s.state);
+}

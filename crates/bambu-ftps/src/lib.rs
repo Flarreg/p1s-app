@@ -23,6 +23,11 @@ use tokio_rustls::TlsConnector;
 
 /// How long to wait for any reply or data before giving up.
 pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the printer may take to say a finished upload is saved. It
+/// writes the file to its microSD card first, and on a worn card a large 3MF
+/// took longer than [`IO_TIMEOUT`] (other LAN apps measured 25 to 45 seconds
+/// for a whole P1S transfer, and raised their limits to 60 to 120).
+pub const SAVE_TIMEOUT: Duration = Duration::from_secs(120);
 const CHUNK: usize = 64 * 1024;
 /// Limits on what the server can make the client hold in memory.
 const MAX_LINE: u64 = 64 * 1024;
@@ -38,7 +43,7 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("the printer's FTP server didn't answer within {0:?}")]
     Timeout(Duration),
-    #[error("the printer rejected the access code for file transfer")]
+    #[error("the printer turned down the access code for file transfer. It changes every time LAN Only Mode or Developer Mode is switched, so read it again on the printer's WLAN page")]
     BadAccessCode,
     #[error("FTP server said {code}: {message}")]
     Server { code: u16, message: String },
@@ -101,6 +106,9 @@ pub struct FtpsClient {
     host: String,
     port: u16,
     access_code: String,
+    /// The wait for each line of the next reply; [`IO_TIMEOUT`] except
+    /// while the printer saves an upload.
+    reply_wait: Duration,
 }
 
 impl FtpsClient {
@@ -137,6 +145,7 @@ impl FtpsClient {
             other => other?,
         };
         let mut client = Self {
+            reply_wait: IO_TIMEOUT,
             ctrl: BufReader::new(tls),
             connector,
             server_name,
@@ -227,7 +236,10 @@ impl FtpsClient {
         }
         timeout(data.flush()).await?;
         close_data(data).await;
-        self.expect(&[226, 250]).await?;
+        self.reply_wait = SAVE_TIMEOUT;
+        let saved = self.expect(&[226, 250]).await;
+        self.reply_wait = IO_TIMEOUT;
+        saved?;
         tracing::info!(remote, bytes = sent, "uploaded");
         Ok(())
     }
@@ -341,7 +353,11 @@ impl FtpsClient {
 
     /// One line of a reply, at most [`MAX_LINE`] bytes.
     async fn read_line(&mut self, line: &mut String) -> Result<usize> {
-        let n = timeout((&mut self.ctrl).take(MAX_LINE).read_line(line)).await?;
+        let wait = self.reply_wait;
+        let n = match tokio::time::timeout(wait, (&mut self.ctrl).take(MAX_LINE).read_line(line)).await {
+            Ok(r) => r?,
+            Err(_) => return Err(Error::Timeout(wait)),
+        };
         if n as u64 >= MAX_LINE && !line.ends_with('\n') {
             return Err(Error::Protocol("reply line too long".into()));
         }

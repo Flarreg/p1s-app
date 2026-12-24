@@ -394,11 +394,17 @@ private struct SidebarRow: View {
             .fontWeight(current ? .semibold : .regular)
         }
         .badge(showBadges ? badge : nil)
+        // The system draws its selection only while the sidebar has focus;
+        // once a screen opens it fades to tinted text, and the open row was
+        // hard to spot. A soft fill keeps it marked. The list's keyboard
+        // focus box is off, so this doesn't double up with it.
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(current ? Color.primary.opacity(0.10) : Color.clear)
+                .padding(.horizontal, 10)
+        )
         .accessibilityIdentifier("sidebar.\(section.rawValue)")
         .onChange(of: current) { _, now in if now { picks += 1 } }
-        // The system's own selection marks the row, and its keyboard focus
-        // draws on top of that alone. A custom highlight under it was what
-        // made the doubled blue outline, so there's none.
         // No fade on the highlight: it ran in the same frames the new screen
         // was being built in, so it stuttered. It moves at once, as in the
         // system's own sidebars; the icon's bounce is the tap's feedback.

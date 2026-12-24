@@ -61,7 +61,7 @@ struct SetupView: View {
                 }
             }
 
-            Section("Printer") {
+            Section {
                 TextField("Name (optional)", text: $name)
                 TextField("IP address, e.g. 192.168.1.50", text: $host)
                     .keyboardType(.numbersAndPunctuation)
@@ -87,6 +87,10 @@ struct SetupView: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(showCode ? "Hide access code" : "Show access code")
                 }
+            } header: {
+                Text("Printer")
+            } footer: {
+                Text("Your router can hand the printer a new IP address after a restart. To keep it the same, reserve the address for the printer in your router's settings.")
             }
 
             Section {
@@ -230,11 +234,12 @@ struct DeveloperModeHelp: View {
         Section {
             DisclosureGroup("How to get these details") {
                 VStack(alignment: .leading, spacing: 10) {
-                    step(1, "On the printer screen, open Settings, then the WLAN page.")
-                    step(2, "Turn on LAN Only Mode, and restart the printer if it asks.")
-                    step(3, "Turn on Developer Mode. Recent firmware only accepts commands from other apps in this mode.")
-                    step(4, "Copy the IP address and the access code from that page, and the serial number from Settings › Device.")
-                    Label("While Developer Mode is on, Bambu Handy, cloud printing and remote access are off. Firmware updates then go by microSD card.",
+                    step(1, "On the printer's screen, open Settings, then WLAN, and join your home Wi-Fi if it hasn't yet. The P1S uses 2.4 GHz only; this iPad can be on either band of the same router, but not a guest network.")
+                    step(2, "Turn on LAN Only Mode.")
+                    step(3, "Scroll down to Developer Mode, read the notice and turn it on. It only shows once LAN Only Mode is on. Current firmware ignores commands from apps like this one without it.")
+                    step(4, "Switch the printer off and on again. Developer Mode doesn't apply until it restarts.")
+                    step(5, "Copy the IP address and the access code from the WLAN page, and the serial number from Settings, Device.")
+                    Label("The access code changes every time LAN Only Mode or Developer Mode is switched, so copy it last. While they're on, Bambu Handy and cloud printing are off.",
                           systemImage: "info.circle")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

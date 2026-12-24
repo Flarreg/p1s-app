@@ -552,6 +552,7 @@ final class PrinterModel {
         }
         let result = try await session.printFile(bytes: data, fileName: fileName, request: request, progress: bridge)
         lastSent = SentJob(source: .file(name: fileName, data: data, plate: request.plate), name: fileName)
+        watchForStart()
         return result
     }
 
@@ -570,7 +571,25 @@ final class PrinterModel {
         guard let session else { throw P1sError.NotConnected(message: "Not connected to the printer") }
         let result = try await session.printSdFile(bytes: data, sdName: sdName, request: request)
         lastSent = SentJob(source: .file(name: sdName, data: data, plate: request.plate), name: sdName)
+        watchForStart()
         return result
+    }
+
+    /// A printer that takes the file but never starts it, with no error, is
+    /// almost always Developer Mode: off, or on but not applied until a
+    /// restart. Other apps found the same. Say so after a minute and a half
+    /// rather than leave the screen saying it was sent.
+    private func watchForStart() {
+        guard !isDemo else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(90))
+            guard let self, let s = self.status, self.isConnected else { return }
+            let idle = s.state == .idle || s.state == .finished || s.state == .unknown
+            let explained = s.errorCode != nil || s.alerts.contains { $0.code == "0500_0500_0001_0007" }
+            guard idle, !explained else { return }
+            Diagnostics.shared.note("Print sent 90 s ago but the printer is still \(s.stateLabel)")
+            self.show(text: "The printer took the file but hasn't started printing. If Developer Mode was just turned on, switch the printer off and on again, then start the print from the SD card screen.", isError: true)
+        }
     }
 
     func deleteFile(_ name: String) async throws {
@@ -787,10 +806,10 @@ func plainLanguage(_ raw: String) -> String {
     }
     if lower.contains("host is unreachable") || lower.contains("no route to host") || lower.contains("network is unreachable")
         || lower.contains("os error 65") || lower.contains("os error 51") {
-        return "Can't reach the printer on the network. \(reach)"
+        return "Can't reach the printer on the network. \(reach) If you turned down Local Network access for PrintDeck, turn it on in the iPad's Settings, Privacy & Security, Local Network."
     }
     if lower.contains("ftp server didn't answer") || lower.contains("timed out") || lower.contains("os error 60") {
-        return "The printer didn't answer in time. \(reach)"
+        return "The printer didn't answer in time. Check the IP address matches the one on the printer's WLAN page. \(reach)"
     }
     if lower.contains("ftp server said 550") || lower.contains("ftp server said 552") || lower.contains("ftp server said 553") {
         return "The printer couldn't save the file. Its microSD card may be full, locked or missing."

@@ -69,9 +69,22 @@ final class PrintHistory {
 
     // MARK: Watching the printer
 
+    /// Calibration and self-test jobs: their G-code lives in the printer's
+    /// firmware under /usr/, or they carry its calibration names.
+    static func isPrinterRoutine(_ s: StatusSnapshot) -> Bool {
+        if let file = s.gcodeFile, file.hasPrefix("/usr/") { return true }
+        guard let name = s.jobName?.lowercased() else { return false }
+        let routines = ["auto_cali_for_user_param", "auto_pa_line_calib_mode", "pa_line_calib_mode", "pa_pattern_calib_mode"]
+        return routines.contains { name.hasPrefix($0) }
+    }
+
     /// Called by `PrinterModel` when a status report differs from the last.
     func observe(previous: StatusSnapshot?, current: StatusSnapshot) {
         guard current.hasData, Prefs.keepHistory else { return }
+        // The printer's own routines (calibration, the first-run self-test)
+        // report like prints. They aren't the person's prints, and counting
+        // them took filament off a spool's estimate.
+        if Self.isPrinterRoutine(current) { return }
         let running = [JobState.preparing, .printing, .paused].contains(current.state)
 
         if running, let name = current.jobName, !name.isEmpty {

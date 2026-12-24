@@ -293,6 +293,35 @@ fn alert(
     }
 }
 
+/// "MQTT command verification failed": the printer turned down a command
+/// it couldn't verify, which on LAN means Developer Mode is off or hasn't
+/// taken effect yet.
+const DEVELOPER_MODE_CODE: &str = "0500_0500_0001_0007";
+
+fn developer_mode_alert(code: &str) -> IssueAlert {
+    let mut a = alert(
+        &format!("hms:{code}"),
+        AlertLevel::Serious,
+        AlertOrigin::Printer,
+        "The printer is turning down commands",
+        "Developer Mode is off, or it was turned on and the printer hasn't been restarted since. The printer still sends its status, but ignores commands like print, pause and heat from this app.",
+        "Prints you start won't begin, and pause, stop and temperature changes won't happen.",
+        "Turn on Developer Mode on the printer and restart it.",
+    )
+    .steps(
+        &[
+            "On the printer's screen, open Settings, then WLAN, and check LAN Only Mode is on.",
+            "Scroll down to Developer Mode and turn it on. It only shows once LAN Only Mode is on.",
+            "Switch the printer off and on again with the switch on its back. Developer Mode doesn't apply until it restarts.",
+            "Read the access code on that WLAN page again. It changes whenever LAN Only Mode or Developer Mode is switched, so enter the new one in Settings, Printer connection.",
+        ],
+        "Commands from the app work again, and this warning closes by itself.",
+        Some(AlertPlace::Settings),
+    );
+    a.code_note = hms_code_note(code);
+    a
+}
+
 /// A plain name and the part at risk for an HMS code such as
 /// `0300_0100_0001_0001`, from its module (the first word) and, for the
 /// motion controller, its group (the second word). Codes this doesn't know
@@ -304,7 +333,7 @@ fn hms_part(code: &str) -> (&'static str, &'static str) {
     match (module, group.get(..2).unwrap_or("")) {
         ("0300", "01") => ("Heatbed heater fault", "the heatbed and its heater"),
         ("0300", _) => ("Heating or motion fault", "the heaters, fans or motors"),
-        ("0500", _) => ("Mainboard fault", "the printer's mainboard"),
+        ("0500", _) => ("Printer system problem", "the printer's system"),
         ("0800", _) => ("Toolhead fault", "the toolhead"),
         ("0C00", _) => ("Camera or sensor fault", "the camera and its sensors"),
         (m, _) if m.starts_with("07") => ("AMS fault", "the AMS"),
@@ -326,6 +355,14 @@ pub fn evaluate_alerts(
 
     if let Some(s) = status.as_ref().filter(|s| s.has_data) {
         for a in &s.alerts {
+            // Developer Mode off (or on but not yet restarted): the printer
+            // marks it fatal, but nothing is at risk. It only turns down
+            // commands, so say that and how to fix it rather than call it a
+            // mainboard fault and hold printing behind the critical gate.
+            if a.code == DEVELOPER_MODE_CODE {
+                out.push(developer_mode_alert(&a.code));
+                continue;
+            }
             let level = match a.severity {
                 AlertSeverity::Fatal => Critical,
                 AlertSeverity::Serious => Serious,
@@ -345,6 +382,11 @@ pub fn evaluate_alerts(
                     |(why, _)| why.to_string(),
                 ),
                 &match level {
+                    // The 0500 module is the printer's system (storage,
+                    // network, files), not a part that can burn out.
+                    Critical if a.code.starts_with("0500") => {
+                        "The printer won't print until this is sorted out.".to_string()
+                    }
                     Critical => {
                         format!("Printing now can severely damage {part}.")
                     }
@@ -799,5 +841,38 @@ mod step_tests {
         }
         let m = all.iter().find(|a| a.id == "maint:rods").unwrap();
         assert_eq!(m.go_to, Some(AlertPlace::Maintenance));
+    }
+}
+
+#[cfg(test)]
+mod developer_mode_tests {
+    use super::*;
+
+    fn with_hms(attr: u32, code: u32) -> StatusSnapshot {
+        let v = serde_json::json!({"gcode_state": "IDLE", "hms": [{"attr": attr, "code": code}]});
+        StatusSnapshot::from_status(&bambu_proto::PrinterStatus::from_value(&v))
+    }
+
+    #[test]
+    fn developer_mode_off_says_so_and_doesnt_hold_printing() {
+        let s = with_hms(0x0500_0500, 0x0001_0007);
+        assert_eq!(s.alerts[0].code, DEVELOPER_MODE_CODE);
+        let a = evaluate_alerts(Some(s), vec![], default_alert_thresholds(), vec![]);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].level, AlertLevel::Serious);
+        assert!(a[0].why.contains("Developer Mode"));
+        assert!(a[0]
+            .steps
+            .iter()
+            .any(|x| x.contains("restart") || x.contains("off and on")));
+        assert!(!matches!(print_gate(a), PrintGate::Critical { .. }));
+    }
+
+    #[test]
+    fn system_codes_dont_claim_damage() {
+        let s = with_hms(0x0500_0300, 0x0001_000A);
+        let a = evaluate_alerts(Some(s), vec![], default_alert_thresholds(), vec![]);
+        assert_eq!(a[0].title, "Printer system problem");
+        assert!(!a[0].risk.contains("damage"), "{}", a[0].risk);
     }
 }

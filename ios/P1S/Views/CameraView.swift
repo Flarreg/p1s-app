@@ -328,7 +328,7 @@ private struct CameraWaiting: View {
         VStack(spacing: 10) {
             ProgressView().tint(.white)
             if slow {
-                Text("Still waiting for the first picture. The camera needs LAN-only Mode and Developer Mode on the printer.")
+                Text("Still waiting for the first picture. The printer's camera serves one viewer at a time, so close the camera in Bambu Studio or any other app watching it. It also needs LAN Only Mode and Developer Mode on.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
