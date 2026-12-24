@@ -18,11 +18,27 @@ struct PrintGatePresenter: View {
                 center.printer?.show(text: "The print didn't start: its warning couldn't open over another window. Close that window and try again.",
                                      isError: true)
             }
-            .sheet(item: $center.gate, onDismiss: { center.answer(false) }) { request in
+            // "Print anyway?" is a sheet; a critical gate is full screen,
+            // like every critical warning (WarningScreen).
+            .sheet(item: gate(critical: false), onDismiss: { center.answer(false) }) { request in
                 PrintGateSheet(request: request)
                     .interactiveDismissDisabled()
                     .onAppear { appeared = request.id }
             }
+            .fullScreenCover(item: gate(critical: true), onDismiss: { center.answer(false) }) { request in
+                PrintGateSheet(request: request)
+                    .followsAppTheme()
+                    .onAppear { appeared = request.id }
+            }
+    }
+
+    private func gate(critical: Bool) -> Binding<AlertCenter.GateRequest?> {
+        Binding(
+            get: { center.gate.flatMap { $0.critical == critical ? $0 : nil } },
+            // Closing it any way counts as "Don't print", so the print start
+            // waiting on the answer always gets one.
+            set: { if $0 == nil, center.gate?.critical == critical { center.answer(false) } }
+        )
     }
 }
 
@@ -68,16 +84,9 @@ struct PrintGateSheet: View {
             }
             .animation(.dsSpring, value: step)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if request.critical {
-                    ToolbarItem(placement: .principal) {
-                        Text("Step \(step) of 3")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(step == 3 ? Color.white.opacity(0.85) : Color.secondary)
-                    }
-                }
-            }
-            .toolbarBackground(step == 3 && request.critical ? .hidden : .automatic, for: .navigationBar)
+            // A critical gate is full screen and each step names itself
+            // ("Step 1 of 3…"), so it has no bar.
+            .toolbar(request.critical ? .hidden : .automatic, for: .navigationBar)
         }
         .presentationDetents([.large])
         .sensoryFeedback(trigger: step) { _, new in new == 3 ? .error : .warning }
@@ -126,100 +135,72 @@ struct PrintGateSheet: View {
     // MARK: Critical, step 1: what's wrong and the fix
 
     private var criticalFirst: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Image(systemName: "exclamationmark.octagon.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.statusRed)
-                    .accessibilityHidden(true)
-                Text(request.alerts.count == 1 ? "\(request.alerts[0].title): this can severely damage your printer" : "These problems can severely damage your printer")
-                    .font(.title2.weight(.semibold))
-                Text("Until this is fixed, printing takes three confirmations. Here's what's wrong and how to fix it.")
-                    .foregroundStyle(.secondary)
-                ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
+        let one = request.alerts.count == 1
+        return WarningScreen(
+            kind: "Step 1 of 3: critical problem",
+            icon: "exclamationmark.octagon.fill",
+            title: one ? "\(request.alerts[0].title) can damage your printer" : "\(request.alerts.count) problems can damage your printer",
+            subtitle: "Until this is fixed, printing takes three confirmations. Here's what's wrong and how to fix it."
+        ) {
+            ForEach(request.alerts, id: \.id) { AlertConsequence(alert: $0, showFix: true) }
+        } actions: {
+            // The safe choice is the big one. No button takes Return,
+            // so nothing goes through by reflex (Escape still cancels).
+            dontPrintButton
+            Button { step = 2 } label: {
+                Text("Print anyway…").frame(maxWidth: .infinity)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                // The safe choice is the big one. No button takes Return,
-                // so nothing goes through by reflex (Escape still cancels).
-                dontPrintButton
-                Button { step = 2 } label: {
-                    Text("Print anyway…").frame(maxWidth: .infinity).padding(.vertical, 6)
-                }
-                .buttonStyle(.bordered)
-                .tint(.statusRed)
-                .accessibilityIdentifier("gate.next")
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-            .background(.bar)
+            .buttonStyle(.bordered)
+            .tint(.statusRed)
+            .accessibilityIdentifier("gate.next")
         }
     }
 
     // MARK: Critical, step 2: the damage, in red
 
     private var criticalSecond: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.title)
-                    Text("Printing now can break your printer").font(.title2.weight(.bold))
+        WarningScreen(
+            kind: "Step 2 of 3: what can happen",
+            icon: "exclamationmark.triangle.fill",
+            title: "Printing now can break your printer",
+            subtitle: "This is what can happen if you print with this problem."
+        ) {
+            ForEach(request.alerts, id: \.id) { a in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(a.title).font(.headline)
+                    Text(a.risk).foregroundStyle(Color.dangerText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(.white)
-                .padding(18)
+                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.statusRed, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                Text("This is what can happen if you print with this problem:")
-                    .font(.headline)
-                ForEach(request.alerts, id: \.id) { a in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(a.title).font(.headline)
-                        Text(a.risk).foregroundStyle(Color.dangerText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.statusRed.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.statusRed.opacity(0.5), lineWidth: 1))
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("What a repair means").font(.headline)
-                    consequence("The damaged part has to be repaired or replaced before you can print again.")
-                    consequence("Parts can take days to arrive, and the printer can't be used until then.")
-                    consequence("The print itself is likely to fail and waste the filament.")
-                }
+                .background(Color.statusRed.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.statusRed.opacity(0.5), lineWidth: 1))
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                if secondsLeft > 0 { WaitBar(secondsLeft: secondsLeft, total: Self.wait) }
-                dontPrintButton
-                Button(role: .destructive) { step = 3 } label: {
-                    // The count is on the button too, so waiting and ready
-                    // never look alike.
-                    Text(secondsLeft > 0 ? "I understand the risk (\(secondsLeft))" : "I understand the risk")
-                        .monospacedDigit()
-                        .contentTransition(.numericText(countsDown: true))
-                        .frame(maxWidth: .infinity).padding(.vertical, 6)
-                }
-                // Waiting: a grey outline-style button that still reads in
-                // light mode (a disabled filled button washes out to white).
-                // It can't be pressed until the count ends.
-                .buttonStyle(GateNextStyle(ready: secondsLeft == 0))
-                .allowsHitTesting(secondsLeft == 0)
-                .accessibilityAddTraits(secondsLeft > 0 ? .isStaticText : [])
-                .accessibilityIdentifier("gate.next")
-                .accessibilityHint(secondsLeft > 0 ? "Available in \(secondsLeft) seconds" : "")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What a repair means").font(.headline)
+                consequence("The damaged part has to be repaired or replaced before you can print again.")
+                consequence("Parts can take days to arrive, and the printer can't be used until then.")
+                consequence("The print itself is likely to fail and waste the filament.")
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-            .background(.bar)
+        } actions: {
+            if secondsLeft > 0 { WaitBar(secondsLeft: secondsLeft, total: Self.wait) }
+            dontPrintButton
+            Button(role: .destructive) { step = 3 } label: {
+                // The count is on the button too, so waiting and ready
+                // never look alike.
+                Text(secondsLeft > 0 ? "I understand the risk (\(secondsLeft))" : "I understand the risk")
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .frame(maxWidth: .infinity)
+            }
+            // Waiting: a grey outline-style button that still reads in
+            // light mode (a disabled filled button washes out to white).
+            // It can't be pressed until the count ends.
+            .buttonStyle(GateNextStyle(ready: secondsLeft == 0))
+            .allowsHitTesting(secondsLeft == 0)
+            .accessibilityAddTraits(secondsLeft > 0 ? .isStaticText : [])
+            .accessibilityIdentifier("gate.next")
+            .accessibilityHint(secondsLeft > 0 ? "Available in \(secondsLeft) seconds" : "")
         }
     }
 

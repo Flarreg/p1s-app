@@ -32,7 +32,7 @@ final class ResearchTests: XCTestCase {
         early.name = "research-playground-open"
         early.lifetime = .keepAlways
         add(early)
-        let understand = app.buttons["I understand"]
+        let understand = app.buttons["Close"]
         let popup = understand.waitForExistence(timeout: 40)
         print("METRIC research criticalOverSheet playgroundShown=\(playgroundUp) popupShown=\(popup)")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -44,7 +44,7 @@ final class ResearchTests: XCTestCase {
     /// Control: the same alert with no sheet open.
     func testCriticalPopupNoSheet() {
         let app = launch(["-UITestDemoConditions", "fatalError"])
-        let popup = app.buttons["I understand"].waitForExistence(timeout: 30)
+        let popup = app.buttons["Close"].waitForExistence(timeout: 30)
         print("METRIC research criticalNoSheet popupShown=\(popup)")
     }
 

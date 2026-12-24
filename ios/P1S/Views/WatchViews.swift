@@ -24,10 +24,11 @@ struct WatchAlertPresenter: View {
                 try? await Task.sleep(for: .milliseconds(50))
                 model.watchAlert = finding
             }
-            .sheet(item: $model.watchAlert) { finding in
+            // Full screen, like every critical warning (WarningScreen):
+            // only findings that look like a failure come here.
+            .fullScreenCover(item: $model.watchAlert) { finding in
                 WatchAlertSheet(finding: finding)
-                    .presentationDetents([.medium])
-                    .presentationDragIndicator(.visible)
+                    .followsAppTheme()
                     .onAppear { appeared = finding.id }
             }
     }
@@ -41,63 +42,64 @@ struct WatchAlertSheet: View {
 
     var body: some View {
         let s = model.status
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: finding.kind.icon)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(.statusRed)
-                    .frame(width: 34)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(finding.title).font(.title3.weight(.semibold))
-                    Text(finding.detail).foregroundStyle(.secondary)
-                    Text("\(Int((finding.confidence * 100).rounded()))% sure, from the \(finding.kind.fromCamera ? "camera" : "printer's reports")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 2)
-                }
-            }
+        WarningScreen(
+            kind: s?.state == .paused ? "Print paused: it may be failing" : "Your print may be failing",
+            icon: finding.kind.icon,
+            title: finding.title,
+            subtitle: finding.detail
+        ) {
             if finding.kind.fromCamera, let image = model.cameraImage {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .frame(maxHeight: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: 360)
+                    .accessibilityLabel("Camera picture of the print")
             }
-            Spacer(minLength: 0)
-            HStack(spacing: 10) {
-                if s?.state == .paused {
-                    Button {
-                        model.perform("Resume", success: "Resumed") { try await $0.resume() }
-                        model.ignoreFinding(finding.kind)
-                        dismiss()
-                    } label: {
-                        Text("Resume").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                } else if s?.state == .printing {
-                    Button {
-                        model.perform("Pause", success: "Paused") { try await $0.pause() }
-                        dismiss()
-                    } label: {
-                        Text("Pause").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                if s?.jobActive == true {
-                    Button(role: .destructive) { confirmStop = true } label: {
-                        Text("Stop print").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                fact("How sure", "\(Int((finding.confidence * 100).rounded()))%, from the \(finding.kind.fromCamera ? "camera" : "printer's reports")")
+                fact("What to do", advice(s))
             }
-            .controlSize(.large)
-            Button("Ignore for this print") {
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.statusRed.opacity(0.5), lineWidth: 1))
+        } actions: {
+            if s?.state == .paused {
+                Button {
+                    model.perform("Resume", success: "Resumed") { try await $0.resume() }
+                    model.ignoreFinding(finding.kind)
+                    dismiss()
+                } label: {
+                    Text("It's fine, resume").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            } else if s?.state == .printing {
+                // Pausing is the safe first step: it can be resumed.
+                Button {
+                    model.perform("Pause", success: "Paused") { try await $0.pause() }
+                    dismiss()
+                } label: {
+                    Text("Pause the print").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if s?.jobActive == true {
+                Button(role: .destructive) { confirmStop = true } label: {
+                    Text("Stop the print").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            Button {
                 model.ignoreFinding(finding.kind)
                 dismiss()
+            } label: {
+                Text("Ignore for this print").frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            .buttonStyle(.borderless)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityHint("Failure detection stops warning about this until the next print")
         }
-        .padding(24)
         .confirmationDialog("Stop this print?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop print", role: .destructive) {
                 model.perform("Stop", success: "Print stopped") { try await $0.stop() }
@@ -105,6 +107,21 @@ struct WatchAlertSheet: View {
             }
         } message: {
             Text("The job is canceled and can't be resumed.")
+        }
+    }
+
+    private func advice(_ s: StatusSnapshot?) -> String {
+        switch s?.state {
+        case .paused: "The print is paused. Look at it, then resume if it's fine or stop it if it isn't."
+        case .printing: "Pause the print and look at it. If it's fine, resume it from here."
+        default: "Look at the printer before you start another print."
+        }
+    }
+
+    private func fact(_ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Critical alerts get in the way on purpose: a popup the moment one
+/// Critical alerts get in the way on purpose: a full-screen warning the moment one
 /// appears, and a red card at the top of the dashboard until it's fixed.
 /// Each alert pops up once; if it clears and comes back, it pops up again.
 /// Minor and serious alerts stay as badges and the one question at print
@@ -43,11 +43,13 @@ struct CriticalAlertPresenter: View {
                     return
                 }
             }
-            .sheet(item: $popup) { p in
+            // Full screen, like every critical warning (WarningScreen).
+            .fullScreenCover(item: $popup) { p in
                 CriticalAlertSheet(alerts: p.alerts) {
                     popup = nil
                     router.section = .device
                 }
+                .followsAppTheme()
                 .onAppear { appeared = p.id }
             }
     }
@@ -59,47 +61,31 @@ private struct CriticalAlertSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // The blunt line, naming what's wrong once; the card
-                    // under it doesn't repeat the name.
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: "exclamationmark.octagon.fill")
-                            .foregroundStyle(.statusRed)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(alerts.count == 1 ? alerts[0].title : "\(alerts.count) critical problems")
-                            Text(alerts.count == 1 ? "This can severely damage your printer." : "These can severely damage your printer.")
-                                .font(.body).foregroundStyle(.secondary)
-                        }
-                    }
-                    .font(.title2.weight(.semibold))
-                    ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: alerts.count > 1) }
-                    EmergencyStopPanel()
-                    Text("Until this is fixed, starting a print takes three confirmations. That lifts by itself once it's fixed.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                .padding(24)
+        let one = alerts.count == 1
+        WarningScreen(
+            kind: one ? "Critical problem" : "\(alerts.count) critical problems",
+            icon: "exclamationmark.octagon.fill",
+            title: one ? alerts[0].title : "Your printer has \(alerts.count) problems that can damage it",
+            subtitle: one ? "This can damage your printer. Fix it before you print again." : "Fix these before you print again."
+        ) {
+            // The title already names a single problem, so its card doesn't.
+            ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: !one) }
+            EmergencyStopPanel()
+            Text("Until this is fixed, starting a print takes three confirmations. That lifts by itself once it's fixed.")
+                .font(.footnote).foregroundStyle(.secondary)
+        } actions: {
+            // Only the emergency stop is red; fixing it is the calm way out.
+            Button { showFix() } label: {
+                Text("Show me how to fix it").frame(maxWidth: .infinity)
             }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 10) {
-                    // Only Emergency stop is red; fixing it is the calm way out.
-                    Button { showFix() } label: {
-                        Text("Show me how to fix it").frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("I understand") { dismiss() }
-                        .frame(minHeight: 44)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                // The sheet's own colour, so the buttons don't sit on a
-                // separate band.
-                .background(Color(uiColor: .systemBackground))
+            .buttonStyle(.borderedProminent)
+            Button { dismiss() } label: {
+                Text("Close").frame(maxWidth: .infinity)
             }
+            .buttonStyle(.bordered)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityHint("The problem stays on the Dashboard and Device screens")
         }
-        .presentationDetents([.large])
     }
 }
 

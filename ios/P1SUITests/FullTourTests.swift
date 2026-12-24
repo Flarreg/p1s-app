@@ -286,7 +286,7 @@ final class FullTourTests: XCTestCase {
         launch(["-UITestDemoConditions", "fatalError"])
         Thread.sleep(forTimeInterval: 4)
         shoot("critical-popup")
-        if tap(["I understand"]) { shoot("critical-dashboard-card") }
+        if tap(["Close"]) { shoot("critical-dashboard-card") }
         if sidebar("Device") { shoot("critical-device-attention") }
         if startAPrint() {
             Thread.sleep(forTimeInterval: 1)
