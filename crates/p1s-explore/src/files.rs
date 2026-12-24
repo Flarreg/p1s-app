@@ -138,26 +138,94 @@ pub fn refusal(name: &str, bytes: &[u8]) -> Option<String> {
     ))
 }
 
+/// Which printer a file's name says it was made for, as far as the name
+/// tells. Whole words only: "x10_scale" isn't an X1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum NamedFor {
+    /// Names the P1S.
+    P1s,
+    /// Another Bambu printer with the same motion system and bed (P1P, X1),
+    /// or just "bambu".
+    Sibling,
+    /// No printer named.
+    Unnamed,
+    /// A printer whose files can hurt a P1S: an A1 (a bed slinger), an H2,
+    /// or another brand.
+    Other,
+}
+
+fn named_for(name: &str) -> NamedFor {
+    let lower = name.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let has = |w: &str| words.contains(&w);
+    // "A1 mini" splits in two; "a1mini" and "a1m" don't.
+    let pair = |a: &str, b: &str| words.windows(2).any(|p| p[0] == a && p[1] == b);
+    if has("p1s") {
+        return NamedFor::P1s;
+    }
+    const OTHER: &[&str] = &[
+        "a1",
+        "a1m",
+        "a1mini",
+        "h2d",
+        "h2s",
+        "h2c",
+        "ender",
+        "ender3",
+        "prusa",
+        "mk3",
+        "mk3s",
+        "mk4",
+        "mk4s",
+        "voron",
+        "creality",
+        "elegoo",
+        "anycubic",
+        "kobra",
+        "neptune",
+        "sovol",
+        "qidi",
+        "flashforge",
+        "ultimaker",
+    ];
+    let other = OTHER.iter().any(|w| has(w)) || pair("a1", "mini");
+    let sibling = ["p1p", "p1", "x1", "x1c", "x1e", "bambu", "bambulab"]
+        .iter()
+        .any(|w| has(w));
+    match (sibling, other) {
+        (true, false) => NamedFor::Sibling,
+        (false, true) => NamedFor::Other,
+        // Both or neither: the name doesn't settle it.
+        _ => NamedFor::Unnamed,
+    }
+}
+
 /// Pick the file to print from a list of names: sliced 3MF, then 3MF, then a
 /// mesh the slicer reads directly, then one that needs converting, then an
-/// archive. Among equals, prefer names with "p1s", then "bambu", then the
-/// first.
+/// archive. A sliced 3MF whose name says it's for another kind of printer
+/// (an A1, an H2D, another brand) comes after the files the slicer can
+/// make into one for a P1S. Among equals, prefer names with "p1s", then a
+/// Bambu printer with the same motion system, then no printer named, then
+/// another printer, then the first.
 pub fn pick_best<T>(files: &[T], name: impl Fn(&T) -> &str) -> Option<&T> {
     files
         .iter()
         .enumerate()
         .filter(|(_, f)| FileKind::from_name(name(f)).printable())
         .min_by_key(|(i, f)| {
-            let n = name(f).to_ascii_lowercase();
-            let hint = if n.contains("p1s") {
-                0
-            } else if n.contains("bambu") || n.contains("p1p") || n.contains("x1") {
-                1
-            } else {
-                2
+            let n = name(f);
+            let kind = FileKind::from_name(n);
+            let made_for = named_for(n);
+            let rank = match (kind, made_for) {
+                // After a plain mesh, before an archive.
+                (FileKind::SlicedProject, NamedFor::Other) => FileKind::Mesh.rank() * 2 + 1,
+                _ => kind.rank() * 2,
             };
-            let converted = u8::from(is_converted_mesh(&n));
-            (FileKind::from_name(name(f)).rank(), converted, hint, *i)
+            let converted = u8::from(is_converted_mesh(n));
+            (rank, converted, made_for, *i)
         })
         .map(|(_, f)| f)
 }
@@ -404,5 +472,50 @@ mod tests {
         assert_eq!(FileKind::sniff("download", &[0x1f, 0x8b, 8, 0]), FileKind::Archive);
         // A ".3mf" that isn't a ZIP is not a project.
         assert_eq!(FileKind::sniff("x.3mf", b"<html>"), FileKind::Other);
+    }
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+
+    /// File lists like the ones model sites offer, and the file that should
+    /// be printed. The old picker got 6 of these 11 right.
+    const CASES: &[(&[&str], &str)] = &[
+        (&["Benchy_A1mini.gcode.3mf", "Benchy.3mf", "Benchy.stl"], "Benchy.3mf"),
+        (
+            &["clip_X1C_0.4.gcode.3mf", "clip_P1S_0.4.gcode.3mf"],
+            "clip_P1S_0.4.gcode.3mf",
+        ),
+        (&["vase_a1.gcode.3mf", "vase.stl"], "vase.stl"),
+        (&["Box.stl", "Box_P1S_PLA.gcode.3mf"], "Box_P1S_PLA.gcode.3mf"),
+        (&["holder_bambu_x1.3mf", "holder.stl"], "holder_bambu_x1.3mf"),
+        (&["stand_prusa_mk4.3mf", "stand.3mf"], "stand.3mf"),
+        (&["part_ender3.stl", "part.stl"], "part.stl"),
+        (
+            &["fan_duct_h2d.gcode.3mf", "fan_duct_p1p.gcode.3mf"],
+            "fan_duct_p1p.gcode.3mf",
+        ),
+        (&["hook_x10_scale.stl", "hook_bambu.stl"], "hook_bambu.stl"),
+        (&["toy.gcode", "toy.3mf"], "toy.3mf"),
+        (&["Lamp_A1.gcode.3mf"], "Lamp_A1.gcode.3mf"),
+        (&["mini_vase.gcode.3mf", "mini_vase.stl"], "mini_vase.gcode.3mf"),
+    ];
+
+    #[test]
+    fn picks_the_file_made_for_this_printer() {
+        for (files, want) in CASES {
+            assert_eq!(pick_best(files, |n| n).copied(), Some(*want), "{files:?}");
+        }
+    }
+
+    #[test]
+    fn printer_names_are_whole_words() {
+        assert_eq!(named_for("Benchy_A1_mini.3mf"), NamedFor::Other);
+        assert_eq!(named_for("Benchy A1mini.3mf"), NamedFor::Other);
+        assert_eq!(named_for("hook_x10_scale.stl"), NamedFor::Unnamed);
+        assert_eq!(named_for("cap_X1C.gcode.3mf"), NamedFor::Sibling);
+        assert_eq!(named_for("cap-p1s-petg.gcode.3mf"), NamedFor::P1s);
+        assert_eq!(named_for("Bambu vs Prusa test.stl"), NamedFor::Unnamed);
     }
 }
