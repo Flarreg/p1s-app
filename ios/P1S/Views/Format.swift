@@ -90,14 +90,27 @@ enum Format {
         return out
     }
 
+    private static let listingTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM d HH:mm yyyy"
+        return f
+    }()
+    private static let listingYearFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM d yyyy"
+        return f
+    }()
+
     /// The listing's date as a date, for sorting; nil if it can't be read.
     static func listingDateValue(_ raw: String) -> Date? {
         let parts = raw.split(separator: " ").map(String.init)
         guard parts.count == 3 else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
+        // Two formatters made once: a list of timelapses read each date
+        // through here, and making a DateFormatter is slow.
         if parts[2].contains(":") {
-            f.dateFormat = "MMM d HH:mm yyyy"
+            let f = listingTimeFormatter
             let year = Calendar.current.component(.year, from: Date())
             guard var d = f.date(from: "\(raw) \(year)") else { return nil }
             // A listing from late December read in January is last year's.
@@ -106,8 +119,7 @@ enum Format {
             }
             return d
         }
-        f.dateFormat = "MMM d yyyy"
-        return f.date(from: raw)
+        return listingYearFormatter.date(from: raw)
     }
     nonisolated(unsafe) private static var listingCache: [String: String] = [:]
 

@@ -340,7 +340,9 @@ private struct ModelTile: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(.thinMaterial, in: Capsule())
+                        // A plain fill, not a blur: a blur per tile is
+                        // extra drawing work on every tile of the grid.
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         .padding(8)
                         .accessibilityLabel("\(LibraryModel.fileType(model.name)) file")
                 }
