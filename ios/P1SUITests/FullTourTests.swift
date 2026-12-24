@@ -214,6 +214,9 @@ final class FullTourTests: XCTestCase {
     func testCommandPalette() {
         launch(["-UITestOpen", "palette"])
         shoot("command-palette", portrait: false)
+        // Type into the palette's own field, focused or not.
+        let field = app.textFields.firstMatch
+        if field.waitForExistence(timeout: 3) { field.tap() }
         app.typeText("light")
         Thread.sleep(forTimeInterval: 0.8)
         shoot("command-palette-typed", portrait: false)

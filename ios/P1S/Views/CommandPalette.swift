@@ -98,7 +98,14 @@ struct CommandPalette: View {
         // closes it, as Escape does.
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
-        .onAppear { focused = true }
+        .task {
+            // Asked again a moment later: opened at launch (or over a sheet
+            // that's closing), the first ask can land before the field is
+            // ready to take the keyboard.
+            focused = true
+            try? await Task.sleep(for: .milliseconds(250))
+            if !focused { focused = true }
+        }
         .onChange(of: query) { _, _ in selection = 0 }
         .background {
             Button("Close", action: close)

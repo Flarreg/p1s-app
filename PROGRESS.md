@@ -87,3 +87,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] Playground: disabled start buttons readable, with the reason under them
 - [x] Dashboard heater menu: Off in the picker so it shows a check; "More in Controls…"
 - Not done: codes whose Bambu page couldn't be read (left to safe part steps, see the review notes); light-mode and Speed grading wait on a free Mac.
+- Dec 24: round 11 full tour on a Mac: every test passed except the command palette one (its search field didn't get the keyboard at launch); GitHub stopped the run at its time limit before it saved pictures. Palette now asks for focus again a moment later; the test taps the field.
