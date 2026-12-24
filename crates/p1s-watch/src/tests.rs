@@ -356,3 +356,92 @@ fn changing_the_nozzle_target_mid_print_is_not_a_failing_heater() {
     let v = w.verdict(t);
     assert!(v.findings.iter().any(|f| f.kind == FindingKind::NozzleTemperature));
 }
+
+#[cfg(test)]
+mod noisy_camera {
+    use super::*;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> f32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            // Sum of 4 uniforms: roughly normal, sd ~0.58 per unit.
+            let mut s = 0.0;
+            for k in 0..4 {
+                s += ((self.0 >> (k * 16)) & 0xffff) as f32 / 65535.0;
+            }
+            (s - 2.0) * 1.73
+        }
+    }
+
+    fn noisy(run: &mut Run, progress: f64, rng: &mut Rng, nb: f32, ne: f32) -> Verdict {
+        run.t += 2.0;
+        run.n += 1;
+        run.sim.progress = progress;
+        run.sim.percent = progress as u32;
+        let layer = ((progress / 100.0 * 150.0).ceil() as u32).max(1);
+        run.watch.update_status(StatusInput {
+            time_s: run.t,
+            active: true,
+            printing: true,
+            job: "cube".into(),
+            layer,
+            total_layers: 150,
+            percent: progress as u32,
+            nozzle: Some(220.0),
+            nozzle_target: Some(220.0),
+            bed: Some(55.0),
+            bed_target: Some(55.0),
+            part_fan_percent: Some(100),
+            material: Some("PLA".into()),
+            spool_left: Some(60),
+        });
+        let jpeg = p1s_mock::frame::render(&run.sim, run.n);
+        let mut s = sample_jpeg(&jpeg, 320).unwrap();
+        for b in &mut s.brightness {
+            *b = (*b + rng.next() * nb).clamp(0.0, 255.0);
+        }
+        for e in &mut s.edges {
+            *e = (*e + rng.next() * ne).clamp(0.0, 1.0);
+        }
+        run.watch.add_frame(&s, run.t);
+        run.watch.verdict(run.t)
+    }
+
+    /// Sensor noise and JPEG speckle of about 9 brightness levels and
+    /// 3% edge density per cell (measured Dec 24: up to 12 and 4% still gave
+    /// no false alarm and caught every spaghetti, in 4.6 frames on average
+    /// against 4.0 with no noise).
+    #[test]
+    fn a_noisy_camera_neither_false_alarms_nor_misses() {
+        let (nb, ne) = (9.0, 0.03);
+        for tray in [0, 2] {
+            let mut rng = Rng(7919 + tray as u64);
+            let mut run = Run::new(tray);
+            for i in 0..60 {
+                let v = noisy(&mut run, f64::from(i) * 70.0 / 60.0, &mut rng, nb, ne);
+                let level = v
+                    .findings
+                    .iter()
+                    .filter(|f| f.kind != FindingKind::CameraDark)
+                    .map(|f| f.level)
+                    .max();
+                assert!(level < Some(Level::Watch), "tray {tray} frame {i}: {:?}", v.findings);
+            }
+        }
+        let mut rng = Rng(104_729);
+        let mut run = Run::new(1);
+        for i in 0..25 {
+            noisy(&mut run, f64::from(i) * 30.0 / 25.0, &mut rng, nb, ne);
+        }
+        run.sim.inject(Fault::Spaghetti).unwrap();
+        let caught = (0..20).find(|&i| {
+            noisy(&mut run, 30.0 + f64::from(i) * 0.4, &mut rng, nb, ne)
+                .worst()
+                .is_some_and(|f| f.kind == FindingKind::Spaghetti && f.level == Level::Alert)
+        });
+        assert!(caught.is_some_and(|i| i <= 15), "{caught:?}");
+    }
+}
