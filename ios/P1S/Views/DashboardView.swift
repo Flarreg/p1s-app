@@ -419,11 +419,16 @@ private struct ConditionsPanel: View {
             if status.jobActive {
                 Text("The print sets the temperatures while it runs.")
             } else {
-                Section("Heat to") {
+                // A picker, so the temperature it's set to now has a check.
+                Picker("Heat to", selection: Binding<UInt16?>(
+                    get: { target.flatMap { $0.isFinite && $0 >= 0 && $0 < 1000 ? UInt16($0.rounded()) : nil } },
+                    set: { if let c = $0 { request(which, c) } }
+                )) {
                     ForEach(options, id: \.1) { name, celsius in
-                        Button("\(Format.temp(Float(celsius))) for \(name)") { request(which, celsius) }
+                        Text("\(Format.temp(Float(celsius))) for \(name)").tag(Optional(celsius))
                     }
                 }
+                .pickerStyle(.inline)
                 // Always listed, like the fans' Off, and greyed while it's off.
                 Button("Turn off", systemImage: "power") { request(which, 0) }
                     .disabled((target ?? 0) == 0)
@@ -461,13 +466,19 @@ private struct ConditionsPanel: View {
 
     private func fan(_ title: String, icon: String, _ which: FanKind, _ value: UInt8?) -> some View {
         Menu {
-            Section("Set speed") {
+            // A picker, so the speed it runs at now has a check.
+            Picker("Set speed", selection: Binding<UInt8?>(
+                get: { value },
+                set: { pct in
+                    guard let pct else { return }
+                    model.perform(title, key: "fan.\(which)") { try await $0.setFan(fan: which, percent: pct) }
+                }
+            )) {
                 ForEach([(UInt8(0), "Off"), (50, "50%"), (100, "Full")], id: \.0) { pct, label in
-                    Button(label) {
-                        model.perform(title, key: "fan.\(which)") { try await $0.setFan(fan: which, percent: pct) }
-                    }
+                    Text(label).tag(Optional(pct))
                 }
             }
+            .pickerStyle(.inline)
             Divider()
             Button("Other speed…", systemImage: "slider.horizontal.3") { router.section = .controls }
         } label: {

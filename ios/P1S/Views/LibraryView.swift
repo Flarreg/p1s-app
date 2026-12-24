@@ -75,7 +75,11 @@ struct LibraryView: View {
             .padding(.vertical, 12)
             .animation(.dsSpring, value: library.models.map(\.id))
             .animation(.dsSpring, value: library.models.map(\.favorite))
+            .scrollTargetLayout()
         }
+        // Library is built fresh on every visit; where it was scrolled to
+        // lives in Router, so coming back lands on the same models.
+        .scrollPosition(id: Binding(get: { router.libraryTopID }, set: { router.libraryTopID = $0 }), anchor: .top)
         .screenBackground()
         .emptyState(library.models.isEmpty) {
             if library.models.isEmpty {

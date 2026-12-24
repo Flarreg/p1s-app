@@ -11,13 +11,16 @@ struct CadView: View {
     private var store: CadStore { CadStore.shared }
 
     @State private var command = ViewerCommand()
-    @State private var showEdges = true
-    @State private var showGrid = true
+    // How the 3D view looks lives outside the view, so leaving the CAD tab
+    // and coming back keeps edges, grid and the section cut as they were.
+    @State private var looks = CadViewLooks.shared
+    private var showEdges: Bool { get { looks.showEdges } nonmutating set { looks.showEdges = newValue } }
+    private var showGrid: Bool { get { looks.showGrid } nonmutating set { looks.showGrid = newValue } }
     @AppStorage("pref.cad.showHistory") private var showBrowser = true
-    @State private var sectionOn = false
-    @State private var sectionAxis = 0
-    @State private var sectionOffset = 0.0
-    @State private var sectionFlip = false
+    private var sectionOn: Bool { get { looks.sectionOn } nonmutating set { looks.sectionOn = newValue } }
+    private var sectionAxis: Int { get { looks.sectionAxis } nonmutating set { looks.sectionAxis = newValue } }
+    private var sectionOffset: Double { get { looks.sectionOffset } nonmutating set { looks.sectionOffset = newValue } }
+    private var sectionFlip: Bool { get { looks.sectionFlip } nonmutating set { looks.sectionFlip = newValue } }
     @State private var measuring = false
     @State private var measurePicks: [CadPick] = []
     @State private var measureLines: [String] = []
@@ -52,7 +55,7 @@ struct CadView: View {
                 Divider()
             }
             VStack(spacing: 0) {
-                CadToolStrip(store: store, measuring: $measuring, sectionOn: $sectionOn, sketchPlane: selectedSketchPlane)
+                CadToolStrip(store: store, measuring: $measuring, sectionOn: $looks.sectionOn, sketchPlane: selectedSketchPlane)
                 ZStack {
                     viewport
                     overlays
@@ -313,7 +316,7 @@ struct CadView: View {
             HStack {
                 Text("Section").font(.headline)
                 Spacer()
-                Picker("Axis", selection: $sectionAxis) {
+                Picker("Axis", selection: $looks.sectionAxis) {
                     Text("X").tag(0); Text("Y").tag(1); Text("Z").tag(2)
                 }
                 .pickerStyle(.segmented)
@@ -321,7 +324,7 @@ struct CadView: View {
                 Button { sectionFlip.toggle() } label: { Image(systemName: "arrow.left.arrow.right") }
                     .accessibilityLabel("Flip side")
             }
-            Slider(value: $sectionOffset, in: sectionRange)
+            Slider(value: $looks.sectionOffset, in: sectionRange)
             Text("\(["X", "Y", "Z"][sectionAxis]) = \(Format.mm(sectionOffset))")
                 .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
         }
@@ -776,4 +779,17 @@ enum CadMeasure {
 /// Which drawing sheet is open full screen.
 struct DrawingTarget: Identifiable {
     let id: UUID
+}
+
+/// The CAD view's display choices, kept for the whole run of the app.
+@MainActor
+@Observable
+final class CadViewLooks {
+    static let shared = CadViewLooks()
+    var showEdges = true
+    var showGrid = true
+    var sectionOn = false
+    var sectionAxis = 0
+    var sectionOffset = 0.0
+    var sectionFlip = false
 }

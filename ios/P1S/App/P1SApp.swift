@@ -188,6 +188,9 @@ final class Router {
     var showPalette = false
     /// The Playground is open (Controls › More, or search).
     var showPlayground = false
+    /// The model at the top of the Library grid, so a visit back opens
+    /// where it was left. Not observed: only the grid reads it, once.
+    @ObservationIgnored var libraryTopID: String?
     /// A saved model to open on Library, from the command palette.
     var openModelID: String?
     /// Speed tests: `openModelID` value that opens the library's first model.
