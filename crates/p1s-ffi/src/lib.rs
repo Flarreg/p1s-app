@@ -311,6 +311,10 @@ pub struct StatusSnapshot {
     pub error_help_url: Option<String>,
     /// What the error means and what to do, when the code is a known one.
     pub error_text: Option<String>,
+    /// A firmware update is running on the printer.
+    pub firmware_updating: bool,
+    /// Its percentage, when the printer gives one.
+    pub firmware_progress: Option<u8>,
     pub alerts: Vec<Alert>,
     /// The running job's file on the SD card, as the printer names it.
     pub gcode_file: Option<String>,
@@ -391,7 +395,10 @@ impl StatusSnapshot {
             nozzle_target: s.nozzle_target,
             bed_temp: s.bed_temp,
             bed_target: s.bed_target,
-            chamber_temp: s.chamber_temp,
+            // A P1S has no chamber sensor (only the X1 series does), so any
+            // number in this field isn't a reading. Left out, the screens
+            // hide the row rather than show a made-up temperature.
+            chamber_temp: None,
             speed: s.speed_level.map(Into::into),
             speed_percent: s.speed_percent,
             part_fan_percent: s.part_fan_percent,
@@ -407,6 +414,8 @@ impl StatusSnapshot {
             error_text: error
                 .and_then(|e| print_errors::print_error_text(&e.id()))
                 .map(String::from),
+            firmware_updating: s.firmware_update.is_some(),
+            firmware_progress: s.firmware_update.flatten(),
             gcode_file: s.gcode_file.clone(),
             skipped_parts: s.skipped_objects.clone(),
             alerts: s

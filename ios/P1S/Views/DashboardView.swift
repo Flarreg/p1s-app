@@ -34,6 +34,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: density.sectionGap) {
                     CriticalAlertCard()
                     if model.statusIsCached { SavedStatusNote(at: model.cachedAt) }
+                    if s.firmwareUpdating { FirmwareUpdateNote(progress: s.firmwareProgress) }
                     JobHeader(status: s, following: $following)
                         .disabled(model.statusIsCached)
                     let _ = AlertCenter.shared.revision
@@ -174,6 +175,27 @@ private struct SavedStatusNote: View {
                  ?? "Last saved status. Connecting to the printer…")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The printer updates itself now and then; while it does, it takes no
+/// prints and drops off the network when it restarts at the end.
+private struct FirmwareUpdateNote: View {
+    let progress: UInt8?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.statusOrange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(progress.map { "The printer is updating its firmware, \($0)% done" } ?? "The printer is updating its firmware")
+                    .font(.headline)
+                Text("Leave it switched on. It won't take prints until it's done, and it restarts at the end, so the app reconnects by itself.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -408,8 +430,10 @@ private struct ConditionsPanel: View {
             RowDivider(inset: 48)
             heater(.bed)
             inFlight("bed")
-            RowDivider(inset: 48)
-            temperature("Chamber", icon: "thermometer.medium", status.chamberTemp, target: nil)
+            if let chamber = status.chamberTemp {
+                RowDivider(inset: 48)
+                temperature("Chamber", icon: "thermometer.medium", chamber, target: nil)
+            }
             if showFans {
                 RowDivider(inset: 48)
                 fan("Part fan", icon: "fan", .part, status.partFanPercent)

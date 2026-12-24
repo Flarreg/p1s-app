@@ -284,7 +284,6 @@ struct PrintView: View {
                 Toggle("Auto bed leveling", isOn: $options.bedLeveling)
                 Toggle("Flow dynamics calibration", isOn: $options.flowCalibration)
                 Toggle("Vibration compensation", isOn: $options.vibrationCalibration)
-                Toggle("First layer inspection", isOn: $options.layerInspect)
                 Toggle("Timelapse", isOn: $options.timelapse)
             }
         }

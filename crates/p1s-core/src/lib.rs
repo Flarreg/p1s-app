@@ -359,6 +359,11 @@ impl Printer {
         if let Some(state) = status.state.as_ref().filter(|s| s.is_active()) {
             return Err(Error::Busy(state.label().to_string()));
         }
+        if status.firmware_update.is_some() {
+            return Err(Error::NotPrintable(
+                "the printer is updating its firmware. Wait until it's done and has restarted".into(),
+            ));
+        }
         if status.sd_card == Some(false) {
             return Err(Error::NotPrintable("there's no microSD card in the printer".into()));
         }

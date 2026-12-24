@@ -189,6 +189,10 @@ pub struct PrinterStatus {
     /// The printer's camera checks, as it last reported them.
     pub xcam: XcamStatus,
 
+    /// A firmware update running on the printer, with its percentage when
+    /// it gives one (`upgrade_state`). `None` when no update is running.
+    pub firmware_update: Option<Option<u8>>,
+
     pub print_error: Option<PrintError>,
     pub hms: Vec<HmsCode>,
     /// Parts of the running job that were skipped (`s_obj`).
@@ -200,6 +204,31 @@ pub struct PrinterStatus {
     pub active_tray: Option<u32>,
     pub external_spool: Option<AmsTray>,
     pub ams_settings: AmsSettings,
+}
+
+/// `upgrade_state.status` reads `IDLE` when nothing runs; while an update
+/// downloads and flashes it reads `UPGRADING` (or a step's name such as
+/// `DOWNLOADING` or `FLASHING`), and the result once it ends.
+fn firmware_update(u: &Value) -> Option<Option<u8>> {
+    let status = string(u, "status")?.to_ascii_uppercase();
+    let running = [
+        "UPGRADING",
+        "DOWNLOADING",
+        "FLASHING",
+        "UPGRADE_DOWNLOADING",
+        "UPGRADE_FLASHING",
+    ]
+    .iter()
+    .any(|s| status == *s);
+    if !running {
+        return None;
+    }
+    let progress = string(u, "progress")
+        .and_then(|p| p.trim().parse::<f32>().ok())
+        .or_else(|| float(u, "progress"))
+        .filter(|p| p.is_finite())
+        .map(|p| p.clamp(0.0, 100.0) as u8);
+    Some(progress)
 }
 
 impl PrinterStatus {
@@ -254,6 +283,7 @@ impl PrinterStatus {
                 })
                 .unwrap_or_default(),
 
+            firmware_update: v.get("upgrade_state").and_then(firmware_update),
             print_error: uint(v, "print_error").filter(|&e| e != 0).map(PrintError),
             hms: v
                 .get("hms")
@@ -471,6 +501,17 @@ mod tests {
         assert_eq!(s.active_tray, Some(1));
         let loaded: Vec<u32> = s.loaded_trays().iter().map(|(i, _)| *i).collect();
         assert_eq!(loaded, vec![0, 1, 254]);
+    }
+
+    #[test]
+    fn firmware_update_shows_only_while_running() {
+        let st = |u: serde_json::Value| PrinterStatus::from_value(&json!({"upgrade_state": u})).firmware_update;
+        assert_eq!(st(json!({"status": "IDLE", "progress": ""})), None);
+        assert_eq!(st(json!({"status": "UPGRADING", "progress": "40"})), Some(Some(40)));
+        assert_eq!(st(json!({"status": "UPGRADING", "progress": ""})), Some(None));
+        assert_eq!(st(json!({"status": "UPGRADE_SUCCESS", "progress": "100"})), None);
+        assert_eq!(st(json!({"status": "FLASHING", "progress": 250})), Some(Some(100)));
+        assert_eq!(PrinterStatus::from_value(&json!({})).firmware_update, None);
     }
 
     #[test]

@@ -435,5 +435,9 @@ async fn developer_mode_off_leaves_the_printer_idle_with_its_code() {
     })
     .await;
     let s = p.current_status();
-    assert!(!s.state.as_ref().is_some_and(|st| st.is_active()), "never started: {:?}", s.state);
+    assert!(
+        !s.state.as_ref().is_some_and(|st| st.is_active()),
+        "never started: {:?}",
+        s.state
+    );
 }

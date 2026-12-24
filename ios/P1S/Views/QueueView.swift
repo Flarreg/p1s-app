@@ -149,7 +149,7 @@ struct QueueView: View {
         parts.append(r.useAms ? "AMS" : "External spool")
         if r.timelapse { parts.append("Timelapse") }
         if !r.bedLeveling { parts.append("No bed leveling") }
-        if r.flowCalibration { parts.append("Flow calibration") }
+        if r.flowCalibration { parts.append("Flow dynamics calibration") }
         if case .failed(let reason) = entry.state { parts.append(reason) }
         return parts.joined(separator: " · ")
     }

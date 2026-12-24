@@ -113,3 +113,5 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - [x] Camera explains one viewer at a time
   - [x] Sidebar: soft fill marks the open screen
   - needs device test: all of the above against the real printer
+  - [x] P1S has no chamber sensor: chamber temperature no longer shown; no lidar: first-layer inspection option removed and off by default
+  - [x] Firmware update in progress shown on the Dashboard with its percentage; prints refused until it's done (test)

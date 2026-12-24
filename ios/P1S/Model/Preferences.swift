@@ -451,6 +451,7 @@ func preferredPrintRequest(plate: UInt32) -> PrintRequest {
     pick(PrefKey.printBedLeveling, &r.bedLeveling)
     pick(PrefKey.printFlowCalibration, &r.flowCalibration)
     pick(PrefKey.printVibration, &r.vibrationCalibration)
-    pick(PrefKey.printLayerInspect, &r.layerInspect)
+    // First-layer inspection needs the X1's lidar; a P1S has none.
+    r.layerInspect = false
     return r
 }

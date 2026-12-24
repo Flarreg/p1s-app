@@ -89,7 +89,8 @@ impl Default for QueueOptions {
             bed_leveling: true,
             flow_calibration: true,
             vibration_calibration: true,
-            layer_inspect: true,
+            // Needs the X1 lidar; a P1S has none.
+            layer_inspect: false,
         }
     }
 }

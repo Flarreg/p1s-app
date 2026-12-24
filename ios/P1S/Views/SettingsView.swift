@@ -1045,7 +1045,6 @@ private struct PrintingSettings: View {
     @AppStorage(PrefKey.printFlowCalibration) private var flow = PrintingSettings.base.flowCalibration
     @AppStorage(PrefKey.printVibration) private var vibration = PrintingSettings.base.vibrationCalibration
     @AppStorage(PrefKey.printTimelapse) private var timelapse = PrintingSettings.base.timelapse
-    @AppStorage(PrefKey.printLayerInspect) private var layerInspect = PrintingSettings.base.layerInspect
     @AppStorage(PrefKey.confirmExplorePrint) private var askExplore = false
     @AppStorage(PrefKey.previewBeforePrint) private var previewExplore = true
     @AppStorage(PrefKey.viewerStartMode) private var startMode = ViewerStartMode.model
@@ -1058,10 +1057,9 @@ private struct PrintingSettings: View {
             Section {
                 Toggle("Use the AMS", isOn: $useAMS)
                 Toggle("Auto bed leveling", isOn: $bedLeveling)
-                Toggle("Flow calibration", isOn: $flow)
-                Toggle("Vibration calibration", isOn: $vibration)
+                Toggle("Flow dynamics calibration", isOn: $flow)
+                Toggle("Vibration compensation", isOn: $vibration)
                 Toggle("Timelapse", isOn: $timelapse)
-                Toggle("First-layer inspection", isOn: $layerInspect)
             } header: {
                 Text("Start every print with")
             } footer: {

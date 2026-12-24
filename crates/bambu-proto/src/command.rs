@@ -223,7 +223,8 @@ impl PrintOptions {
             flow_calibration: true,
             vibration_calibration: true,
             timelapse: false,
-            layer_inspect: true,
+            // Needs the X1 lidar; a P1S has none.
+            layer_inspect: false,
             url: None,
         }
     }
