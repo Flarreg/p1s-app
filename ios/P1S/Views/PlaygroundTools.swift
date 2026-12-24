@@ -132,7 +132,9 @@ struct ToolSplit<Controls: View, Preview: View, Action: View>: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    // The bar material, so the bottom matches the screen's
+                    // background on every tool.
+                    .background(.bar)
             }
         }
     }
@@ -925,7 +927,7 @@ struct DrawPrintTool: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(.bar)
         }
     }
 
@@ -959,25 +961,14 @@ struct LithophaneTool: View {
     private var filament: MakeFilament { MakeFilament(status: model.status) }
 
     var body: some View {
-        Form {
+        // The same split as the other Playground tools: settings on the
+        // left, the picture on the right, the main button at the bottom.
+        ToolSplit {
             Section {
                 PicturePicker(maxSide: 320, picture: $picture, error: $pickError)
                 if let pickError { Text(pickError).foregroundStyle(.statusRed) }
-                if let picture {
-                    Image(uiImage: picture.preview)
-                        .resizable().scaledToFit()
-                        .frame(maxHeight: 280)
-                        .accessibilityLabel("The photo in gray, as it will show in the light")
-                }
             } footer: {
                 Text("A flat panel that's thin where the photo is light and thick where it's dark. It looks plain until you hold it up to a window or a lamp. White filament works best.")
-            }
-            if picture == nil {
-                Section {
-                    ToolEmpty(icon: "photo.on.rectangle.angled",
-                              title: "Choose a photo to see it as a lithophane",
-                              detail: "You'll set the size and thickness next, then the app makes a print file ready to send.")
-                }
             }
             if picture != nil {
                 Section {
@@ -988,22 +979,6 @@ struct LithophaneTool: View {
                     LabeledContent("Thickest", value: "\(Format.number(thickMM, digits: 1)) mm")
                     Slider(value: $thickMM, in: 1.6...6, step: 0.2)
                     FilamentLine(filament: filament)
-                    HStack {
-                        Button {
-                            guard let p = picture else { return }
-                            let w = widthMM, thin = Float(thinMM), thick = Float(thickMM), m = filament.material
-                            job.run {
-                                try makeLithophane(pixels: Data(p.pixels), width: UInt32(p.width), height: UInt32(p.height),
-                                                   widthMm: w, thinMm: thin, thickMm: thick, material: m)
-                            }
-                        } label: {
-                            Text("Make the print").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .disabled(job.working || filament.problem != nil)
-                        if job.working { ProgressView().padding(.leading, 8) }
-                    }
                 } footer: {
                     Text("Thicker panels show more contrast but take longer. Around 3 mm suits most photos.")
                 }
@@ -1013,8 +988,35 @@ struct LithophaneTool: View {
             }
             if let error = job.error { Text(error).foregroundStyle(.statusRed) }
             if let made = job.made { MadeSummary(made: made) }
+        } preview: {
+            if let picture {
+                Image(uiImage: picture.preview)
+                    .resizable().scaledToFit()
+                    .frame(maxHeight: 420)
+                    .accessibilityLabel("The photo in gray, as it will show in the light")
+            } else {
+                ToolEmpty(icon: "photo.on.rectangle.angled",
+                          title: "Choose a photo to see it as a lithophane",
+                          detail: "You'll set the size and thickness next, then the app makes a print file ready to send.")
+            }
+        } action: {
+            HStack {
+                Button {
+                    guard let p = picture else { return }
+                    let w = widthMM, thin = Float(thinMM), thick = Float(thickMM), m = filament.material
+                    job.run {
+                        try makeLithophane(pixels: Data(p.pixels), width: UInt32(p.width), height: UInt32(p.height),
+                                           widthMm: w, thinMm: thin, thickMm: thick, material: m)
+                    }
+                } label: {
+                    Text("Make the print").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(picture == nil || job.working || filament.problem != nil)
+                if job.working { ProgressView().padding(.leading, 8) }
+            }
         }
-        .formStyle(.grouped)
         .onChange(of: picture?.pixels.count) { job.clear() }
     }
 }
@@ -1033,25 +1035,13 @@ struct ImagePrintTool: View {
     private var filament: MakeFilament { MakeFilament(status: model.status) }
 
     var body: some View {
-        Form {
+        // The same split as the other Playground tools.
+        ToolSplit {
             Section {
                 PicturePicker(maxSide: 256, picture: $picture, error: $pickError)
                 if let pickError { Text(pickError).foregroundStyle(.statusRed) }
-                if let picture {
-                    Image(uiImage: picture.preview)
-                        .resizable().scaledToFit()
-                        .frame(maxHeight: 280)
-                        .accessibilityLabel("The picture in gray")
-                }
             } footer: {
                 Text("Turns any picture into a quick relief: white is left out and darker parts stand taller. Logos, drawings and high-contrast pictures come out best. It's built for speed, not fine detail.")
-            }
-            if picture == nil {
-                Section {
-                    ToolEmpty(icon: "photo.badge.plus",
-                              title: "Choose a picture to turn into a relief",
-                              detail: "You'll set the size next, then the app makes a print file ready to send.")
-                }
             }
             if picture != nil {
                 Section {
@@ -1062,22 +1052,6 @@ struct ImagePrintTool: View {
                     LabeledContent("Detail", value: detail < 0.34 ? "Fastest" : detail < 0.67 ? "Balanced" : "Sharpest")
                     Slider(value: $detail, in: 0...1)
                     FilamentLine(filament: filament)
-                    HStack {
-                        Button {
-                            guard let p = picture else { return }
-                            let w = widthMM, l = UInt8(levels), d = Float(detail), m = filament.material
-                            job.run {
-                                try makeImagePrint(pixels: Data(p.pixels), width: UInt32(p.width), height: UInt32(p.height),
-                                                   widthMm: w, levels: l, detail: d, material: m)
-                            }
-                        } label: {
-                            Text("Make the print").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .disabled(job.working || filament.problem != nil)
-                        if job.working { ProgressView().padding(.leading, 8) }
-                    }
                 } footer: {
                     Text("One height step prints a flat stencil. More steps show more shading but take longer.")
                 }
@@ -1087,8 +1061,35 @@ struct ImagePrintTool: View {
             }
             if let error = job.error { Text(error).foregroundStyle(.statusRed) }
             if let made = job.made { MadeSummary(made: made) }
+        } preview: {
+            if let picture {
+                Image(uiImage: picture.preview)
+                    .resizable().scaledToFit()
+                    .frame(maxHeight: 420)
+                    .accessibilityLabel("The picture in gray")
+            } else {
+                ToolEmpty(icon: "photo.badge.plus",
+                          title: "Choose a picture to turn into a relief",
+                          detail: "You'll set the size next, then the app makes a print file ready to send.")
+            }
+        } action: {
+            HStack {
+                Button {
+                    guard let p = picture else { return }
+                    let w = widthMM, l = UInt8(levels), d = Float(detail), m = filament.material
+                    job.run {
+                        try makeImagePrint(pixels: Data(p.pixels), width: UInt32(p.width), height: UInt32(p.height),
+                                           widthMm: w, levels: l, detail: d, material: m)
+                    }
+                } label: {
+                    Text("Make the print").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(picture == nil || job.working || filament.problem != nil)
+                if job.working { ProgressView().padding(.leading, 8) }
+            }
         }
-        .formStyle(.grouped)
         .onChange(of: picture?.pixels.count) { job.clear() }
     }
 }
