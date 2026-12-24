@@ -119,34 +119,112 @@ fn find_key(s: &str, key: &str) -> Option<usize> {
 /// How well `term` matches `word`: 1.0 for equal, a little less for a
 /// prefix, less again for one or two typos. `None` when it doesn't.
 fn word_score(term: &str, word: &str) -> Option<f64> {
-    if term.is_empty() {
-        return None;
-    }
-    if word == term {
-        return Some(1.0);
-    }
-    if word.starts_with(term) {
-        return Some(0.9 - 0.1 * ((word.len() - term.len()) as f64 / word.len().max(1) as f64));
-    }
-    if term.chars().count() >= 4 && word.contains(term) {
-        return Some(0.7);
-    }
-    // Typos: compare with the start of the word as long as the term.
-    let t: Vec<char> = term.chars().collect();
-    let w: Vec<char> = word.chars().take(t.len() + 1).collect();
-    let allowed = match t.len() {
-        0..=3 => 0,
-        4..=6 => 1,
-        _ => 2,
-    };
-    if allowed == 0 {
-        return None;
-    }
-    let d = damerau(&t, &w[..w.len().min(t.len())]).min(damerau(&t, &w));
-    (d <= allowed).then_some(0.6 - 0.1 * d as f64)
+    Term::new(term).score(word, &mut Scratch::default())
 }
 
-/// Optimal string alignment distance (a swap of neighbours counts as one).
+/// A search word made ready once per search, so the typo check doesn't
+/// split it into characters again for every word of every item.
+struct Term {
+    text: String,
+    chars: Vec<char>,
+    /// Typos allowed: none up to 3 letters, one up to 6, two after.
+    allowed: usize,
+}
+
+/// Buffers the typo check reuses across words.
+#[derive(Default)]
+struct Scratch {
+    word: Vec<char>,
+    rows: [Vec<usize>; 3],
+}
+
+impl Term {
+    fn new(term: &str) -> Self {
+        let chars: Vec<char> = term.chars().collect();
+        let allowed = match chars.len() {
+            0..=3 => 0,
+            4..=6 => 1,
+            _ => 2,
+        };
+        Term {
+            text: term.to_string(),
+            chars,
+            allowed,
+        }
+    }
+
+    fn score(&self, word: &str, scratch: &mut Scratch) -> Option<f64> {
+        let term = self.text.as_str();
+        if term.is_empty() {
+            return None;
+        }
+        if word == term {
+            return Some(1.0);
+        }
+        if word.starts_with(term) {
+            return Some(0.9 - 0.1 * ((word.len() - term.len()) as f64 / word.len().max(1) as f64));
+        }
+        if self.chars.len() >= 4 && word.contains(term) {
+            return Some(0.7);
+        }
+        if self.allowed == 0 {
+            return None;
+        }
+        // Typos: compare with the start of the word as long as the term,
+        // and one letter longer (for a dropped letter).
+        let n = self.chars.len();
+        scratch.word.clear();
+        scratch.word.extend(word.chars().take(n + 1));
+        let w = &scratch.word;
+        // A distance is at least the difference in length.
+        if w.len() + self.allowed < n {
+            return None;
+        }
+        let short = osa(&self.chars, &w[..w.len().min(n)], self.allowed, &mut scratch.rows);
+        let d = if short <= 1 || w.len() <= n {
+            short
+        } else {
+            short.min(osa(&self.chars, w, self.allowed, &mut scratch.rows))
+        };
+        (d <= self.allowed).then_some(0.6 - 0.1 * d as f64)
+    }
+}
+
+/// Optimal string alignment distance (a swap of neighbours counts as one),
+/// in three reused rows. Gives up early, returning `limit + 1`, once every
+/// cell of a row is past `limit`.
+fn osa(a: &[char], b: &[char], limit: usize, rows: &mut [Vec<usize>; 3]) -> usize {
+    let (n, m) = (a.len(), b.len());
+    for r in rows.iter_mut() {
+        r.clear();
+        r.resize(m + 1, 0);
+    }
+    for (j, cell) in rows[1].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=n {
+        // rows[0] is i-2, rows[1] is i-1; rows[2] becomes i.
+        rows[2][0] = i;
+        let mut best = i;
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut d = (rows[1][j] + 1).min(rows[2][j - 1] + 1).min(rows[1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d = d.min(rows[0][j - 2] + 1);
+            }
+            rows[2][j] = d;
+            best = best.min(d);
+        }
+        if best > limit {
+            return limit + 1;
+        }
+        rows.rotate_left(1);
+    }
+    rows[1][m]
+}
+
+/// The plain full-table distance, kept to check `osa` against.
+#[cfg(test)]
 fn damerau(a: &[char], b: &[char]) -> usize {
     let (n, m) = (a.len(), b.len());
     let mut d = vec![vec![0usize; m + 1]; n + 1];
@@ -194,6 +272,8 @@ fn date_window(value: &str) -> Option<i64> {
 #[uniffi::export]
 pub fn search_items(query: ParsedSearch, items: Vec<SearchItem>, now_unix: i64) -> Vec<SearchHit> {
     let mut hits = Vec::new();
+    let terms: Vec<Term> = query.terms.iter().map(|t| Term::new(t)).collect();
+    let mut scratch = Scratch::default();
     'items: for item in &items {
         for f in &query.filters {
             let ok = match f.key.as_str() {
@@ -235,15 +315,14 @@ pub fn search_items(query: ParsedSearch, items: Vec<SearchItem>, now_unix: i64) 
             .chain(words(&item.section))
             .collect();
         let mut total = 0.0;
-        for term in &query.terms {
-            let in_title = title
-                .iter()
-                .filter_map(|w| word_score(term, w))
-                .fold(None, |a: Option<f64>, s| Some(a.map_or(s, |a| a.max(s))));
-            let in_extra = extra
-                .iter()
-                .filter_map(|w| word_score(term, w))
-                .fold(None, |a: Option<f64>, s| Some(a.map_or(s, |a| a.max(s))));
+        for term in &terms {
+            let in_title = best_score(term, &title, &mut scratch);
+            // An exact title word can't be beaten, so the keywords aren't read.
+            let in_extra = if in_title.is_some() {
+                None
+            } else {
+                best_score(term, &extra, &mut scratch)
+            };
             match (in_title, in_extra) {
                 (Some(t), _) => total += 1.0 + t,
                 (None, Some(e)) => total += e * 0.8,
@@ -267,6 +346,20 @@ pub fn search_items(query: ParsedSearch, items: Vec<SearchItem>, now_unix: i64) 
             .then_with(|| a.id.cmp(&b.id))
     });
     hits
+}
+
+/// The best score `term` gets against any of `words`; stops at an exact match.
+fn best_score(term: &Term, words: &[String], scratch: &mut Scratch) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for w in words {
+        if let Some(s) = term.score(w, scratch) {
+            if s >= 1.0 {
+                return Some(s);
+            }
+            best = Some(best.map_or(s, |b: f64| b.max(s)));
+        }
+    }
+    best
 }
 
 /// Items like this one: same section or facets, shared title and keyword
@@ -463,5 +556,42 @@ mod tests {
         assert_eq!(hits.len(), 5000);
         // Generous: this runs on a laptop; an A14 is slower.
         assert!(start.elapsed().as_millis() < 500, "{:?}", start.elapsed());
+    }
+}
+#[cfg(test)]
+mod osa_tests {
+    use super::*;
+
+    #[test]
+    fn banded_distance_agrees_with_the_full_table() {
+        // Every pair of short strings over a small alphabet, so swaps,
+        // drops and repeats all come up.
+        let alphabet = ['a', 'b', 'c'];
+        let mut all: Vec<Vec<char>> = vec![vec![]];
+        for len in 1..=4 {
+            let mut next = Vec::new();
+            for s in all.iter().filter(|s| s.len() == len - 1) {
+                for c in alphabet {
+                    let mut t = s.clone();
+                    t.push(c);
+                    next.push(t);
+                }
+            }
+            all.extend(next);
+        }
+        let mut rows = Default::default();
+        for a in &all {
+            for b in &all {
+                let full = damerau(a, b);
+                for limit in 0..3 {
+                    let banded = osa(a, b, limit, &mut rows);
+                    if full <= limit {
+                        assert_eq!(banded, full, "{a:?} {b:?} limit {limit}");
+                    } else {
+                        assert!(banded > limit, "{a:?} {b:?} limit {limit}");
+                    }
+                }
+            }
+        }
     }
 }
