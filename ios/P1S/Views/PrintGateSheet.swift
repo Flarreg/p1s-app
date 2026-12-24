@@ -341,9 +341,7 @@ private struct AlertConsequence: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if showFix {
-                Text("Fix: \(alert.fix)")
-                    .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
+                FixSteps(alert: alert).font(.subheadline)
             }
             Text(origin)
                 .font(.footnote)

@@ -97,6 +97,7 @@ private struct AttentionSection: View {
 
 private struct AttentionRow: View {
     let alert: IssueAlert
+    @Environment(Router.self) private var router
     // Critical ones start open: what it can damage should be in view.
     @State private var expanded: Bool
 
@@ -118,7 +119,8 @@ private struct AttentionRow: View {
             // The same three labeled parts as the critical popup and card.
             labeled("What's wrong", alert.why)
             labeled("What it can damage", alert.risk, color: alert.level == .critical ? .dangerText : nil)
-            labeled("How to fix it", alert.fix)
+            // No button to Device while on Device.
+            FixSteps(alert: alert, go: alert.goTo == .device ? nil : { router.open($0) })
             Text(origin).font(.caption).foregroundStyle(.secondary)
             if alert.origin == .maintenanceLog, alert.id.hasPrefix("maint:") {
                 Button("I've done it") {

@@ -95,7 +95,11 @@ final class AlertCenter {
                            title: nozzle ? "Nozzle heater left on" : "Bed heater left on",
                            why: "\(what) been heating (\(temp)) for \(minutes) minutes with nothing printing.",
                            risk: "Nothing for the print. A heater left on unattended wears the hotend and is a fire risk.",
-                           fix: "Turn it off on the Controls screen, or start a print.")]
+                           fix: "Turn it off on the Controls screen, or start a print.",
+                           steps: [nozzle ? "Open Controls and tap Nozzle, then Turn off." : "Open Controls and tap Bed, then Turn off.",
+                                   "Or start the print you heated it for."],
+                           fixedWhen: "The heater shows Off on the Dashboard, and this note goes away.",
+                           goTo: .controls)]
     }
     @ObservationIgnored private var memo: (inputs: Inputs, alerts: [IssueAlert])?
 

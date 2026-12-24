@@ -46,8 +46,84 @@ pub struct IssueAlert {
     pub why: String,
     /// What happens if you print anyway, for the confirmation.
     pub risk: String,
-    /// What fixes it.
+    /// What fixes it, in one line (the print gate's short form).
     pub fix: String,
+    /// The fix as numbered steps, one act each, naming the part or button.
+    pub steps: Vec<String>,
+    /// What the person sees once it's fixed.
+    pub fixed_when: String,
+    /// The screen in the app where the fix starts, for a button there.
+    pub go_to: Option<AlertPlace>,
+}
+
+/// A screen in the app a fix can start on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AlertPlace {
+    Controls,
+    Device,
+    Maintenance,
+    SdCard,
+    Settings,
+}
+
+impl IssueAlert {
+    /// The fix as steps, what fixed looks like, and where to start.
+    fn steps(mut self, steps: &[&str], fixed_when: &str, go_to: Option<AlertPlace>) -> Self {
+        self.steps = steps.iter().map(|s| s.to_string()).collect();
+        self.fixed_when = fixed_when.into();
+        self.go_to = go_to;
+        self
+    }
+}
+
+/// An HMS code as Bambu's help site searches for it: `0300-0100-0001-0001`.
+fn hms_search(code: &str) -> String {
+    code.replace('_', "-")
+}
+
+/// Steps for a fault the printer reports, by the part it names. Bambu's own
+/// page for each code has that code's exact steps; these are the safe
+/// first moves for the part, then where to find that page.
+fn hms_steps(code: &str, level: AlertLevel) -> (Vec<String>, String, Option<AlertPlace>) {
+    let search = hms_search(code);
+    let lookup = format!(
+        "Look up the exact steps: on wiki.bambulab.com, open HMS and search for {search}. The printer's screen also shows a QR code that opens the same page."
+    );
+    let fixed = "The printer stops reporting the fault, and this warning closes by itself.".to_string();
+    let mut module = code.split('_');
+    let (m, g) = (module.next().unwrap_or(""), module.next().unwrap_or(""));
+    let steps: Vec<String> = match (m, g.get(..2).unwrap_or("")) {
+        ("0300", "01") => vec![
+            "Turn the bed heater off: Controls, Bed, Turn off.".into(),
+            "Switch the printer off with the power switch on its back and leave the bed to cool for 10 minutes.".into(),
+            "Switch it back on. If the fault doesn't come back, it's fixed.".into(),
+            lookup,
+            "If it still shows, contact Bambu Lab support with a photo and the code. Don't print until they say it's safe.".into(),
+        ],
+        ("0300", "03") => vec![
+            "Turn the nozzle heater off: Controls, Nozzle, Turn off. The hotend fan stops by itself below 50 °C (122 °F).".into(),
+            "Pull off the toolhead's front cover and spin the fan with a pen or screwdriver, never a finger. Take out any filament caught in it.".into(),
+            "Unplug the fan's small 4-pin plug and push it back in firmly.".into(),
+            "Heat the nozzle to 51 °C (124 °F). The fan should start; if the fault clears, it's fixed.".into(),
+            lookup,
+        ],
+        _ => vec![
+            if level == AlertLevel::Critical {
+                "Stop any print and turn the heaters off: Controls, Nozzle and Bed, Turn off.".into()
+            } else {
+                "Finish or pause what's printing.".into()
+            },
+            "Switch the printer off with the power switch on its back, wait a minute, and switch it on again.".into(),
+            lookup,
+            "If it comes back after the steps on that page, contact Bambu Lab support with the code.".into(),
+        ],
+    };
+    let place = match (m, g.get(..2).unwrap_or("")) {
+        ("0300", "01") | ("0300", "03") => Some(AlertPlace::Controls),
+        _ if level == AlertLevel::Critical => Some(AlertPlace::Controls),
+        _ => None,
+    };
+    (steps, fixed, place)
 }
 
 /// One maintenance job from the app's log.
@@ -119,6 +195,9 @@ fn alert(
         why: why.into(),
         risk: risk.into(),
         fix: fix.into(),
+        steps: Vec::new(),
+        fixed_when: String::new(),
+        go_to: None,
     }
 }
 
@@ -182,6 +261,12 @@ pub fn evaluate_alerts(
                 // only made the card longer.
                 "Look this fault up on the printer's screen or its help page, and follow the steps there.",
             ));
+            let (steps, fixed, place) = hms_steps(&a.code, level);
+            if let Some(last) = out.last_mut() {
+                last.steps = steps;
+                last.fixed_when = fixed;
+                last.go_to = place;
+            }
         }
 
         // The hotend fan keeps heat out of the cold side. Hot nozzle, fan at
@@ -197,20 +282,40 @@ pub fn evaluate_alerts(
                     "The nozzle is hot but the printer reports its hotend fan at 0%.",
                     "Without that fan, heat climbs up into the heatbreak: filament melts where it shouldn't and jams the hotend solid, and the plastic parts of the toolhead can soften and warp. A hotend ruined this way has to be replaced.",
                     "Let the nozzle cool, then check the fan for a loose plug or a string of filament.",
+                ).steps(
+                    &[
+                        "Turn the nozzle heater off: Controls, Nozzle, Turn off.",
+                        "Wait until the nozzle is below 50 °C (122 °F).",
+                        "Pull off the toolhead's front cover and spin the fan with a pen or screwdriver, never a finger. Take out any filament caught in it.",
+                        "Unplug the fan's small 4-pin plug and push it back in firmly.",
+                        "Heat the nozzle to 51 °C (124 °F) and check that the fan starts.",
+                    ],
+                    "The Device screen shows the hotend fan above 0% while the nozzle is hot, and this warning closes by itself.",
+                    Some(AlertPlace::Controls),
                 ));
             }
         }
 
         if s.sd_card == Some(false) {
-            out.push(alert(
-                "sd:missing",
-                Serious,
-                Printer,
-                "No SD card in the printer",
-                "The printer says there's no card. Files sent from the app are stored on it before printing.",
-                "The print can't start without a card.",
-                "Put the card back in the slot on the front of the printer.",
-            ));
+            out.push(
+                alert(
+                    "sd:missing",
+                    Serious,
+                    Printer,
+                    "No SD card in the printer",
+                    "The printer says there's no card. Files sent from the app are stored on it before printing.",
+                    "The print can't start without a card.",
+                    "Put the card back in the slot on the front of the printer.",
+                )
+                .steps(
+                    &[
+                        "Find the microSD slot on the front of the printer, next to the screen.",
+                        "Push the card in until it clicks.",
+                    ],
+                    "The SD card screen in the app lists the card's files, and this warning closes by itself.",
+                    Some(AlertPlace::SdCard),
+                ),
+            );
         }
 
         for unit in &s.ams {
@@ -223,6 +328,15 @@ pub fn evaluate_alerts(
                     "The AMS reports its wettest humidity level. Filament soaks up water and prints get stringy and weak.",
                     "Expect stringing, bubbles and rough surfaces, worst with PETG, TPU and nylon.",
                     "Swap the desiccant and dry the filament.",
+                ).steps(
+                    &[
+                        "Open the AMS lid and take out the desiccant packs inside.",
+                        "Put in fresh or dried desiccant.",
+                        "Dry damp filament in a filament dryer before printing with it.",
+                        "Close the lid firmly so the seal holds.",
+                    ],
+                    "Within a few hours the AMS humidity reading drops, and this warning closes by itself.",
+                    Some(AlertPlace::Device),
                 )),
                 Some(2) => out.push(alert(
                     &format!("ams:{}:humidity", unit.index),
@@ -232,6 +346,13 @@ pub fn evaluate_alerts(
                     "The AMS humidity is one step from its wettest level.",
                     "Some stringing on moisture-sensitive filament.",
                     "Swap the desiccant soon.",
+                ).steps(
+                    &[
+                        "Open the AMS lid and take out the desiccant packs inside.",
+                        "Put in fresh or dried desiccant, then close the lid firmly.",
+                    ],
+                    "The AMS humidity reading drops, and this note goes away.",
+                    Some(AlertPlace::Device),
                 )),
                 _ => {}
             }
@@ -248,15 +369,25 @@ pub fn evaluate_alerts(
             .and_then(|t| t.remaining_percent)
             .filter(|&p| (0..10).contains(&p))
         {
-            out.push(alert(
-                "filament:low",
-                Minor,
-                Printer,
-                "Loaded spool is nearly empty",
-                &format!("The AMS estimates {pct}% left on the spool that's loaded."),
-                "A long print may run out part way.",
-                "Load a fuller spool, or turn on switching to a matching spool.",
-            ));
+            out.push(
+                alert(
+                    "filament:low",
+                    Minor,
+                    Printer,
+                    "Loaded spool is nearly empty",
+                    &format!("The AMS estimates {pct}% left on the spool that's loaded."),
+                    "A long print may run out part way.",
+                    "Load a fuller spool, or turn on switching to a matching spool.",
+                )
+                .steps(
+                    &[
+                        "Put a fuller spool of the same filament in another AMS slot.",
+                        "Turn on AMS auto refill in the printer's settings, so it switches when this one runs out.",
+                    ],
+                    "The loaded spool shows more than 10% left, or another slot holds the same filament.",
+                    Some(AlertPlace::Device),
+                ),
+            );
         }
     }
 
@@ -292,6 +423,14 @@ pub fn evaluate_alerts(
                 Minor => "Nothing yet. It's coming up.",
             },
             "Do the job, then mark it done in Maintenance.",
+        ).steps(
+            &[
+                "Open Maintenance and tap this job to see how to do it.",
+                "Do the job on the printer.",
+                "Tap Mark as done.",
+            ],
+            "The job shows its next due time in Maintenance, and this warning closes.",
+            Some(AlertPlace::Maintenance),
         ));
     }
 
@@ -300,15 +439,25 @@ pub fn evaluate_alerts(
             existing.level = d.level;
             existing.origin = Demo;
         } else {
-            out.push(alert(
-                &d.id,
-                d.level,
-                Demo,
-                &format!("Test alert: {}", d.id),
-                "Raised from the demo printer's options so you can see how alerts behave.",
-                "Nothing real. This is a test.",
-                "Clear it in the demo printer's options.",
-            ));
+            out.push(
+                alert(
+                    &d.id,
+                    d.level,
+                    Demo,
+                    &format!("Test alert: {}", d.id),
+                    "Raised from the demo printer's options so you can see how alerts behave.",
+                    "Nothing real. This is a test.",
+                    "Clear it in the demo printer's options.",
+                )
+                .steps(
+                    &[
+                        "Open Settings, then the demo printer's options.",
+                        "Turn the test alert off.",
+                    ],
+                    "The test alert is gone.",
+                    Some(AlertPlace::Settings),
+                ),
+            );
         }
     }
 
@@ -363,15 +512,25 @@ pub fn spool_alerts(spools: Vec<SpoolLevel>) -> Vec<IssueAlert> {
         } else {
             continue;
         };
-        out.push(alert(
-            &format!("spool:{}", s.tray),
-            level,
-            AlertOrigin::SpoolTracker,
-            &title,
-            &format!("About {left:.0} g left, by this app's count of what's been printed."),
-            risk,
-            "Load a new roll, or fix the count in Settings, Filament and cost.",
-        ));
+        out.push(
+            alert(
+                &format!("spool:{}", s.tray),
+                level,
+                AlertOrigin::SpoolTracker,
+                &title,
+                &format!("About {left:.0} g left, by this app's count of what's been printed."),
+                risk,
+                "Load a new roll, or fix the count in Settings, Filament and cost.",
+            )
+            .steps(
+                &[
+                    "Load a new roll in this slot.",
+                    "Or, if the count is wrong, open Settings, Filament and cost, and correct it.",
+                ],
+                "The app's count shows more than your low mark, and this note goes away.",
+                Some(AlertPlace::Settings),
+            ),
+        );
     }
     out
 }
@@ -486,5 +645,51 @@ mod tests {
         assert_eq!(a[0].level, AlertLevel::Critical);
         assert_eq!(a[0].origin, AlertOrigin::Demo);
         assert_eq!(a[1].origin, AlertOrigin::Demo);
+    }
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::*;
+
+    #[test]
+    fn every_alert_says_how_to_fix_it_step_by_step() {
+        let t = default_alert_thresholds();
+        let maint = vec![MaintenanceDue {
+            id: "rods".into(),
+            title: "Clean and oil the rods".into(),
+            why: "Because.".into(),
+            interval_hours: 100.0,
+            hours_left: -150.0,
+        }];
+        let demo = vec![DemoAlert {
+            id: "made-up".into(),
+            level: AlertLevel::Critical,
+        }];
+        let spools = vec![SpoolLevel {
+            tray: 1,
+            label: "Slot 2".into(),
+            grams_left: 5.0,
+            low_grams: 100.0,
+        }];
+        let mut all = evaluate_alerts(None, maint, t, demo);
+        all.extend(spool_alerts(spools));
+        for code in ["0300_0100_0001_0001", "0300_0300_0001_0001", "0500_0300_0001_0002"] {
+            let (steps, fixed, _) = hms_steps(code, AlertLevel::Critical);
+            assert!(steps.len() >= 3, "{code}");
+            assert!(
+                steps.iter().any(|s| s.contains(&code.replace('_', "-"))),
+                "{code} names its search"
+            );
+            assert!(!fixed.is_empty());
+        }
+        assert!(all.len() >= 3);
+        for a in &all {
+            assert!(a.steps.len() >= 2, "{}", a.id);
+            assert!(!a.fixed_when.is_empty(), "{}", a.id);
+            assert!(a.steps.iter().all(|s| s.ends_with('.')), "{}", a.id);
+        }
+        let m = all.iter().find(|a| a.id == "maint:rods").unwrap();
+        assert_eq!(m.go_to, Some(AlertPlace::Maintenance));
     }
 }

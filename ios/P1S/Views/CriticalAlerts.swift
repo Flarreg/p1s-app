@@ -45,10 +45,13 @@ struct CriticalAlertPresenter: View {
             }
             // Full screen, like every critical warning (WarningScreen).
             .fullScreenCover(item: $popup) { p in
-                CriticalAlertSheet(alerts: p.alerts) {
+                CriticalAlertSheet(alerts: p.alerts, showFix: {
                     popup = nil
                     router.section = .device
-                }
+                }, go: { place in
+                    popup = nil
+                    router.open(place)
+                })
                 .followsAppTheme()
                 .onAppear { appeared = p.id }
             }
@@ -58,6 +61,8 @@ struct CriticalAlertPresenter: View {
 private struct CriticalAlertSheet: View {
     let alerts: [IssueAlert]
     let showFix: () -> Void
+    /// Closes the warning and opens the screen where a fix starts.
+    let go: (AlertPlace) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -69,16 +74,25 @@ private struct CriticalAlertSheet: View {
             subtitle: one ? "This can damage your printer. Fix it before you print again." : "Fix these before you print again."
         ) {
             // The title already names a single problem, so its card doesn't.
-            ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: !one) }
+            // With one problem, its screen is the big button at the bottom.
+            ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: !one, go: one ? nil : go) }
             EmergencyStopPanel()
             Text("Until this is fixed, starting a print takes three confirmations. That lifts by itself once it's fixed.")
                 .font(.footnote).foregroundStyle(.secondary)
         } actions: {
             // Only the emergency stop is red; fixing it is the calm way out.
-            Button { showFix() } label: {
-                Text("Show me how to fix it").frame(maxWidth: .infinity)
+            if one, let place = alerts[0].goTo {
+                Button { go(place) } label: {
+                    Label(FixSteps.label(place), systemImage: FixSteps.icon(place)).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityHint("Closes this warning and goes to the screen where the fix starts")
+            } else {
+                Button { showFix() } label: {
+                    Text("Open Device").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
             Button { dismiss() } label: {
                 Text("Close").frame(maxWidth: .infinity)
             }
@@ -93,13 +107,15 @@ private struct CriticalAlertSheet: View {
 struct CriticalDetail: View {
     let alert: IssueAlert
     var showTitle = true
+    /// Opens the screen where the fix starts. Nil hides that button.
+    var go: ((AlertPlace) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showTitle { Text(alert.title).font(.headline) }
             row("What's wrong", alert.why, color: .primary)
             row("What it can damage", alert.risk, color: .dangerText)
-            row("How to fix it", alert.fix, color: .primary)
+            FixSteps(alert: alert, go: go)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,10 +146,10 @@ struct CriticalAlertCard: View {
                     Label("Fix this before printing", systemImage: "exclamationmark.octagon.fill")
                         .font(.headline).foregroundStyle(.statusRed)
                     Spacer()
-                    Button("How to fix it") { router.section = .device }
+                    Button("Open Device") { router.section = .device }
                         .buttonStyle(.bordered)
                 }
-                ForEach(critical, id: \.id) { CriticalDetail(alert: $0) }
+                ForEach(critical, id: \.id) { CriticalDetail(alert: $0, go: { router.open($0) }) }
                 EmergencyStopPanel()
             }
             .padding(16)
@@ -336,4 +352,92 @@ extension ShapeStyle where Self == Color {
     static var statusGreen: Color { Color.statusGreen }
     static var statusRed: Color { Color.statusRed }
     static var statusGold: Color { Color.statusGold }
+}
+
+/// How to fix an alert: numbered steps, one act each, then what fixed
+/// looks like, and a button to the screen where the fix starts.
+struct FixSteps: View {
+    let alert: IssueAlert
+    /// Opens the screen for `alert.goTo`. Nil leaves the button out.
+    var go: ((AlertPlace) -> Void)?
+    @State private var showMaintenance = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How to fix it").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            if alert.steps.isEmpty {
+                Text(alert.fix).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(Array(alert.steps.enumerated()), id: \.offset) { i, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(i + 1).")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 18, alignment: .trailing)
+                        Text(step).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if !alert.fixedWhen.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("You'll know it's fixed when").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(alert.fixedWhen).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 4)
+            }
+            if let place = alert.goTo, let go {
+                Button {
+                    if place == .maintenance { showMaintenance = true } else { go(place) }
+                } label: {
+                    Label(Self.label(place), systemImage: Self.icon(place))
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 4)
+                .accessibilityHint("Goes to the screen where the fix starts")
+            }
+        }
+        .sheet(isPresented: $showMaintenance) {
+            NavigationStack {
+                MaintenanceView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showMaintenance = false }
+                        }
+                    }
+            }
+        }
+    }
+
+    static func label(_ place: AlertPlace) -> String {
+        switch place {
+        case .controls: "Open Controls"
+        case .device: "Open Device"
+        case .maintenance: "Open Maintenance"
+        case .sdCard: "Open SD card"
+        case .settings: "Open Settings"
+        }
+    }
+
+    static func icon(_ place: AlertPlace) -> String {
+        switch place {
+        case .controls: "slider.horizontal.3"
+        case .device: "printer"
+        case .maintenance: "wrench.and.screwdriver"
+        case .sdCard: "sdcard"
+        case .settings: "gearshape"
+        }
+    }
+}
+
+extension Router {
+    /// Shows the screen where an alert's fix starts.
+    func open(_ place: AlertPlace) {
+        switch place {
+        case .controls: section = .controls
+        case .device, .maintenance: section = .device
+        case .sdCard: section = .files
+        case .settings: section = .settings
+        }
+    }
 }
