@@ -44,3 +44,5 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - Dec 23: failure detection improved (units, target changes).
 - Dec 23: item 5 done. Every item on the list is checked off or marked for a device test.
 - Dec 23: kernel tests also pass on OpenCascade 7.9 (the iPad's version) in CI; that run found an inward shell thicker than half the part built a broken solid instead of failing, now refused.
+- Dec 23: PrintDeck-dec23.ipa built with everything above (4e65c23). A research helper's ranked list for the weakest review categories is in docs/research-round9.md.
+- Dec 23: printer readings of "nan" or "inf" are now dropped instead of shown as temperatures (bambu-proto, test).

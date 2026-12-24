@@ -7,12 +7,14 @@ pub(crate) fn num(v: &Value, key: &str) -> Option<f64> {
 }
 
 pub(crate) fn as_num(v: &Value) -> Option<f64> {
-    match v {
+    let n = match v {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse().ok(),
         Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
         _ => None,
-    }
+    }?;
+    // "nan" and "inf" parse as numbers; a reading like that is no reading.
+    n.is_finite().then_some(n)
 }
 
 pub(crate) fn int(v: &Value, key: &str) -> Option<i64> {
@@ -26,7 +28,25 @@ pub(crate) fn uint(v: &Value, key: &str) -> Option<u32> {
 }
 
 pub(crate) fn float(v: &Value, key: &str) -> Option<f32> {
-    num(v, key).map(|n| n as f32)
+    num(v, key).map(|n| n as f32).filter(|n| n.is_finite())
+}
+
+#[cfg(test)]
+mod finite_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn readings_that_arent_numbers_are_dropped() {
+        let v = json!({"a": "nan", "b": "inf", "c": "-infinity", "d": 1e300, "e": " 220.5 ", "f": 210});
+        assert_eq!(float(&v, "a"), None);
+        assert_eq!(float(&v, "b"), None);
+        assert_eq!(num(&v, "c"), None);
+        assert_eq!(float(&v, "d"), None, "too big for f32 is infinity");
+        assert_eq!(float(&v, "e"), Some(220.5));
+        assert_eq!(uint(&v, "f"), Some(210));
+        assert_eq!(int(&v, "a"), None);
+    }
 }
 
 pub(crate) fn string(v: &Value, key: &str) -> Option<String> {
