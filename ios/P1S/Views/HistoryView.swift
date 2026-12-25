@@ -286,6 +286,7 @@ private struct SummaryRow: View {
 
 private struct HistoryRow: View {
     let entry: PrintHistory.Entry
+    @State private var showPhoto = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -299,9 +300,19 @@ private struct HistoryRow: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
+            if entry.outcome == .failed, FailurePhotos.hasPhoto(entry.id) {
+                Button { showPhoto = true } label: {
+                    Image(systemName: "photo")
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Photo of the failed print")
+            }
             Text(duration).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+        .sheet(isPresented: $showPhoto) { FailurePhotoSheet(entry: entry) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(entry.name), \(entry.outcome.title), \(duration)")
     }
@@ -336,6 +347,7 @@ private struct HistoryRow: View {
         }
         if entry.outcome != .finished { parts.append(entry.outcome.title) }
         if let code = entry.errorCode { parts.append("Error \(code)") }
+        if entry.outcome == .failed, FailurePhotos.wasUnavailable(entry.id) { parts.append("No photo, camera in use") }
         if let layers = entry.totalLayers { parts.append("\(layers) layers") }
         return parts.joined(separator: " · ")
     }
@@ -351,4 +363,53 @@ private extension PrintHistory.Entry {
     var sortOutcome: String { outcome.title }
     var sortDuration: Double { duration ?? -1 }
     var sortLayers: Int { totalLayers.map { Int($0) } ?? -1 }
+}
+
+/// The camera picture saved when a print failed, with when it was taken:
+/// at the failure, or later if the app was closed then.
+private struct FailurePhotoSheet: View {
+    let entry: PrintHistory.Entry
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                if let image = FailurePhotos.image(entry.id) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityLabel("Camera photo of \(entry.name)")
+                } else {
+                    ContentUnavailableView("No photo", systemImage: "photo",
+                                           description: Text("The picture was deleted or couldn't be read."))
+                }
+                if let taken = FailurePhotos.takenAt(entry.id) {
+                    Text(caption(taken))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(DS.panelInset)
+            .screenBackground()
+            .navigationTitle(entry.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+    }
+
+    private func caption(_ taken: Date) -> String {
+        let at = taken.formatted(date: .abbreviated, time: .shortened)
+        // The app didn't see the moment it failed, so the picture shows the
+        // plate some time after, and the real failure time isn't known.
+        if FailurePhotos.wasTakenLate(entry.id) {
+            return "Taken \(at), when the app next connected. The print had failed before then, while the app was closed."
+        }
+        return "Taken \(at), when the print failed."
+    }
 }

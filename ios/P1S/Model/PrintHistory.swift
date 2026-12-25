@@ -86,12 +86,14 @@ final class PrintHistory {
     }
 
     /// Called by `PrinterModel` when a status report differs from the last.
-    func observe(previous: StatusSnapshot?, current: StatusSnapshot) {
-        guard current.hasData, Prefs.keepHistory else { return }
+    /// Returns the entry this report closed, if it closed one.
+    @discardableResult
+    func observe(previous: StatusSnapshot?, current: StatusSnapshot) -> Entry? {
+        guard current.hasData, Prefs.keepHistory else { return nil }
         // The printer's own routines (calibration, the first-run self-test)
         // report like prints. They aren't the person's prints, and counting
         // them took filament off a spool's estimate.
-        if Self.isPrinterRoutine(current) { return }
+        if Self.isPrinterRoutine(current) { return nil }
         let running = [JobState.preparing, .printing, .paused].contains(current.state)
 
         if running, let name = current.jobName, !name.isEmpty {
@@ -118,23 +120,26 @@ final class PrintHistory {
                 active?.printingStarted = Date()
                 save()
             }
-            return
+            return nil
         }
 
-        guard let open = active else { return }
+        guard let open = active else { return nil }
         switch current.state {
         case .finished:
-            close(open, outcome: .finished, errorCode: nil)
+            let e = close(open, outcome: .finished, errorCode: nil)
             SpoolStore.shared.noteEnd(share: 1)
+            return e
         case .failed:
             // The printer reports a cancel as failed with no error code.
-            close(open, outcome: current.errorCode == nil ? .cancelled : .failed, errorCode: current.errorCode)
+            let e = close(open, outcome: current.errorCode == nil ? .cancelled : .failed, errorCode: current.errorCode)
             SpoolStore.shared.noteEnd(share: Self.share(previous, current))
+            return e
         case .idle:
-            close(open, outcome: .cancelled, errorCode: nil)
+            let e = close(open, outcome: .cancelled, errorCode: nil)
             SpoolStore.shared.noteEnd(share: Self.share(previous, current))
+            return e
         default:
-            break
+            return nil
         }
     }
 
@@ -144,12 +149,16 @@ final class PrintHistory {
         return Double(percent) / 100
     }
 
-    private func close(_ job: ActiveJob, outcome: Entry.Outcome, errorCode: String?) {
+    @discardableResult
+    private func close(_ job: ActiveJob, outcome: Entry.Outcome, errorCode: String?) -> Entry {
         let entry = Entry(name: job.name, started: job.started, ended: Date(), outcome: outcome,
                           totalLayers: job.totalLayers, errorCode: errorCode,
                           estimatedMinutes: job.estimatedMinutes, printingStarted: job.printingStarted)
         entries.insert(entry, at: 0)
-        if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
+        if entries.count > Self.limit {
+            FailurePhotos.remove(entries[Self.limit...].map(\.id))
+            entries.removeLast(entries.count - Self.limit)
+        }
         active = nil
         save()
     }
@@ -168,13 +177,16 @@ final class PrintHistory {
 
     func delete(_ ids: Set<Entry.ID>) {
         entries.removeAll { ids.contains($0.id) }
+        FailurePhotos.remove(ids)
         save()
     }
 
     func clear() {
         entries = []
+        FailurePhotos.removeAll()
         active = nil
         save()
+        return entry
     }
 
     // MARK: Summary

@@ -418,7 +418,10 @@ final class PrinterModel {
             homed = false
             toolhead = .unknown
         }
-        PrintHistory.shared.observe(previous: previous, current: snapshot)
+        if let closed = PrintHistory.shared.observe(previous: previous, current: snapshot), closed.outcome == .failed {
+            // Seen live only when the last report still had it running.
+            captureFailurePhoto(closed.id, late: previous?.jobActive != true)
+        }
         SpoolStore.shared.sync(snapshot)
         watchPlate(snapshot)
         onStatusChange?()
@@ -752,6 +755,28 @@ final class PrinterModel {
     }
 
     // MARK: Banners
+
+    /// One camera picture for a failed print's History entry. Uses the
+    /// camera as it is when a screen already shows it; otherwise runs it just
+    /// long enough for one new frame (10 seconds at most), then stops it.
+    private func captureFailurePhoto(_ id: UUID, late: Bool) {
+        guard Prefs.failurePhoto else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let owner = UUID()
+            let alreadyOn = cameraRunning
+            let before = cameraImage
+            if !alreadyOn { startCamera(owner: owner) }
+            var taken: UIImage?
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(250))
+                if let image = cameraImage, image !== before { taken = image; break }
+                if cameraMessage != nil { break }
+            }
+            if !alreadyOn { stopCamera(owner: owner) }
+            if let taken { FailurePhotos.save(taken, for: id, late: late) } else { FailurePhotos.markUnavailable(id) }
+        }
+    }
 
     /// The plate cooled alert: armed when a print finishes while the app is
     /// open, fired once when the bed drops below the chosen temperature.

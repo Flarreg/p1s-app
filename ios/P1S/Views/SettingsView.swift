@@ -1260,6 +1260,7 @@ private struct PerformanceSettings: View {
 
 private struct HistorySettings: View {
     @AppStorage(PrefKey.keepHistory) private var keep = true
+    @AppStorage(PrefKey.failurePhoto) private var failurePhoto = true
     @State private var confirmClear = false
     private var history: PrintHistory { .shared }
 
@@ -1270,6 +1271,11 @@ private struct HistorySettings: View {
                 LabeledContent("Prints recorded", value: "\(history.entries.count)")
             } footer: {
                 Text("Each print this iPad sees is logged with its name, start and end time, and how it ended. The log stays on this iPad and keeps the latest \(PrintHistory.limit) prints.")
+            }
+            Section {
+                Toggle("Save a camera photo of failed prints", isOn: $failurePhoto)
+            } footer: {
+                Text("When a print fails, one picture from the printer's camera is saved with it, to show what went wrong. If the app was closed, the picture is taken when you next open it, and History says when. The camera serves one viewer at a time, so there's no picture while another app is watching it.")
             }
             Section {
                 Button("Clear print history", role: .destructive) { confirmClear = true }

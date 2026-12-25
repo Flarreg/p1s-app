@@ -53,6 +53,7 @@ enum PrefKey {
     static let notifyWhenDue = "pref.notify.due"
     static let notifyPlateCool = "pref.notify.plateCool"
     static let plateCoolC = "pref.notify.plateCoolC"
+    static let failurePhoto = "pref.history.failurePhoto"
     // Sidebar
     static let startScreen = "pref.sidebar.start"
     static let sidebarOrder = "pref.sidebar.order"
@@ -88,7 +89,7 @@ enum PrefKey {
         printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
         printLayerInspect, confirmExplorePrint, previewBeforePrint, viewerHintSeen,
         viewerStartMode, pathColoring, pathSingleLayer, pathSpeed, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
-        bannerDuration, successBanners, notifyWhenDue, notifyPlateCool, plateCoolC,
+        bannerDuration, successBanners, notifyWhenDue, notifyPlateCool, plateCoolC, failurePhoto,
         startScreen, sidebarOrder, sidebarHidden, librarySort,
         watchEnabled, watchSensitivity, watchAutoPause, watchNotify, watchUsePC,
         alertMinorHours, alertCriticalShare, alertCriticalGate, alertDemo,
@@ -376,6 +377,8 @@ enum Prefs {
     }
     static var lowPowerEffects: Bool { bool(PrefKey.lowPowerEffects, true) }
     static var keepHistory: Bool { bool(PrefKey.keepHistory, true) }
+    /// Save one camera picture with each failed print in History.
+    static var failurePhoto: Bool { bool(PrefKey.failurePhoto, true) }
     /// Explore shows the 3D preview with a Print button once a model is
     /// ready, instead of starting it straight away.
     static var previewBeforePrint: Bool { bool(PrefKey.previewBeforePrint, true) }
