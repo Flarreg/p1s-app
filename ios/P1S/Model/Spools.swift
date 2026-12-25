@@ -124,6 +124,11 @@ final class SpoolStore {
         pending = nil
         // A start noted more than two days ago belongs to a job the app
         // never saw end.
+        if Date().timeIntervalSince(p.noted) < 2 * 86_400 {
+            let s = min(max(share.isFinite ? share : 0, 0), 1)
+            // Spoolman, when it's on, gets the same grams per slot.
+            SpoolmanSync.shared.record(p.grams.mapValues { $0 * s })
+        }
         if enabled, Date().timeIntervalSince(p.noted) < 2 * 86_400 {
             let s = min(max(share.isFinite ? share : 0, 0), 1)
             for (tray, g) in p.grams {

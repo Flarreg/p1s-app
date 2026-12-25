@@ -146,6 +146,7 @@ struct P1SApp: App {
                 Diagnostics.shared.setForeground(true)
                 PrintNotifier.cancel()
                 model.wake()
+                Task { await SpoolmanSync.shared.flush() }
             case .background:
                 Diagnostics.shared.setForeground(false)
                 model.suspendCamera()

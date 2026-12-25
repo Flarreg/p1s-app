@@ -7,3 +7,5 @@ publish.workspace = true
 description = "Small helpers around a print: plate cooled alert, learned time estimates, start-later rules."
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true

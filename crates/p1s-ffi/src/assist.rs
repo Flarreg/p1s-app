@@ -76,3 +76,92 @@ pub fn learned_time_factor(samples: Vec<TimeSample>) -> Option<f64> {
 pub fn corrected_time_left(remaining_minutes: u32, factor: f64) -> u32 {
     p1s_assist::estimate::corrected_minutes(remaining_minutes, factor)
 }
+
+// ---------------------------------------------------------------- Spoolman
+
+use p1s_assist::spoolman;
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SpoolmanSpool {
+    pub id: u32,
+    pub label: String,
+    pub used_weight: f64,
+    pub remaining_weight: Option<f64>,
+}
+
+impl From<spoolman::Spool> for SpoolmanSpool {
+    fn from(s: spoolman::Spool) -> Self {
+        Self {
+            id: s.id,
+            label: s.label,
+            used_weight: s.used_weight,
+            remaining_weight: s.remaining_weight,
+        }
+    }
+}
+
+/// A list of spools, or the reason the reply wasn't one.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SpoolmanList {
+    pub spools: Vec<SpoolmanSpool>,
+    pub error: Option<String>,
+}
+
+#[uniffi::export]
+pub fn spoolman_parse_list(body: String) -> SpoolmanList {
+    match spoolman::parse_spool_list(&body) {
+        Ok(list) => SpoolmanList {
+            spools: list.into_iter().map(Into::into).collect(),
+            error: None,
+        },
+        Err(e) => SpoolmanList {
+            spools: vec![],
+            error: Some(e.to_string()),
+        },
+    }
+}
+
+/// One spool's reply, or none when it isn't a valid spool.
+#[uniffi::export]
+pub fn spoolman_parse_spool(body: String) -> Option<SpoolmanSpool> {
+    spoolman::parse_spool(&body).ok().map(Into::into)
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SpoolmanRequest {
+    pub method: String,
+    pub path: String,
+    pub body: String,
+}
+
+/// The use request, or none for an amount that can't be right.
+#[uniffi::export]
+pub fn spoolman_use_request(spool_id: u32, grams: f64) -> Option<SpoolmanRequest> {
+    spoolman::use_request(spool_id, grams).map(|r| SpoolmanRequest {
+        method: r.method.to_string(),
+        path: r.path,
+        body: r.body,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SpoolmanOutcome {
+    Sent,
+    Retry { message: String },
+    Drop { message: String },
+}
+
+/// `status` is none when there was no reply at all.
+#[uniffi::export]
+pub fn spoolman_outcome(status: Option<u16>, body: String) -> SpoolmanOutcome {
+    match spoolman::outcome(status, &body) {
+        spoolman::Outcome::Sent => SpoolmanOutcome::Sent,
+        spoolman::Outcome::Retry(message) => SpoolmanOutcome::Retry { message },
+        spoolman::Outcome::Drop(message) => SpoolmanOutcome::Drop { message },
+    }
+}
+
+#[uniffi::export]
+pub fn spoolman_already_applied(used_before: f64, grams: f64, used_now: f64) -> bool {
+    spoolman::already_applied(used_before, grams, used_now)
+}

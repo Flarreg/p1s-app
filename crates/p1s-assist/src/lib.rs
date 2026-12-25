@@ -4,3 +4,4 @@
 
 pub mod estimate;
 pub mod plate;
+pub mod spoolman;

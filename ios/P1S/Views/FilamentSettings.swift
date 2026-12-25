@@ -7,6 +7,7 @@ struct FilamentSettings: View {
     var body: some View {
         RegistrySettingsPage(page: .filament) {
             SpoolSection()
+            SpoolmanSection()
             PurgePreviewSection()
         }
     }
@@ -144,6 +145,83 @@ private struct PurgePreviewSection: View {
             } footer: {
                 Text("This app's own estimate from how light and how strong each color is. It only changes prints your PC slices with its own profiles. Files that arrive already sliced, like most MakerWorld projects, keep the purges they were sliced with.")
             }
+        }
+    }
+}
+
+/// Optional Spoolman sync: the server address, a check, and which spool
+/// each slot holds. Hidden behind one switch, off by default.
+private struct SpoolmanSection: View {
+    @AppStorage(PrefKey.spoolmanOn) private var on = false
+    @AppStorage(PrefKey.spoolmanURL) private var address = ""
+    @State private var checking = false
+    @State private var checkMessage: String?
+    @State private var links: [UInt32: UInt32] = [:]
+    private var sync: SpoolmanSync { .shared }
+    private static let trays: [UInt32] = [0, 1, 2, 3, 254]
+
+    var body: some View {
+        Section {
+            Toggle("Sync with Spoolman", isOn: $on)
+            if on {
+                TextField("Server address, e.g. http://192.168.1.20:7912", text: $address)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit { Task { await check() } }
+                Button {
+                    Task { await check() }
+                } label: {
+                    HStack {
+                        Text("Check and list spools")
+                        if checking { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(checking || address.isEmpty)
+                if let checkMessage {
+                    Text(checkMessage).font(.footnote).foregroundStyle(.secondary)
+                }
+                if !sync.spools.isEmpty {
+                    ForEach(Self.trays, id: \.self) { tray in
+                        Picker(tray == 254 ? "External spool" : "AMS slot \(tray + 1)", selection: binding(tray)) {
+                            Text("Not linked").tag(UInt32(0))
+                            ForEach(sync.spools, id: \.id) { spool in
+                                Text(spool.label).tag(spool.id)
+                            }
+                        }
+                    }
+                }
+                if !sync.pending.isEmpty {
+                    LabeledContent("Waiting to send", value: "\(sync.pending.count)")
+                    Button("Send now") { Task { await sync.flush() } }
+                }
+                if let message = sync.lastMessage {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Spoolman")
+        } footer: {
+            Text("Spoolman is a spool tracker you run on your own computer. When this is on, the grams each print used from a linked slot are sent to that spool after the print ends, for prints started from this app. If Spoolman can't be reached, they're kept and sent later, once.")
+        }
+        .onAppear { links = Dictionary(uniqueKeysWithValues: Self.trays.map { ($0, SpoolmanSync.linkedSpool(tray: $0) ?? 0) }) }
+        .task(id: on) { if on, !address.isEmpty, sync.spools.isEmpty { await check() } }
+    }
+
+    private func binding(_ tray: UInt32) -> Binding<UInt32> {
+        Binding(get: { links[tray] ?? 0 }, set: { new in
+            links[tray] = new
+            SpoolmanSync.link(tray: tray, spool: new == 0 ? nil : new)
+        })
+    }
+
+    private func check() async {
+        checking = true
+        defer { checking = false }
+        if let problem = await sync.loadSpools() {
+            checkMessage = problem
+        } else {
+            checkMessage = sync.spools.isEmpty ? "Connected. Spoolman has no spools yet." : "Connected. \(sync.spools.count) spools."
         }
     }
 }

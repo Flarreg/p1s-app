@@ -54,6 +54,11 @@ enum PrefKey {
     static let notifyPlateCool = "pref.notify.plateCool"
     static let plateCoolC = "pref.notify.plateCoolC"
     static let failurePhoto = "pref.history.failurePhoto"
+    static let spoolmanOn = "pref.spoolman.on"
+    static let spoolmanURL = "pref.spoolman.url"
+    /// The Spoolman spool linked to an AMS tray (0 to 3) or the external
+    /// spool (254); 0 when none.
+    static func spoolmanLink(_ tray: UInt32) -> String { "pref.spoolman.link.\(tray)" }
     // Sidebar
     static let startScreen = "pref.sidebar.start"
     static let sidebarOrder = "pref.sidebar.order"
@@ -89,11 +94,11 @@ enum PrefKey {
         printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
         printLayerInspect, confirmExplorePrint, previewBeforePrint, viewerHintSeen,
         viewerStartMode, pathColoring, pathSingleLayer, pathSpeed, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
-        bannerDuration, successBanners, notifyWhenDue, notifyPlateCool, plateCoolC, failurePhoto,
+        bannerDuration, successBanners, notifyWhenDue, notifyPlateCool, plateCoolC, failurePhoto, spoolmanOn, spoolmanURL,
         startScreen, sidebarOrder, sidebarHidden, librarySort,
         watchEnabled, watchSensitivity, watchAutoPause, watchNotify, watchUsePC,
         alertMinorHours, alertCriticalShare, alertCriticalGate, alertDemo,
-    ]
+    ] + [0, 1, 2, 3, 254].map(spoolmanLink)
 }
 
 // MARK: - Choices
