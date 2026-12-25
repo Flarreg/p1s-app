@@ -76,6 +76,22 @@ final class TitleTests: XCTestCase {
         }
     }
 
+    /// Evidence for the selection look: which rows end up unselected, from
+    /// where, and whether waiting changes it. Logs only.
+    func testSidebarSelectionProbe() {
+        let row = { (id: String) in self.app.descendants(matching: .any)["sidebar." + id] }
+        print("METRIC probe.launch.dashboard \(row("dashboard").isSelected ? 1 : 0)")
+        Thread.sleep(forTimeInterval: 3)
+        print("METRIC probe.launch3s.dashboard \(row("dashboard").isSelected ? 1 : 0)")
+        for (id, title) in [("camera", "Camera"), ("explore", "Explore"), ("library", "Library"), ("explore", "Explore"),
+                            ("device", "Device"), ("explore", "Explore"), ("queue", "Print queue"), ("dashboard", "Dashboard")] {
+            open(id, title)
+            let now = row(id).isSelected
+            Thread.sleep(forTimeInterval: 2)
+            print("METRIC probe.\(id) now=\(now ? 1 : 0) later=\(row(id).isSelected ? 1 : 0)")
+        }
+    }
+
     /// The Print queue's first visit straight after CAD, which is the path
     /// a person takes from the sidebar.
     func testQueueFirstVisitAfterCAD() {

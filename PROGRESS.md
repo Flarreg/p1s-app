@@ -134,10 +134,14 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 
 ## Polish list, Dec 25 (from docs/polish-research-dec25.md)
 
-1. Print queue small title after CAD: test written (TitleTests), cause being found from its run. Open.
+1. Small title after CAD: fixed. TitleTests failed first (bar 54 pt instead of 106 on Print queue, Dashboard, Controls, Library and Explore after CAD; SD card, Device and Camera were fine). Cause: the split view keeps one bar for the detail column, and the next screen's scroll view was laid out under CAD's small bar, so it read as already scrolled and the large title stayed collapsed. A new stack identity (the earlier try) can't help, since the bar is the split view's; that change is taken out. Fix: leaving CAD shows the title on a plain page for one frame, then the screen. After the fix all nine read 106 pt (run 51731077165).
+6. Critical warning (from the pictures): the controls the steps name were below the steps, off screen in landscape. Moved above the steps on the full-screen warning and the Dashboard card, the steps now say "the Bed off button" rather than "below", and the scroll bar flashes when the warning opens so the rest reads as more to see. The emergency stop stays pinned. Fixed.
+7. Explore site rows (from the pictures): a row whose files line wrapped had its tile lower than the rows beside it. Rows are top-aligned now. Fixed.
+8. Sidebar selection two looks (from the pictures): real, not timing. TitleTests shows the Dashboard row isn't selected at launch and Explore isn't after a tap, while Library and a later Dashboard are. The custom current-row style (blue icon, semibold) shows either way, so those two rows lack the system's pill. Cause not found yet; a logging probe is written. Open.
 2. Controls heater rows: reading moved to the trailing edge, after the target, as on the Dashboard, so Nozzle and Bed readings line up whatever the targets say. Fixed.
 3. Touch feedback with no haptics on an iPad 10th gen: system buttons show presses; the 22 `.plain` buttons need pressing on a device to confirm. Left: needs device test, not changed blind.
 4. Foreground reconnect after switching apps (Bambu Handy's top complaint): `model.wake()` already runs on return. Left: needs device test with the P1S.
 5. Typed temperature entry (Mobileraker complaint): would be a new control. Parked.
 
 Skipped as different, not better: skeleton placeholders (ShellFirst already shows the screen's title and background in one frame), more keyboard shortcuts (the standard set and Cmd-1 to 9 are there), status-first order on the Dashboard rows (already the iOS row layout).
+- PrintDeck-dec25-titlefix.ipa from 8a0116f: dark tour passed (ScreenTour, FullTour critical alerts, settings pages, empty states, TitleTests large titles: 5 of 5, run 51734121499). Pictures checked: Print queue large title after CAD, critical warning controls on screen at once, Explore rows level, Controls readings at the trailing edge. Known small issue left: sidebar selection pill missing on Dashboard at launch and on Explore.
