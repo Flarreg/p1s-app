@@ -165,3 +165,50 @@ pub fn spoolman_outcome(status: Option<u16>, body: String) -> SpoolmanOutcome {
 pub fn spoolman_already_applied(used_before: f64, grams: f64, used_now: f64) -> bool {
     spoolman::already_applied(used_before, grams, used_now)
 }
+
+// ---------------------------------------------------------------- Start later
+
+use p1s_assist::start;
+
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct StartCheck {
+    pub printer_idle: bool,
+    pub has_problem: bool,
+    pub bed_temp: Option<f32>,
+    pub connected: bool,
+    pub printed_since_scheduled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum StartDecision {
+    Wait,
+    Start,
+    Missed,
+    Blocked { message: String },
+}
+
+/// Whether a scheduled print may start now. Times are wall-clock seconds.
+#[uniffi::export]
+pub fn start_later_decide(start_at: f64, now: f64, check: StartCheck) -> StartDecision {
+    let c = start::Check {
+        printer_idle: check.printer_idle,
+        has_problem: check.has_problem,
+        bed_temp: check.bed_temp,
+        connected: check.connected,
+        printed_since_scheduled: check.printed_since_scheduled,
+    };
+    match start::decide(start_at, now, c) {
+        start::Decision::Wait => StartDecision::Wait,
+        start::Decision::Start => StartDecision::Start,
+        start::Decision::Missed => StartDecision::Missed,
+        start::Decision::Blocked(b) => StartDecision::Blocked {
+            message: b.message().to_string(),
+        },
+    }
+}
+
+/// A start time in the future and within 24 hours.
+#[uniffi::export]
+pub fn start_later_valid_time(start_at: f64, now: f64) -> bool {
+    start::valid_time(start_at, now)
+}

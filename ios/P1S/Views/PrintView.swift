@@ -20,6 +20,7 @@ struct PrintView: View {
     @State private var options = preferredPrintRequest(plate: 1)
     @State private var uploadProgress: Double?
     @State private var confirm = false
+    @State private var startLater = false
     @State private var error: String?
     /// The name of a file being read, while it's read.
     @State private var reading: String?
@@ -101,8 +102,16 @@ struct PrintView: View {
         .onChange(of: model.status?.ams.count) { _, _ in rematch() }
         .confirmationDialog(confirmTitle, isPresented: $confirm, titleVisibility: .visible) {
             Button("Upload and print") { Task { await startPrint() } }
+            Button("Start later…") { startLater = true }
         } message: {
             Text("Check the plate is clear and it's the right plate type for this print.")
+        }
+        .sheet(isPresented: $startLater) {
+            if let file {
+                StartLaterSheet(data: file.data, name: file.name, request: currentRequest()) {
+                    router.section = .dashboard
+                }
+            }
         }
     }
 

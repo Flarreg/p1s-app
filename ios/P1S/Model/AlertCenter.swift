@@ -170,6 +170,13 @@ final class AlertCenter {
     }
 
     /// Call before any print starts. Returns false when the person backs out.
+    /// True when a print could start with no warning to confirm, for a
+    /// start with nobody there to answer one.
+    var clearWithoutAsking: Bool {
+        if case .clear = printGate(alerts: alerts) { return true }
+        return false
+    }
+
     func clearToPrint() async -> Bool {
         let list = alerts
         let decision = printGate(alerts: list)

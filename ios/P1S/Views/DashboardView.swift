@@ -35,6 +35,7 @@ struct DashboardView: View {
                     CriticalAlertCard()
                     if model.statusIsCached { SavedStatusNote(at: model.cachedAt) }
                     if s.firmwareUpdating { FirmwareUpdateNote(progress: s.firmwareProgress) }
+                    StartLaterNote()
                     JobHeader(status: s, following: $following)
                         .disabled(model.statusIsCached)
                     let _ = AlertCenter.shared.revision
@@ -199,6 +200,40 @@ private struct FirmwareUpdateNote: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A print set to start later, or what happened to the last one.
+private struct StartLaterNote: View {
+    private var later: StartLater { .shared }
+
+    var body: some View {
+        if let job = later.job {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "clock").foregroundStyle(Color.appAccent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(job.name) starts at \(job.at.formatted(date: .omitted, time: .shortened))")
+                        .font(.headline)
+                    Text("Keep this app open and the iPad charging; the screen stays on until then. If the app is closed, the print won't start.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button("Cancel start", role: .destructive) { later.cancel() }
+                    .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let message = later.lastMessage {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: later.lastWasProblem ? "exclamationmark.circle" : "checkmark.circle")
+                    .foregroundStyle(later.lastWasProblem ? Color.statusOrange : Color.statusGreen)
+                Text(message).font(.subheadline)
+                Spacer(minLength: 8)
+                Button("Dismiss") { later.dismissMessage() }
+                    .buttonStyle(.borderless)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

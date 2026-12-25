@@ -487,10 +487,13 @@ private struct KeepAwakeController: View {
     @AppStorage(PrefKey.keepAwake) private var keepAwake = KeepAwake.whilePrinting
 
     private var screenStaysOn: Bool {
+        // A scheduled start needs the app running, so the screen stays on
+        // while one waits, whatever the setting.
+        if StartLater.shared.job != nil { return true }
         switch keepAwake {
-        case .never: false
-        case .always: true
-        case .whilePrinting: model.status?.jobActive ?? false
+        case .never: return false
+        case .always: return true
+        case .whilePrinting: return model.status?.jobActive ?? false
         }
     }
 
