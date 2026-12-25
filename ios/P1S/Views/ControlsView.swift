@@ -238,10 +238,13 @@ private struct HeaterRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(.headline)
                 Spacer()
+                // The target, then the reading at the trailing edge, as on
+                // the Dashboard: the two readings line up whatever the
+                // targets say.
+                Text(targetText).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 Text(Format.temp(current))
                     .font(.title2.weight(.semibold).monospacedDigit())
                     .contentTransition(.numericText(value: Double(current ?? 0)))
-                Text(targetText).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 Button { setpoint = max(0, setpoint - 5) } label: { Image(systemName: "minus").frame(width: 32, height: 28) }

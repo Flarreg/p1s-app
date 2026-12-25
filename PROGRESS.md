@@ -131,3 +131,13 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - From the pictures: the Dashboard critical card's steps said "Bed off below" with no such buttons; the card now has the same heater controls as the full-screen warning, and the panel inset and radius.
   - Speed (GitHub simulator, ScreenTourTests): screen first frame p50 413 ms, worst 641 ms (Controls); model sheet 837 ms; launch to first content 5.5 s; peak memory 113 MB. Runs vary a lot (the same screens ranged 290-430 ms p50 across the last three runs), so no regression or gain can be claimed. Real iPad 10th gen timing can't be measured from here.
 - PrintDeck-dec25-polish2.ipa from 4a049f1: dark tour passed (4 tests, 102 pictures). Panel headers now line up with forms (x 333 in both). Print queue small title NOT fixed: it happens only after the sidebar is shown again from CAD (the tour's path); opening Print queue directly shows the large title. The fresh-stack-after-CAD change didn't help and can be taken out. Speed this run: screen first frame p50 229 ms, worst 347 ms; launch to first content 3.9 s; peak memory 113 MB (simulator, noisy).
+
+## Polish list, Dec 25 (from docs/polish-research-dec25.md)
+
+1. Print queue small title after CAD: test written (TitleTests), cause being found from its run. Open.
+2. Controls heater rows: reading moved to the trailing edge, after the target, as on the Dashboard, so Nozzle and Bed readings line up whatever the targets say. Fixed.
+3. Touch feedback with no haptics on an iPad 10th gen: system buttons show presses; the 22 `.plain` buttons need pressing on a device to confirm. Left: needs device test, not changed blind.
+4. Foreground reconnect after switching apps (Bambu Handy's top complaint): `model.wake()` already runs on return. Left: needs device test with the P1S.
+5. Typed temperature entry (Mobileraker complaint): would be a new control. Parked.
+
+Skipped as different, not better: skeleton placeholders (ShellFirst already shows the screen's title and background in one frame), more keyboard shortcuts (the standard set and Cmd-1 to 9 are there), status-first order on the Dashboard rows (already the iOS row layout).
