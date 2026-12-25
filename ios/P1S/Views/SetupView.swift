@@ -59,6 +59,9 @@ struct SetupView: View {
                 } footer: {
                     Text("A simulated P1S running on this iPad. Fill in your real printer below to switch to it.")
                 }
+                // Switching from the demo to a real printer happens here,
+                // so the steps for finding the details belong here too.
+                DeveloperModeHelp()
             }
 
             Section {
