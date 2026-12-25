@@ -103,13 +103,13 @@ mod tests {
 
     #[test]
     fn it_is_capped() {
-        assert_eq!(learned_factor(&vec![s(100.0, 180.0); 8]), Some(1.25));
-        assert_eq!(learned_factor(&vec![s(100.0, 55.0); 8]), Some(0.8));
+        assert_eq!(learned_factor(&[s(100.0, 180.0); 8]), Some(1.25));
+        assert_eq!(learned_factor(&[s(100.0, 55.0); 8]), Some(0.8));
     }
 
     #[test]
     fn a_tiny_correction_is_not_shown() {
-        assert_eq!(learned_factor(&vec![s(100.0, 101.0); 8]), None);
+        assert_eq!(learned_factor(&[s(100.0, 101.0); 8]), None);
     }
 
     #[test]
