@@ -43,10 +43,14 @@ xcodebuild -create-xcframework "${LIBS[@]}" -output "$ROOT/ios/Frameworks/P1sFfi
 
 echo "==> Xcode project"
 if [[ "${LIVE:-0}" == 1 ]]; then
-  # The Lock Screen build: the app's Info.plist plus the Live Activities key,
-  # and the widget extension (ios/project-live.yml).
-  cp "$ROOT/ios/P1S/Resources/Info.plist" "$BUILD/Info-live.plist"
-  /usr/libexec/PlistBuddy -c "Add :NSSupportsLiveActivities bool true" "$BUILD/Info-live.plist"
+  # The Lock Screen build: the widget extension (ios/project-live.yml) and
+  # the Live Activities key in the app's Info.plist, put back afterwards.
+  # (A copy of the plist elsewhere made the app's own one a resource too,
+  # and two files then claimed P1S.app/Info.plist.)
+  PLIST="$ROOT/ios/P1S/Resources/Info.plist"
+  cp "$PLIST" "$BUILD/Info.plist.orig"
+  trap 'cp "$BUILD/Info.plist.orig" "$PLIST"' EXIT
+  /usr/libexec/PlistBuddy -c "Add :NSSupportsLiveActivities bool true" "$PLIST"
   (cd "$ROOT/ios" && xcodegen generate --quiet --spec project-live.yml)
 else
   (cd "$ROOT/ios" && xcodegen generate --quiet)

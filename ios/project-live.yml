@@ -13,7 +13,6 @@ targets:
     settings:
       base:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LIVE_ACTIVITY"
-        INFOPLIST_FILE: build/Info-live.plist
   P1SLive:
     type: app-extension
     platform: iOS
