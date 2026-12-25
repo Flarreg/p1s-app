@@ -161,6 +161,7 @@ final class PrintHistory {
         }
         active = nil
         save()
+        return entry
     }
 
     /// What to multiply the printer's time left by, learned from finished
@@ -186,7 +187,6 @@ final class PrintHistory {
         FailurePhotos.removeAll()
         active = nil
         save()
-        return entry
     }
 
     // MARK: Summary

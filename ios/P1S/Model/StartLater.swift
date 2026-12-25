@@ -103,12 +103,13 @@ final class StartLater {
         if status?.jobActive == true { sawPrintSince = true }
         let ended = PrintHistory.shared.entries.first?.ended
         let printedSince = sawPrintSince || (ended.map { $0 > job.scheduledAt } ?? false)
-        let fresh = (printer?.secondsSinceUpdate()).map { $0 <= 10 } ?? false
+        var fresh = false
+        if let age = printer?.secondsSinceUpdate() { fresh = age <= 10 }
         let idle = status.map { !$0.jobActive && ($0.state == .idle || $0.state == .finished) } ?? false
         let check = StartCheck(printerIdle: idle,
                                hasProblem: status?.errorCode != nil || !AlertCenter.shared.clearWithoutAsking,
                                bedTemp: status?.bedTemp,
-                               connected: (printer?.isConnected ?? false) && fresh,
+                               connected: printer?.isConnected == true && fresh,
                                printedSinceScheduled: printedSince)
         return startLaterDecide(startAt: job.at.timeIntervalSince1970, now: Date().timeIntervalSince1970, check: check)
     }
