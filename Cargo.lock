@@ -840,6 +840,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
+name = "p1s-assist"
+version = "0.1.0"
+
+[[package]]
 name = "p1s-cad"
 version = "0.1.0"
 dependencies = [
@@ -900,6 +904,7 @@ version = "0.1.0"
 dependencies = [
  "bambu-proto",
  "meshconv",
+ "p1s-assist",
  "p1s-cad",
  "p1s-core",
  "p1s-explore",

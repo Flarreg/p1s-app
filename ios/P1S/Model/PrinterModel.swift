@@ -98,6 +98,8 @@ final class PrinterModel {
     private var camera: CameraBridge?
     private let pathMonitor = NWPathMonitor()
     @ObservationIgnored private var wasOnline = true
+    @ObservationIgnored private var plateWatch: PlateCoolWatch?
+    @ObservationIgnored private var plateWatchC = 0
 
     /// Called on the main actor after every status update (the print queue
     /// listens here).
@@ -418,6 +420,7 @@ final class PrinterModel {
         }
         PrintHistory.shared.observe(previous: previous, current: snapshot)
         SpoolStore.shared.sync(snapshot)
+        watchPlate(snapshot)
         onStatusChange?()
     }
 
@@ -749,6 +752,24 @@ final class PrinterModel {
     }
 
     // MARK: Banners
+
+    /// The plate cooled alert: armed when a print finishes while the app is
+    /// open, fired once when the bed drops below the chosen temperature.
+    private func watchPlate(_ snapshot: StatusSnapshot) {
+        guard Prefs.notifyPlateCool else {
+            plateWatch = nil
+            return
+        }
+        let threshold = Prefs.plateCoolC
+        if plateWatch == nil || plateWatchC != threshold {
+            plateWatch = PlateCoolWatch(thresholdC: Float(threshold))
+            plateWatchC = threshold
+        }
+        guard plateWatch?.update(status: snapshot) == true else { return }
+        let name = snapshot.jobName.flatMap { $0.isEmpty ? nil : $0 } ?? "The print"
+        show(text: "The plate has cooled. \(name) should come off easily.", isError: false, force: true)
+        PrintNotifier.plateCooled(job: snapshot.jobName, celsius: threshold)
+    }
 
     func show(_ error: Error) {
         show(text: describe(error), isError: true)

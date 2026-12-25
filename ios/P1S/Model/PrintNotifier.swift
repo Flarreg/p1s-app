@@ -43,6 +43,18 @@ enum PrintNotifier {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
 
+    /// The bed has cooled after a print, seen while the app is open (in
+    /// Split View, or on another screen).
+    static func plateCooled(job: String?, celsius: Int) {
+        let content = UNMutableNotificationContent()
+        content.title = "The plate has cooled"
+        let name = job.flatMap { $0.isEmpty ? nil : $0 } ?? "Your print"
+        content.body = "The bed is below \(Format.temp(Float(celsius))). \(name) should come off the plate easily now."
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "app.p1s.plate-cooled", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
     /// Back in the app: the live status takes over again.
     static func cancel() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])

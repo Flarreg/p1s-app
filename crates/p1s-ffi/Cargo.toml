@@ -25,6 +25,7 @@ threemf.workspace = true
 p1s-cad.workspace = true
 bambu-proto.workspace = true
 p1s-watch.workspace = true
+p1s-assist.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 thiserror.workspace = true

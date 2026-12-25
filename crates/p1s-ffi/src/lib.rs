@@ -26,6 +26,7 @@ use tokio::task::JoinHandle;
 uniffi::setup_scaffolding!();
 
 mod alerts;
+mod assist;
 mod handy;
 mod make;
 mod music;

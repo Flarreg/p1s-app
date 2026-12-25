@@ -1145,6 +1145,8 @@ private struct AlertSettings: View {
     @AppStorage(PrefKey.bannerDuration) private var duration = BannerDuration.normal
     @AppStorage(PrefKey.successBanners) private var confirmations = true
     @AppStorage(PrefKey.notifyWhenDue) private var notifyWhenDue = false
+    @AppStorage(PrefKey.notifyPlateCool) private var notifyPlateCool = false
+    @AppStorage(PrefKey.plateCoolC) private var plateCoolC = 35
     @State private var notificationsBlocked = false
 
     var body: some View {
@@ -1176,6 +1178,19 @@ private struct AlertSettings: View {
             }
 
             Section {
+                Toggle("Tell me when the plate has cooled", isOn: $notifyPlateCool)
+                if notifyPlateCool {
+                    Picker("Cool means below", selection: $plateCoolC) {
+                        ForEach([30, 35, 40], id: \.self) { c in
+                            Text(Format.temp(Float(c))).tag(c)
+                        }
+                    }
+                }
+            } footer: {
+                Text("After a print finishes, you get one notification when the bed has cooled, so the part comes off easily. The app has to stay open to read the bed: iPadOS stops it soon after you leave it or lock the iPad.")
+            }
+
+            Section {
                 Button("Show a sample banner") {
                     model.show(text: "This is how banners look", isError: false, force: true)
                 }
@@ -1204,8 +1219,13 @@ private struct AlertSettings: View {
                 }
             }
         }
+        .onChange(of: notifyPlateCool) { _, on in
+            guard on else { return }
+            // The banner shows either way; the notification needs permission.
+            Task { if !(await PrintNotifier.requestPermission()) { notificationsBlocked = true } }
+        }
         .task {
-            if notifyWhenDue, !(await PrintNotifier.isAllowed()) { notificationsBlocked = true }
+            if notifyWhenDue || notifyPlateCool, !(await PrintNotifier.isAllowed()) { notificationsBlocked = true }
         }
     }
 }

@@ -51,6 +51,8 @@ enum PrefKey {
     static let bannerDuration = "pref.banner.duration"
     static let successBanners = "pref.banner.success"
     static let notifyWhenDue = "pref.notify.due"
+    static let notifyPlateCool = "pref.notify.plateCool"
+    static let plateCoolC = "pref.notify.plateCoolC"
     // Sidebar
     static let startScreen = "pref.sidebar.start"
     static let sidebarOrder = "pref.sidebar.order"
@@ -86,7 +88,7 @@ enum PrefKey {
         printUseAMS, printTimelapse, printBedLeveling, printFlowCalibration, printVibration,
         printLayerInspect, confirmExplorePrint, previewBeforePrint, viewerHintSeen,
         viewerStartMode, pathColoring, pathSingleLayer, pathSpeed, cameraAutoStart, cameraFrameRate, lowPowerEffects, keepHistory,
-        bannerDuration, successBanners, notifyWhenDue,
+        bannerDuration, successBanners, notifyWhenDue, notifyPlateCool, plateCoolC,
         startScreen, sidebarOrder, sidebarHidden, librarySort,
         watchEnabled, watchSensitivity, watchAutoPause, watchNotify, watchUsePC,
         alertMinorHours, alertCriticalShare, alertCriticalGate, alertDemo,
@@ -364,6 +366,14 @@ enum Prefs {
     static var bannerDuration: BannerDuration { choice(PrefKey.bannerDuration, .normal) }
     static var successBanners: Bool { bool(PrefKey.successBanners, true) }
     static var notifyWhenDue: Bool { bool(PrefKey.notifyWhenDue, false) }
+    /// Tell the person once the bed has cooled after a print, while the app
+    /// is open. Off until they turn it on.
+    static var notifyPlateCool: Bool { bool(PrefKey.notifyPlateCool, false) }
+    /// The bed temperature that counts as cool, in °C: 30, 35 or 40.
+    static var plateCoolC: Int {
+        let v = UserDefaults.standard.integer(forKey: PrefKey.plateCoolC)
+        return [30, 35, 40].contains(v) ? v : 35
+    }
     static var lowPowerEffects: Bool { bool(PrefKey.lowPowerEffects, true) }
     static var keepHistory: Bool { bool(PrefKey.keepHistory, true) }
     /// Explore shows the 3D preview with a Print button once a model is
