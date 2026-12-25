@@ -325,6 +325,13 @@ private struct JobHeader: View {
                 .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
                 .animation(.dsSpring, value: status.remainingMinutes)
+                if let factor = PrintHistory.shared.timeFactor, let left = status.remainingMinutes, left > 0 {
+                    // The printer's own figure stays; this is a second
+                    // opinion, from how long past prints really took.
+                    Text("About \(Format.duration(minutes: correctedTimeLeft(remainingMinutes: left, factor: factor))) going by your past prints")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .accessibilityElement(children: .contain)

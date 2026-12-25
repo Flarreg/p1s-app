@@ -49,3 +49,30 @@ impl PlateCoolWatch {
         self.inner.lock().map(|w| w.is_waiting_for_cool()).unwrap_or(false)
     }
 }
+
+/// One finished print for the learned time estimate, in minutes.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct TimeSample {
+    pub estimated_minutes: f64,
+    pub actual_minutes: f64,
+}
+
+/// The factor for time left learned from past prints (newest first), or
+/// none until there are enough usable prints.
+#[uniffi::export]
+pub fn learned_time_factor(samples: Vec<TimeSample>) -> Option<f64> {
+    let samples: Vec<_> = samples
+        .into_iter()
+        .map(|s| p1s_assist::estimate::Sample {
+            estimated_minutes: s.estimated_minutes,
+            actual_minutes: s.actual_minutes,
+        })
+        .collect();
+    p1s_assist::estimate::learned_factor(&samples)
+}
+
+/// The printer's time left corrected by a learned factor.
+#[uniffi::export]
+pub fn corrected_time_left(remaining_minutes: u32, factor: f64) -> u32 {
+    p1s_assist::estimate::corrected_minutes(remaining_minutes, factor)
+}

@@ -33,6 +33,11 @@ final class PrintHistory {
         var outcome: Outcome
         var totalLayers: UInt32?
         var errorCode: String?
+        /// The printer's first time left once it started printing, and when
+        /// that was. Both nil in entries from before Dec 25 and when the app
+        /// didn't see the print start.
+        var estimatedMinutes: UInt32?
+        var printingStarted: Date?
 
         var duration: TimeInterval? { started.map { ended.timeIntervalSince($0) } }
     }
@@ -41,6 +46,8 @@ final class PrintHistory {
         var name: String
         var started: Date?
         var totalLayers: UInt32?
+        var estimatedMinutes: UInt32?
+        var printingStarted: Date?
     }
 
     private struct Stored: Codable {
@@ -101,6 +108,16 @@ final class PrintHistory {
                 active?.totalLayers = layers
                 save()
             }
+            // The first time left once printing starts, for the learned
+            // estimate. Only when the app saw the job begin, so the time it
+            // took is known.
+            if let job = active, job.started != nil, job.estimatedMinutes == nil,
+               current.state == .printing, (current.percent ?? 100) <= 1,
+               let left = current.remainingMinutes, left > 0 {
+                active?.estimatedMinutes = left
+                active?.printingStarted = Date()
+                save()
+            }
             return
         }
 
@@ -129,11 +146,22 @@ final class PrintHistory {
 
     private func close(_ job: ActiveJob, outcome: Entry.Outcome, errorCode: String?) {
         let entry = Entry(name: job.name, started: job.started, ended: Date(), outcome: outcome,
-                          totalLayers: job.totalLayers, errorCode: errorCode)
+                          totalLayers: job.totalLayers, errorCode: errorCode,
+                          estimatedMinutes: job.estimatedMinutes, printingStarted: job.printingStarted)
         entries.insert(entry, at: 0)
         if entries.count > Self.limit { entries.removeLast(entries.count - Self.limit) }
         active = nil
         save()
+    }
+
+    /// What to multiply the printer's time left by, learned from finished
+    /// prints; nil until there are enough (see p1s-assist's estimate rules).
+    var timeFactor: Double? {
+        let samples = entries.compactMap { e -> TimeSample? in
+            guard e.outcome == .finished, let est = e.estimatedMinutes, let from = e.printingStarted else { return nil }
+            return TimeSample(estimatedMinutes: Double(est), actualMinutes: e.ended.timeIntervalSince(from) / 60)
+        }
+        return learnedTimeFactor(samples: samples)
     }
 
     // MARK: Editing
