@@ -1,0 +1,31 @@
+# The separate Lock Screen build (PrintDeck-live.ipa): the main app plus a
+# widget extension for the Live Activity. Never used for the main .ipa, so a
+# sideloader that can't sign the extension only affects this build.
+#   LIVE=1 scripts/build-ios.sh
+include:
+  - project.yml
+targets:
+  P1S:
+    sources:
+      - path: P1SLive/Shared
+    dependencies:
+      - target: P1SLive
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LIVE_ACTIVITY"
+        INFOPLIST_FILE: build/Info-live.plist
+  P1SLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: P1SLive
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.p1s.control.live
+        PRODUCT_NAME: P1SLive
+        INFOPLIST_FILE: P1SLive/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        APPLICATION_EXTENSION_API_ONLY: "YES"

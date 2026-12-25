@@ -4,6 +4,7 @@
 #
 #   scripts/build-ios.sh            # → ios/build/P1S.ipa
 #   SIMULATOR=1 scripts/build-ios.sh  # also adds an Apple-silicon simulator slice
+#   LIVE=1 scripts/build-ios.sh       # → ios/build/P1S-live.ipa, with the Lock Screen extension
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,7 +42,15 @@ echo "==> XCFramework"
 xcodebuild -create-xcframework "${LIBS[@]}" -output "$ROOT/ios/Frameworks/P1sFfi.xcframework"
 
 echo "==> Xcode project"
-(cd "$ROOT/ios" && xcodegen generate --quiet)
+if [[ "${LIVE:-0}" == 1 ]]; then
+  # The Lock Screen build: the app's Info.plist plus the Live Activities key,
+  # and the widget extension (ios/project-live.yml).
+  cp "$ROOT/ios/P1S/Resources/Info.plist" "$BUILD/Info-live.plist"
+  /usr/libexec/PlistBuddy -c "Add :NSSupportsLiveActivities bool true" "$BUILD/Info-live.plist"
+  (cd "$ROOT/ios" && xcodegen generate --quiet --spec project-live.yml)
+else
+  (cd "$ROOT/ios" && xcodegen generate --quiet)
+fi
 
 echo "==> Archive (unsigned)"
 # The full log is kept; on failure every compiler error is printed, not just the tail.
@@ -61,5 +70,7 @@ tail -n 3 "$LOG"
 echo "==> IPA"
 mkdir -p "$BUILD/Payload"
 cp -R "$BUILD/P1S.xcarchive/Products/Applications/P1S.app" "$BUILD/Payload/"
-(cd "$BUILD" && rm -f P1S.ipa && zip -qry P1S.ipa Payload)
-echo "Done: $BUILD/P1S.ipa ($(du -h "$BUILD/P1S.ipa" | cut -f1))"
+IPA=P1S.ipa
+[[ "${LIVE:-0}" == 1 ]] && IPA=P1S-live.ipa
+(cd "$BUILD" && rm -f "$IPA" && zip -qry "$IPA" Payload)
+echo "Done: $BUILD/$IPA ($(du -h "$BUILD/$IPA" | cut -f1))"

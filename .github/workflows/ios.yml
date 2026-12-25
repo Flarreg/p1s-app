@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      live:
+        description: "Build the separate Lock Screen .ipa (P1S-live.ipa) instead"
+        type: boolean
+        default: false
 permissions:
   contents: write
 jobs:
@@ -31,10 +36,12 @@ jobs:
           rm -rf ios/Frameworks/occt && mv ios/Frameworks/occt-ios ios/Frameworks/occt
           cat ios/Frameworks/occt/VERSION
       - run: scripts/build-ios.sh
+        env:
+          LIVE: ${{ inputs.live && '1' || '0' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: P1S-ipa
-          path: ios/build/P1S.ipa
+          name: ${{ inputs.live && 'P1S-live-ipa' || 'P1S-ipa' }}
+          path: ios/build/${{ inputs.live && 'P1S-live.ipa' || 'P1S.ipa' }}
           if-no-files-found: error
       - name: Keep the build log
         if: always()
@@ -44,7 +51,7 @@ jobs:
           path: ios/build/xcodebuild.log
           if-no-files-found: ignore
       - name: Publish the .ipa as the latest release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !inputs.live
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

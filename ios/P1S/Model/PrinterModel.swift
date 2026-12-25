@@ -424,6 +424,7 @@ final class PrinterModel {
         }
         SpoolStore.shared.sync(snapshot)
         watchPlate(snapshot)
+        LiveProgress.shared.observe(snapshot)
         onStatusChange?()
     }
 

@@ -212,3 +212,58 @@ pub fn start_later_decide(start_at: f64, now: f64, check: StartCheck) -> StartDe
 pub fn start_later_valid_time(start_at: f64, now: f64) -> bool {
     start::valid_time(start_at, now)
 }
+
+// ---------------------------------------------------------------- Live Activity
+
+use p1s_assist::live;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LiveStep {
+    Nothing,
+    Start,
+    Update,
+    End,
+}
+
+/// What the Lock Screen activity last showed.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct LiveShown {
+    pub state: JobState,
+    pub percent: u8,
+    pub finish_at: f64,
+    pub sent_at: f64,
+}
+
+/// What the Lock Screen activity should do after this report. `shown` is
+/// none when nothing is shown. Times are wall-clock seconds.
+#[uniffi::export]
+pub fn live_activity_step(
+    shown: Option<LiveShown>,
+    state: JobState,
+    percent: u8,
+    finish_at: f64,
+    now: f64,
+) -> LiveStep {
+    fn live_state(s: JobState) -> Option<live::LiveState> {
+        match s {
+            JobState::Printing => Some(live::LiveState::Printing),
+            JobState::Paused => Some(live::LiveState::Paused),
+            JobState::Preparing => Some(live::LiveState::Preparing),
+            _ => None,
+        }
+    }
+    let shown = shown.and_then(|s| {
+        live_state(s.state).map(|st| live::Shown {
+            state: st,
+            percent: s.percent,
+            finish_at: s.finish_at,
+            sent_at: s.sent_at,
+        })
+    });
+    match live::step(shown, live_state(state), percent, finish_at, now) {
+        live::Step::Nothing => LiveStep::Nothing,
+        live::Step::Start => LiveStep::Start,
+        live::Step::Update => LiveStep::Update,
+        live::Step::End => LiveStep::End,
+    }
+}
