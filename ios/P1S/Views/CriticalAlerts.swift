@@ -160,10 +160,16 @@ struct CriticalAlertCard: View {
                         .buttonStyle(.bordered)
                 }
                 ForEach(critical, id: \.id) { CriticalDetail(alert: $0, go: { router.open($0) }) }
+                // The steps name "Bed off below" and the like, as on the
+                // full-screen warning; without these the card's steps
+                // pointed at buttons that weren't there.
+                if critical.contains(where: { $0.origin == .printer || $0.origin == .demo }) {
+                    WarningControls()
+                }
                 EmergencyStopPanel()
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(DS.panelInset)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: DS.card)
             .dsTransition(.move(edge: .top).combined(with: .opacity))
         }
     }

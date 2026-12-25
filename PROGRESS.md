@@ -120,3 +120,13 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - PrintDeck-dec25-day1.ipa from 58362db: dark tour passed (a0810f0, 3 tests, 94 pictures) and Settings pages test passed on 58362db. First-day checklist in docs/first-day-p1s.md.
 - Dec 25 polish: sidebar fill removed (it made the list draw a blue focus box on the open row in the day1 build); Print queue keeps its large title (shell is a scroll view).
 - PrintDeck-dec25-polish.ipa from 9e61fe9: dark tour passed (3 tests, 94 pictures). Sidebar shows the system's selection with no focus box; Controls tool buttons match. Print queue still shows a small centred title on its first visit: open.
+- Dec 25 polish batch 2, against docs/review-round10.md (items 1-18; the review lists findings by number, not per category):
+  - 1-8 (warnings and the print gate): fixed in round 11 (pinned emergency stop, gate steps matched, step 3 placeholder and hold, Playground bar, CriticalDetail card, fix text, one wording for the three-confirmations rule).
+  - 9 sidebar selection: the system's own selection is used everywhere; a custom fill tried in day1 brought a blue focus box and was removed.
+  - 10 nozzle menu: already fixed in round 10 (inline picker with a check on Off; "More in Controls…").
+  - 11, 13, 14, 16, 17, 18: fixed Dec 24 (palette, stepper values, Two-dial line, jog pad labels, Saved printers empty state, alerts beside safety).
+  - 12 margin drift: fixed. Panels used a 16-point inset while forms use 20, and attention rows used a 24/12 icon with a 48 divider. One DS.panelInset (20) now drives panel headers, rows, dividers, the Dashboard camera row, the heater pickers and the critical card; icon rows all 22/10 with RowDivider.iconRow.
+  - 15 link styles: fixed. Rows that open a page use grey words and a chevron (How to fix now matches Nozzle size); blue text only for actions in a panel header (camera Start); tool buttons in Controls are bordered.
+  - Print queue small title: cause found. CAD uses an inline title, and the shared stack kept it for the next screen (the tour goes CAD then Print queue). The stack now starts fresh when going to or from CAD.
+  - From the pictures: the Dashboard critical card's steps said "Bed off below" with no such buttons; the card now has the same heater controls as the full-screen warning, and the panel inset and radius.
+  - Speed (GitHub simulator, ScreenTourTests): screen first frame p50 413 ms, worst 641 ms (Controls); model sheet 837 ms; launch to first content 5.5 s; peak memory 113 MB. Runs vary a lot (the same screens ranged 290-430 ms p50 across the last three runs), so no regression or gain can be claimed. Real iPad 10th gen timing can't be measured from here.

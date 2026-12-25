@@ -427,27 +427,27 @@ private struct ConditionsPanel: View {
         Panel("Conditions") {
             heater(.nozzle)
             inFlight("nozzle")
-            RowDivider(inset: 48)
+            RowDivider(inset: RowDivider.iconRow)
             heater(.bed)
             inFlight("bed")
             if let chamber = status.chamberTemp {
-                RowDivider(inset: 48)
+                RowDivider(inset: RowDivider.iconRow)
                 temperature("Chamber", icon: "thermometer.medium", chamber, target: nil)
             }
             if showFans {
-                RowDivider(inset: 48)
+                RowDivider(inset: RowDivider.iconRow)
                 fan("Part fan", icon: "fan", .part, status.partFanPercent)
                 inFlight("fan.\(FanKind.part)")
-                RowDivider(inset: 48)
+                RowDivider(inset: RowDivider.iconRow)
                 fan("Aux fan", icon: "fan", .aux, status.auxFanPercent)
                 inFlight("fan.\(FanKind.aux)")
-                RowDivider(inset: 48)
+                RowDivider(inset: RowDivider.iconRow)
                 fan("Chamber fan", icon: "wind", .chamber, status.chamberFanPercent)
                 inFlight("fan.\(FanKind.chamber)")
             }
-            RowDivider(inset: 48)
+            RowDivider(inset: RowDivider.iconRow)
             speed
-            RowDivider(inset: 48)
+            RowDivider(inset: RowDivider.iconRow)
             Toggle(isOn: Binding(
                 get: { status.chamberLight ?? false },
                 set: { on in model.perform("Chamber light") { try await $0.setLight(on: on) } }
@@ -619,7 +619,7 @@ private struct ConditionsPanel: View {
                 .labelsHidden()
                 .disabled(model.pending != nil)
             }
-            .padding(.leading, 16)
+            .padding(.leading, DS.panelInset)
             .padding(.trailing, 6)
             .padding(.vertical, 4)
         } else {
@@ -655,10 +655,10 @@ private struct AlertsPanel: View {
                     detail: status.errorText.map { "\($0) Printer code \(code.replacingOccurrences(of: "_", with: "-"))." }
                         ?? "The printer reports error \(code.replacingOccurrences(of: "_", with: "-")). Check the printer's screen for what it says.",
                     color: .dangerText)
-                if !alerts.isEmpty { RowDivider(inset: 48) }
+                if !alerts.isEmpty { RowDivider(inset: RowDivider.iconRow) }
             }
             ForEach(Array(alerts.enumerated()), id: \.element.id) { i, alert in
-                if i > 0 { RowDivider(inset: 48) }
+                if i > 0 { RowDivider(inset: RowDivider.iconRow) }
                 row(icon: AlertBadge.icon(alert.level),
                     title: alert.title, detail: alert.why,
                     color: AlertBadge.color(alert.level))
@@ -668,17 +668,20 @@ private struct AlertsPanel: View {
 
     private func row(icon: String, title: String, detail: String, color: Color) -> some View {
         Button { router.section = .device } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: icon)
                     .foregroundStyle(color)
-                    .frame(width: 24)
+                    .frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 8)
-                Text("How to fix").font(.subheadline).foregroundStyle(.tint)
+                // A row that opens a page: grey words and a chevron, like
+                // Nozzle size below. Blue text is kept for actions in a
+                // panel's header, such as the camera's Start.
+                Text("How to fix").font(.subheadline).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .frame(minHeight: 44)
@@ -831,7 +834,7 @@ private struct CameraPanel: View {
                         .lineLimit(2)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, DS.panelInset)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .transition(.opacity)
             }
@@ -867,12 +870,12 @@ private struct PrinterPanel: View, Equatable {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens Device, where the nozzle is set.")
-            RowDivider(inset: 48)
+            RowDivider(inset: RowDivider.iconRow)
             InfoRow(title: "SD card", icon: "sdcard", value: status.sdCard.map { $0 ? "Inserted" : "Missing" },
                     tint: status.sdCard == false ? .orange : nil)
-            RowDivider(inset: 48)
+            RowDivider(inset: RowDivider.iconRow)
             InfoRow(title: "Wi-Fi", icon: "wifi", value: Format.wifi(status.wifiSignal))
-            RowDivider(inset: 48)
+            RowDivider(inset: RowDivider.iconRow)
             Toggle(isOn: Binding(
                 get: { status.timelapse ?? false },
                 set: { on in

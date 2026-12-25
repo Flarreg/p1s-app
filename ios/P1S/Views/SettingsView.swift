@@ -816,7 +816,7 @@ private struct AppearancePreview: View {
             VStack(spacing: 0) {
                 ReadingRow(title: "Nozzle", icon: "flame", value: Format.temp(220),
                            detail: "Target \(Format.temp(220))")
-                RowDivider(inset: 48)
+                RowDivider(inset: RowDivider.iconRow)
                 ReadingRow(title: "Bed", icon: "square.stack.3d.down.forward", value: Format.temp(55),
                            detail: "Target \(Format.temp(55))")
             }

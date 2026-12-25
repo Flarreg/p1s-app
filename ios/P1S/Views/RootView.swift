@@ -55,6 +55,11 @@ struct RootView: View {
                     }
                 }
         }
+        // CAD uses a small title for room. The stack's bar kept that small
+        // title when the next screen came up (Print queue after CAD showed a
+        // centred title), so going to or from CAD starts a fresh stack. Every
+        // other switch keeps the one stack, which is cheaper.
+        .id(router.section == .cad)
         // No fade between screens, as in Settings and Files: a fade keeps
         // the old screen drawing while the new one is built, and stuttered
         // on a busy first frame.
@@ -881,10 +886,7 @@ private struct ShellFirst<Content: View>: View {
             if ready {
                 content()
             } else if let title = title() {
-                // A scroll view, not a bare colour: with nothing to scroll
-                // in its first frame, the bar settled on the small centred
-                // title and kept it once the screen arrived (Print queue).
-                ScrollView { Color.clear.frame(height: 1) }
+                Color.clear
                     .screenBackground()
                     .navigationTitle(title)
             } else {

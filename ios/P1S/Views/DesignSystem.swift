@@ -20,6 +20,10 @@ enum DS {
     static let tileRadius: CGFloat = 14
     static let innerRadius: CGFloat = 10
     static let spacing: CGFloat = 16
+    /// How far a panel's header and rows sit in from its edge: 20, as in the
+    /// system's inset-grouped lists, so panels line up with Settings and
+    /// every other form instead of drifting 4 points left of them.
+    static let panelInset: CGFloat = 20
 
     /// True when this build has the iOS 26 SDK and is running on iOS 26.
     static var hasLiquidGlass: Bool {
@@ -481,7 +485,7 @@ struct SectionHeading<Trailing: View>: View {
             Spacer()
             trailing
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DS.panelInset)
         .padding(.top, 8)
     }
 }
@@ -599,7 +603,7 @@ struct Panel<Content: View, Trailing: View>: View {
                     Spacer(minLength: 8)
                     trailing.font(.subheadline)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, DS.panelInset)
             }
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -616,8 +620,11 @@ extension Panel where Trailing == EmptyView {
 }
 
 /// The hairline between two rows of a panel, inset to the text like a list's.
+/// Rows with a 22-point icon and 10 points of spacing start their text at
+/// `DS.panelInset + 32`; use `RowDivider.iconRow` for those.
 struct RowDivider: View {
-    var inset: CGFloat = 16
+    static let iconRow = DS.panelInset + 32
+    var inset: CGFloat = DS.panelInset
     var body: some View { Divider().padding(.leading, inset) }
 }
 
@@ -626,7 +633,7 @@ struct PanelRowPadding: ViewModifier {
     var density = DensityPreference()
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 16)
+            .padding(.horizontal, DS.panelInset)
             .padding(.vertical, density.value.rowPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
