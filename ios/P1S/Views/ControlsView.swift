@@ -364,7 +364,10 @@ private struct MotionPanel: View {
                         .font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
+                    // Opens a tool, so it looks like the other tool buttons
+                    // here rather than a text link.
                     Button("Jog pad", systemImage: "dpad") { showRemote = true }
+                        .buttonStyle(.bordered)
                         .help("Bigger jog pad you can hold, go-to points and arrow keys")
                 }
             }
@@ -415,6 +418,7 @@ private struct ExtruderPanel: View {
                 .buttonStyle(.bordered)
                 .disabled(busy || !hotEnough || model.commandStates["extrude"] == .sending)
                 Button("Purge and cold pull…", systemImage: "wrench.and.screwdriver") { showHelpers = true }
+                    .buttonStyle(.bordered)
                     .disabled(busy)
                 CommandStatus(key: "extrude", idle: busy
                               ? "Off while a print is loaded."
