@@ -119,3 +119,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - [x] Setup steps shown on Printer connection while the demo printer is on
   - PrintDeck-dec25-day1.ipa from 58362db: dark tour passed (a0810f0, 3 tests, 94 pictures) and Settings pages test passed on 58362db. First-day checklist in docs/first-day-p1s.md.
 - Dec 25 polish: sidebar fill removed (it made the list draw a blue focus box on the open row in the day1 build); Print queue keeps its large title (shell is a scroll view).
+- PrintDeck-dec25-polish.ipa from 9e61fe9: dark tour passed (3 tests, 94 pictures). Sidebar shows the system's selection with no focus box; Controls tool buttons match. Print queue still shows a small centred title on its first visit: open.
