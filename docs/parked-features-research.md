@@ -172,3 +172,21 @@ next starts: 2 (notification text), 7, 5, 6, 8, 4, 3, then 1 in its own .ipa.
 - Bambu forum, scheduled print start requests: https://forum.bambulab.com/t/scheduled-delayed-print-start/238416
 - Bambu P1 screen manual (Auto-Sleep): https://wiki.bambulab.com/en/p1/manual/screen-operation
 - Spoolman spool API source: https://github.com/Donkie/Spoolman/blob/master/spoolman/api/v1/spool.py
+
+## Built on `parked-features` (Dec 25)
+
+| # | Idea | Tests | Needs device test |
+|---|------|-------|-------------------|
+| 2 | Finish time in the notification | text only | yes: the notification itself |
+| 7 | Plate cooled alert | 12 Rust tests (p1s-assist plate) | yes: a real finished print cooling |
+| 5 | Learned time estimate | 8 Rust tests (p1s-assist estimate) | yes: five real prints first |
+| 6 | Failed print photo | none in Rust (camera and files are in Swift) | yes: a real failure, camera busy case |
+| 8 | Spoolman sync | 9 Rust tests (p1s-assist spoolman) | yes: a real Spoolman server |
+| 4 | Siri and Shortcuts | none in Rust (App Intents are Swift) | yes: Siri on the iPad |
+| 3 | Start later | 9 Rust tests (p1s-assist start) | yes: a real scheduled start |
+| 1 | Lock Screen progress | 4 Rust tests (p1s-assist live) | yes: iPadOS 26 and ESign signing the extension |
+| 9 | Printer screen off | not built | no |
+
+The Swift side of 6 and 4 can't be unit tested on Linux, and the repo has no
+Swift unit test target; they're checked by the Mac build compiling and by
+the dark tour, and listed here for the device test.
