@@ -118,3 +118,4 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
   - [x] Real P1S presents an X.509 version 1 certificate (other Rust clients hit this); rustls' signature check rejects v1 with UnsupportedCertVersion, so no connection would have worked. Fallback checks the handshake signature with the certificate's own key; in-memory handshake tests for TLS 1.2 and 1.3, wrong-key and pin checks; test failed before the fix. The fake printer now presents a v1 certificate too, so every connection test covers it.
   - [x] Setup steps shown on Printer connection while the demo printer is on
   - PrintDeck-dec25-day1.ipa from 58362db: dark tour passed (a0810f0, 3 tests, 94 pictures) and Settings pages test passed on 58362db. First-day checklist in docs/first-day-p1s.md.
+- Dec 25 polish: sidebar fill removed (it made the list draw a blue focus box on the open row in the day1 build); Print queue keeps its large title (shell is a scroll view).

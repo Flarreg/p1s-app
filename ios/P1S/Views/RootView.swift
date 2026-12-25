@@ -394,15 +394,9 @@ private struct SidebarRow: View {
             .fontWeight(current ? .semibold : .regular)
         }
         .badge(showBadges ? badge : nil)
-        // The system draws its selection only while the sidebar has focus;
-        // once a screen opens it fades to tinted text, and the open row was
-        // hard to spot. A soft fill keeps it marked. The list's keyboard
-        // focus box is off, so this doesn't double up with it.
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(current ? Color.primary.opacity(0.10) : Color.clear)
-                .padding(.horizontal, 10)
-        )
+        // The system's own selection marks the row. A custom fill under it
+        // made the list draw a blue focus box on top when a keyboard moved
+        // focus, so there's none.
         .accessibilityIdentifier("sidebar.\(section.rawValue)")
         .onChange(of: current) { _, now in if now { picks += 1 } }
         // No fade on the highlight: it ran in the same frames the new screen
@@ -887,7 +881,10 @@ private struct ShellFirst<Content: View>: View {
             if ready {
                 content()
             } else if let title = title() {
-                Color.clear
+                // A scroll view, not a bare colour: with nothing to scroll
+                // in its first frame, the bar settled on the small centred
+                // title and kept it once the screen arrived (Print queue).
+                ScrollView { Color.clear.frame(height: 1) }
                     .screenBackground()
                     .navigationTitle(title)
             } else {
