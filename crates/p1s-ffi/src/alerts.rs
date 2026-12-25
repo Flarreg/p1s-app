@@ -101,7 +101,7 @@ fn hms_known(code: &str) -> Option<(&'static str, &'static [&'static str])> {
         "0300_0100_0001_0001" | "0300_0100_0001_0002" => (
             "The bed's heater reads as shorted or broken, so the printer can't heat the bed safely.",
             &[
-                "Turn the bed heater off with Bed off below, and stop the print if one is running.",
+                "Turn the bed heater off with the Bed off button, and stop the print if one is running.",
                 "Switch the printer off at the power switch on its back and unplug it. The bed runs on mains power.",
                 "Take off the back panel and check the bed's power cable and the cable from the mainboard to the power board are pushed fully in.",
                 "Plug in and switch on. If the fault comes back, the bed or its power board needs checking or replacing: contact Bambu Lab support before printing again.",
@@ -112,7 +112,7 @@ fn hms_known(code: &str) -> Option<(&'static str, &'static [&'static str])> {
         "0300_0100_0001_0006" => (
             "The bed's temperature sensor reads as shorted, so the printer can't tell how hot the bed is.",
             &[
-                "Turn the bed heater off with Bed off below, and stop the print if one is running.",
+                "Turn the bed heater off with the Bed off button, and stop the print if one is running.",
                 "Switch the printer off at the power switch on its back and unplug it. The bed runs on mains power.",
                 "Contact Bambu Lab support with this code. Don't print until it's fixed: the bed could overheat with nothing to stop it.",
             ],
@@ -122,7 +122,7 @@ fn hms_known(code: &str) -> Option<(&'static str, &'static [&'static str])> {
         "0300_0200_0001_0001" => (
             "The nozzle's heater reads as shorted.",
             &[
-                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.",
+                "Turn the nozzle heater off with the Nozzle off button, and stop the print if one is running.",
                 "Switch the printer off and unplug it. Let the nozzle cool for 10 minutes.",
                 "Take off the toolhead's front cover and look at the heater's two wires: the plastic on them shouldn't be torn, and they shouldn't touch.",
                 "Check the heater's plug sits square in its socket.",
@@ -134,7 +134,7 @@ fn hms_known(code: &str) -> Option<(&'static str, &'static [&'static str])> {
         "0300_0200_0001_0003" => (
             "The nozzle got hotter than it should.",
             &[
-                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.",
+                "Turn the nozzle heater off with the Nozzle off button, and stop the print if one is running.",
                 "Let the nozzle cool, then switch the printer off and unplug it.",
                 "Check the silicone sock on the hotend is on properly and not torn. Replace it if it is.",
                 "Take off the toolhead's front cover and unplug and replug the 10-pin plug, checking it for burn marks.",
@@ -146,7 +146,7 @@ fn hms_known(code: &str) -> Option<(&'static str, &'static [&'static str])> {
         "0300_0200_0001_0007" => (
             "The nozzle's temperature sensor reads as disconnected, so the printer can't tell how hot the nozzle is.",
             &[
-                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.",
+                "Turn the nozzle heater off with the Nozzle off button, and stop the print if one is running.",
                 "Let the nozzle cool, then switch the printer off and unplug it.",
                 "Take off the toolhead's front cover and unplug and replug the sensor's cable.",
                 "Unplug and replug the 10-pin plug on the toolhead board, checking it for burn marks.",
@@ -157,7 +157,7 @@ fn hms_known(code: &str) -> Option<(&'static str, &'static [&'static str])> {
         "0300_0300_0001_0001" => (
             "The hotend fan is too slow or stopped, so heat can creep up and jam the hotend.",
             &[
-                "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running. The fan stops by itself below 50 °C (122 °F).",
+                "Turn the nozzle heater off with the Nozzle off button, and stop the print if one is running. The fan stops by itself below 50 °C (122 °F).",
                 "Take off the toolhead's front cover and spin the fan with a pen or screwdriver, never a finger. Take out any filament caught in it.",
                 "Unplug the fan's small 4-pin plug and push it back in firmly.",
                 "Unplug and replug the 10-pin plug on the toolhead board.",
@@ -187,26 +187,26 @@ fn hms_steps(code: &str, level: AlertLevel) -> (Vec<String>, String, Option<Aler
     let critical = level == AlertLevel::Critical;
     let steps: Vec<String> = match (m, g.get(..2).unwrap_or("")) {
         ("0300", "01") => vec![
-            "Turn the bed heater off with Bed off below, and stop the print if one is running.".into(),
+            "Turn the bed heater off with the Bed off button, and stop the print if one is running.".into(),
             "Switch the printer off at the power switch on its back and unplug it. The bed runs on mains power.".into(),
             "Check the bed's power cable at the back is pushed fully in, then switch on again.".into(),
             "If the fault comes back, contact Bambu Lab support with the code below. Don't print until it's fixed.".into(),
         ],
         ("0300", "02") => vec![
-            "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.".into(),
+            "Turn the nozzle heater off with the Nozzle off button, and stop the print if one is running.".into(),
             "Let the nozzle cool, then switch the printer off and unplug it.".into(),
             "Take off the toolhead's front cover and check the heater and sensor plugs sit square in their sockets.".into(),
             "If the fault comes back, contact Bambu Lab support with the code below.".into(),
         ],
         ("0300", "03") | ("0300", "04") => vec![
-            "Turn the nozzle heater off with Nozzle off below, and stop the print if one is running.".into(),
+            "Turn the nozzle heater off with the Nozzle off button, and stop the print if one is running.".into(),
             "Take off the toolhead's front cover and spin the fans with a pen or screwdriver, never a finger. Take out any filament caught in them.".into(),
             "Push each fan's plug back in firmly, then switch on again.".into(),
             "If the fault comes back, contact Bambu Lab support with the code below.".into(),
         ],
         _ => vec![
             if critical {
-                "Stop the print with Stop print below, and turn both heaters off.".into()
+                "Stop the print with the Stop print button, and turn both heaters off.".into()
             } else {
                 "Finish or pause what's printing.".into()
             },

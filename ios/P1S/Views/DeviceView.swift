@@ -91,7 +91,7 @@ private struct AttentionSection: View {
                 // The same hold-to-stop as the Dashboard's critical card, so
                 // a critical alert never shows here without a way to stop.
                 if alerts.contains(where: { $0.level == .critical }) {
-                    // The controls the fix steps name ("Bed off below").
+                    // The controls the fix steps name ("the Bed off button").
                     if alerts.contains(where: { $0.level == .critical && ($0.origin == .printer || $0.origin == .demo) }) {
                         WarningControls()
                             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))

@@ -237,7 +237,9 @@ private struct SiteRow: View {
     let source: ExploreSource
 
     var body: some View {
-        HStack(spacing: 12) {
+        // Top-aligned, so a row whose files line wraps keeps its tile and
+        // name level with the rows beside it in the grid.
+        HStack(alignment: .top, spacing: 12) {
             // A lettered tile, the way Safari shows a favourite without an
             // icon, so each row has something to scan by besides blue text.
             Text(String(source.name.prefix(1)))
@@ -253,6 +255,7 @@ private struct SiteRow: View {
             }
             Spacer(minLength: 0)
             Image(systemName: "arrow.up.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                .padding(.top, 13)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

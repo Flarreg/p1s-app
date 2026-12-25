@@ -50,6 +50,9 @@ struct WarningScreen<Content: View, Actions: View>: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // Shows the scroll bar for a moment when the warning opens, so
+            // steps that run past the pinned buttons read as more to see.
+            .scrollIndicatorsFlash(onAppear: true)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 10) { actions }
                     .controlSize(.large)

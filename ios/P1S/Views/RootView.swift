@@ -18,6 +18,8 @@ struct RootView: View {
     /// on every visit (the slowest part of opening CAD and of leaving it),
     /// and Apple's guidelines advise against hiding the sidebar by default.
     @State private var columns = NavigationSplitViewVisibility.automatic
+    /// True for a moment after leaving CAD; see `detailColumn`.
+    @State private var afterCAD = false
     // This view reads no printer status on purpose: the printer sends a new
     // report about once a second while printing, and anything that reads
     // `model.status` here would make the whole split view re-run its body
@@ -35,7 +37,18 @@ struct RootView: View {
     /// loop (main thread 100% busy, wrong titles), so only one is built.
     private var detailColumn: some View {
         NavigationStack {
-            detail(for: router.section ?? .dashboard)
+            Group {
+                if afterCAD, let section = router.section, section != .cad {
+                    // One frame of just the title on a plain page, with no
+                    // scroll view under it, so the bar settles on the large
+                    // title before the screen's own scroll view is laid out.
+                    Color.clear
+                        .screenBackground()
+                        .navigationTitle(section == .history ? "Print queue" : section.title)
+                } else {
+                    detail(for: router.section ?? .dashboard)
+                }
+            }
                 // Every top-level screen opens with the same large title,
                 // on a cold launch as much as after a switch.
                 .navigationBarTitleDisplayMode(.large)
@@ -55,11 +68,21 @@ struct RootView: View {
                     }
                 }
         }
-        // CAD uses a small title for room. The stack's bar kept that small
-        // title when the next screen came up (Print queue after CAD showed a
-        // centred title), so going to or from CAD starts a fresh stack. Every
-        // other switch keeps the one stack, which is cheaper.
-        .id(router.section == .cad)
+        // CAD uses a small title for room. The split view keeps one bar for
+        // the detail column, and the screen after CAD was laid out under
+        // CAD's small bar: its scroll view started where a small bar ends,
+        // which reads as scrolled, so the large title stayed collapsed
+        // (TitleTests: bar 54 pt instead of 106 on five screens). A new
+        // stack identity didn't help, since the bar itself is the split
+        // view's. So leaving CAD shows the title alone for one frame first.
+        .onChange(of: router.section) { old, new in
+            guard old == .cad, new != .cad else { return }
+            afterCAD = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(50))
+                afterCAD = false
+            }
+        }
         // No fade between screens, as in Settings and Files: a fade keeps
         // the old screen drawing while the new one is built, and stuttered
         // on a busy first frame.

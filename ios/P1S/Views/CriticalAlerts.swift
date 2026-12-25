@@ -73,14 +73,15 @@ private struct CriticalAlertSheet: View {
             title: one ? alerts[0].title : "Your printer has \(alerts.count) problems that can damage it",
             subtitle: one ? "This can damage your printer. Fix it before you print again." : "Fix these before you print again."
         ) {
-            // The title already names a single problem, so its card doesn't.
-            // With one problem, its screen is the big button at the bottom.
-            ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: !one, go: one ? nil : go) }
-            // The steps say "Bed off below" and the like: the controls they
-            // need are here, so fixing it never means leaving the warning.
+            // The controls the steps name ("the Bed off button") come first,
+            // so they're on screen at once without scrolling; fixing it
+            // never means leaving the warning.
             if alerts.contains(where: { $0.origin == .printer || $0.origin == .demo }) {
                 WarningControls()
             }
+            // The title already names a single problem, so its card doesn't.
+            // With one problem, its screen is the big button at the bottom.
+            ForEach(alerts, id: \.id) { CriticalDetail(alert: $0, showTitle: !one, go: one ? nil : go) }
             Text(AlertCenter.gateRule)
                 .font(.footnote).foregroundStyle(.secondary)
         } actions: {
@@ -159,13 +160,12 @@ struct CriticalAlertCard: View {
                     Button("Open Device") { router.section = .device }
                         .buttonStyle(.bordered)
                 }
-                ForEach(critical, id: \.id) { CriticalDetail(alert: $0, go: { router.open($0) }) }
-                // The steps name "Bed off below" and the like, as on the
-                // full-screen warning; without these the card's steps
-                // pointed at buttons that weren't there.
+                // The controls the steps name ("the Bed off button"), above
+                // the steps as on the full-screen warning.
                 if critical.contains(where: { $0.origin == .printer || $0.origin == .demo }) {
                     WarningControls()
                 }
+                ForEach(critical, id: \.id) { CriticalDetail(alert: $0, go: { router.open($0) }) }
                 EmergencyStopPanel()
             }
             .padding(DS.panelInset)

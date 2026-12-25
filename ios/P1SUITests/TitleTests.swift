@@ -61,6 +61,21 @@ final class TitleTests: XCTestCase {
         }
     }
 
+    /// The sidebar marks the screen shown the same way for every row. In
+    /// the pictures, Dashboard at launch and Explore had no selection pill.
+    func testSidebarSelectionShows() {
+        // At launch nothing is tapped; the start screen should still show.
+        let steps: [(String, String, Bool)] = [("dashboard", "Dashboard", false), ("explore", "Explore", true),
+                                               ("library", "Library", true), ("dashboard", "Dashboard", true)]
+        for (id, title, tap) in steps {
+            if tap { open(id, title) }
+            let row = app.descendants(matching: .any)["sidebar." + id]
+            print("METRIC selected.\(id) \(row.isSelected ? 1 : 0)")
+            add(tourShot(app, named: "landscape-dark-selected-\(id)"))
+            XCTAssertTrue(row.isSelected, "\(title) row isn't marked selected")
+        }
+    }
+
     /// The Print queue's first visit straight after CAD, which is the path
     /// a person takes from the sidebar.
     func testQueueFirstVisitAfterCAD() {
