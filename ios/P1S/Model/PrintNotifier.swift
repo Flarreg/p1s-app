@@ -35,7 +35,9 @@ enum PrintNotifier {
         let content = UNMutableNotificationContent()
         content.title = "Print due to finish"
         let job = status.jobName.flatMap { $0.isEmpty ? nil : $0 } ?? "Your print"
-        content.body = "\(job) should be done now, going by the time left when you closed the app."
+        // The clock time stays useful when the notification is read later.
+        let at = Format.finishTime(minutes: minutes).map { " at \($0)" } ?? " now"
+        content.body = "\(job) should have finished\(at), going by the time left when you closed the app."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(minutes) * 60, repeats: false)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
