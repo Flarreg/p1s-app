@@ -30,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +46,6 @@ import com.printdeck.android.ui.ConfirmDialog
 import com.printdeck.android.ui.ReadingRow
 import com.printdeck.android.ui.Section
 import com.printdeck.android.ui.setup.SetupScreen
-import kotlinx.coroutines.launch
 
 @Composable
 fun MoreScreen(app: PrintDeckApp) {
@@ -79,7 +77,6 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
     val confirmStop by app.prefs.confirmStop.collectAsStateWithLifecycle()
     var askRemove by remember { mutableStateOf(false) }
     var askTrust by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     Column(
@@ -120,7 +117,7 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
                     Text("Remove this printer", color = MaterialTheme.colorScheme.error)
                 }
             } else if (!printer.isDemo) {
-                TextButton(onClick = { scope.launch { printer.useDemoPrinter() } }, modifier = Modifier.padding(start = 4.dp)) { Text("Try the demo printer") }
+                TextButton(onClick = { printer.useDemoPrinter() }, modifier = Modifier.padding(start = 4.dp)) { Text("Try the demo printer") }
             }
         }
 

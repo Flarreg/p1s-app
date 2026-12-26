@@ -3,6 +3,7 @@ package com.printdeck.android.model
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -155,10 +156,15 @@ class PrinterModel(
 
     // Demo printer
 
-    suspend fun useDemoPrinter() {
+    /**
+     * Starts the demo printer in the model's own scope: the setup screen that
+     * asks for it goes away as soon as the demo starts, and its scope with it.
+     */
+    fun useDemoPrinter() {
+        if (_startingDemo.value) return
         prefs.demoActive = true
         _startingDemo.value = true
-        startDemo()
+        scope.launch { startDemo() }
     }
 
     fun leaveDemoPrinter() {
@@ -175,6 +181,8 @@ class PrinterModel(
             val s = uniffi.p1s_ffi.startDemoPrinter(DemoPace.QUICK)
             _startingDemo.value = false
             connect(s)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _startingDemo.value = false
             prefs.demoActive = false
@@ -185,9 +193,7 @@ class PrinterModel(
     }
 
     /** For the emulator tests: start on the demo printer without going through setup. */
-    fun startDemoFromTest() {
-        scope.launch { useDemoPrinter() }
-    }
+    fun startDemoFromTest() = useDemoPrinter()
 
     /**
      * For the emulator tests: starts one of the demo printer's sample prints
@@ -201,6 +207,8 @@ class PrinterModel(
                 val file = s.listFiles().firstOrNull { !it.isDir && it.name.endsWith(".3mf", ignoreCase = true) } ?: return@launch
                 val bytes = s.downloadFile(file.name)
                 s.printSdFile(bytes, file.name, uniffi.p1s_ffi.defaultPrintRequest(1u))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 show(e)
             }
@@ -244,6 +252,8 @@ class PrinterModel(
                     CommandResult.CONFIRMED -> success?.let { show(it, false) }
                     CommandResult.SENT -> show("$label: sent, waiting for the printer to report it", false)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 show(e)
             } finally {
@@ -282,7 +292,7 @@ class PrinterModel(
             }
             val failed = mutableListOf<String>()
             for ((name, op) in steps) {
-                try { op() } catch (e: Exception) { failed += name }
+                try { op() } catch (e: CancellationException) { throw e } catch (e: Exception) { failed += name }
             }
             _emergencyRunning.value = false
             if (failed.isEmpty()) show("Emergency stop sent: heaters off, fans at full, light on.", false)

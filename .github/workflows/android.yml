@@ -110,16 +110,16 @@ jobs:
           echo "Built from ${GITHUB_SHA}" > SOURCE
           git add -A && git commit -qm "Android results for ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
-      - name: Publish the .apk as the android-latest release
-        if: github.ref == 'refs/heads/main'
+      - name: Publish the .apk as the android-hotfix release
+        if: github.ref == 'refs/heads/android-hotfix'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
           cp "$apk" PrintDeck.apk
           ls -la PrintDeck.apk
-          gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create android-latest PrintDeck.apk --target "$GITHUB_SHA" --prerelease \
+          gh release delete android-hotfix --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-hotfix PrintDeck.apk --target "$GITHUB_SHA" --prerelease \
             --title "PrintDeck for Android (${GITHUB_SHA::7})" \
             --notes "Built from ${GITHUB_SHA}. Version 0.1.${GITHUB_RUN_NUMBER}."
       - uses: actions/upload-artifact@v4

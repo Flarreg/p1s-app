@@ -31,7 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import com.printdeck.android.PrintDeckApp
 import com.printdeck.android.model.describe
 import com.printdeck.android.ui.Section
-import kotlinx.coroutines.launch
 import uniffi.p1s_ffi.PrinterSettings
 
 /** First-run setup, and the printer's details later. */
@@ -66,8 +65,7 @@ fun SetupScreen(app: PrintDeckApp, firstRun: Boolean, onDone: () -> Unit) {
     var ftps by rememberSaveable { mutableStateOf(saved?.ftpsPort?.toString() ?: "") }
     var camera by rememberSaveable { mutableStateOf(saved?.cameraPort?.toString() ?: "") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    var startingDemo by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val startingDemo by printer.startingDemo.collectAsStateWithLifecycle()
 
     fun port(text: String, label: String): UShort? {
         val t = text.trim()
@@ -123,10 +121,9 @@ fun SetupScreen(app: PrintDeckApp, firstRun: Boolean, onDone: () -> Unit) {
                 footer = "A simulated P1S that runs on this phone, with an AMS, a camera and two sample prints. Nothing is sent over the network, and your printer settings are kept.",
             ) {
                 OutlinedButton(
-                    onClick = {
-                        startingDemo = true
-                        scope.launch { printer.useDemoPrinter(); startingDemo = false; onDone() }
-                    },
+                    // Started by the printer model, not this screen: the screen
+                    // goes away as soon as the demo starts.
+                    onClick = { printer.useDemoPrinter(); onDone() },
                     enabled = !startingDemo,
                     modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("setup.demo"),
                 ) { Text(if (startingDemo) "Starting the demo printer…" else "Try the demo printer") }
