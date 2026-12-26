@@ -92,6 +92,30 @@ final class TitleTests: XCTestCase {
         }
     }
 
+    /// Same probe with the launch prewarm of hidden screens turned off, and
+    /// with the Explore browser warm-up turned off, to see which one, if
+    /// either, takes the selection away. Logs only.
+    func testSidebarSelectionProbeNoScreenPrewarm() { relaunch(extra: "-UITestNoScreenPrewarm"); probeSequence("noscreen") }
+    func testSidebarSelectionProbeNoBrowserPrewarm() { relaunch(extra: "-UITestNoBrowserPrewarm"); probeSequence("nobrowser") }
+
+    private func relaunch(extra: String) {
+        app.terminate()
+        app.launchArguments.append(extra)
+        app.launch()
+        Thread.sleep(forTimeInterval: 4)
+    }
+
+    private func probeSequence(_ tag: String) {
+        let row = { (id: String) in self.app.descendants(matching: .any)["sidebar." + id] }
+        print("METRIC probe.\(tag).launch.dashboard \(row("dashboard").isSelected ? 1 : 0)")
+        for (id, title) in [("explore", "Explore"), ("library", "Library"), ("explore", "Explore")] {
+            open(id, title)
+            let now = row(id).isSelected
+            Thread.sleep(forTimeInterval: 2)
+            print("METRIC probe.\(tag).\(id) now=\(now ? 1 : 0) later=\(row(id).isSelected ? 1 : 0)")
+        }
+    }
+
     /// The Print queue's first visit straight after CAD, which is the path
     /// a person takes from the sidebar.
     func testQueueFirstVisitAfterCAD() {

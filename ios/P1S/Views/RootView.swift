@@ -863,7 +863,8 @@ private struct ScreenPrewarm<Content: View>: View {
         .frame(width: 0, height: 0)
         .clipped()
         .task {
-            guard !done, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            guard !done, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+                  !ProcessInfo.processInfo.arguments.contains("-UITestNoScreenPrewarm") else { return }
             try? await Task.sleep(for: .seconds(2))
             for section in sections {
                 current = section
