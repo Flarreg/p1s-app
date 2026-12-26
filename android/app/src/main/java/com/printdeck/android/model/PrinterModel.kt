@@ -178,7 +178,7 @@ class PrinterModel(
 
     private suspend fun startDemo() {
         try {
-            val s = uniffi.p1s_ffi.startDemoPrinter(DemoPace.QUICK)
+            val s = withContext(Dispatchers.IO) { uniffi.p1s_ffi.startDemoPrinter(DemoPace.QUICK) }
             _startingDemo.value = false
             connect(s)
         } catch (e: CancellationException) {
@@ -246,7 +246,7 @@ class PrinterModel(
         _pending.value = label
         scope.launch {
             try {
-                val result = op(s)
+                val result = withContext(Dispatchers.IO) { op(s) }
                 then?.invoke()
                 when (result) {
                     CommandResult.CONFIRMED -> success?.let { show(it, false) }
@@ -329,7 +329,7 @@ class PrinterModel(
                 scope.launch { progress(f) }
             }
         }
-        val result = s.printFile(bytes, fileName, request, bridge)
+        val result = withContext(Dispatchers.IO) { s.printFile(bytes, fileName, request, bridge) }
         watchForStart()
         return result
     }
@@ -386,13 +386,16 @@ class PrinterModel(
         }
     }
 
-    suspend fun listFiles(): List<uniffi.p1s_ffi.SdFile> = need().listFiles()
-    suspend fun downloadFile(name: String): ByteArray = need().downloadFile(name)
-    suspend fun deleteFile(name: String) = need().deleteFile(name)
+    // Rust's async calls are awaited on the IO dispatcher, so their result
+    // never comes back inside Rust's own callback on a screen's thread. In the
+    // emulator tour, awaiting listFiles from a screen crashed the app in Rust.
+    suspend fun listFiles(): List<uniffi.p1s_ffi.SdFile> = withContext(Dispatchers.IO) { need().listFiles() }
+    suspend fun downloadFile(name: String): ByteArray = withContext(Dispatchers.IO) { need().downloadFile(name) }
+    suspend fun deleteFile(name: String) = withContext(Dispatchers.IO) { need().deleteFile(name) }
 
     /** Prints a file that is already on the SD card, without uploading it again. */
     suspend fun printSdFile(bytes: ByteArray, sdName: String, request: uniffi.p1s_ffi.PrintRequest): CommandResult {
-        val result = need().printSdFile(bytes, sdName, request)
+        val result = withContext(Dispatchers.IO) { need().printSdFile(bytes, sdName, request) }
         watchForStart()
         return result
     }
@@ -415,7 +418,7 @@ class PrinterModel(
         }
     }
 
-    suspend fun refresh() { runCatching { session?.refresh() } }
+    suspend fun refresh() { withContext(Dispatchers.IO) { runCatching { session?.refresh() } } }
 
     // Camera
 

@@ -27,7 +27,7 @@ run() {
     com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-$size.log"
   if ! grep -q "^OK (" "$out/instrument-$size.log"; then
     status=1
-    adb logcat -d -b crash | tail -80 > "$out/crash-$size.log"
+    adb logcat -d -b crash > "$out/crash-$size.log"
     adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL|rust|panick" | tail -120 >> "$out/crash-$size.log"
   fi
   adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
@@ -41,7 +41,7 @@ adb shell am instrument -w -e class com.printdeck.android.FreshInstallTest \
   com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-fresh.log"
 if ! grep -q "^OK (" "$out/instrument-fresh.log"; then
   status=1
-  adb logcat -d -b crash | tail -80 > "$out/crash-fresh.log"
+  adb logcat -d -b crash > "$out/crash-fresh.log"
 fi
 
 # Inside screen open: 1224 pixels wide (Motorola's "Super HD (1224p)").
