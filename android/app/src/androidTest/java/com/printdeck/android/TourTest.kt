@@ -1,0 +1,115 @@
+package com.printdeck.android
+
+import android.content.Intent
+import android.graphics.Bitmap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.p1s_ffi.DemoCondition
+import java.io.File
+
+/**
+ * Pictures of every screen on the demo printer, in dark mode, at the size the
+ * emulator is set to: "main" (the Razr open) or "cover" (folded). The
+ * workflow pulls them off the emulator. Nothing here talks to a real printer.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class TourTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val size = InstrumentationRegistry.getArguments().getString("size") ?: "main"
+    private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
+    private var n = 0
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        Thread.sleep(800)
+        n += 1
+        val bmp: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        val dir = File(app.filesDir, "shots").apply { mkdirs() }
+        File(dir, "android-$size-dark-%02d-$name.png".format(n)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun waitTag(tag: String, ms: Long = 30_000) =
+        compose.waitUntil(ms) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun waitText(text: String, ms: Long = 30_000) =
+        compose.waitUntil(ms) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test
+    fun tour() {
+        val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<MainActivity>(intent).use {
+            if (size == "cover") coverTour() else mainTour()
+        }
+    }
+
+    private fun mainTour() {
+        waitTag("light.switch", 60_000)
+        shot("dashboard")
+        compose.onRoot().performTouchInput { swipeUp() }
+        shot("dashboard-lower")
+        compose.onRoot().performTouchInput { swipeDown() }
+
+        compose.onNodeWithTag("tab.controls").performClick()
+        waitText("Heaters")
+        shot("controls")
+        compose.onRoot().performTouchInput { swipeUp() }
+        shot("controls-lower")
+
+        compose.onNodeWithTag("tab.more").performClick()
+        waitText("Appearance")
+        shot("more")
+
+        compose.onNodeWithTag("tab.printer").performClick()
+        app.printer.startDemoSampleForTest()
+        waitTag("job.pause", 60_000)
+        Thread.sleep(3000)
+        shot("printing")
+
+        app.printer.setDemoConditionForTest(DemoCondition.HOTEND_FAN_STOPPED, true)
+        compose.waitUntil(30_000) { app.alerts.current.value.isNotEmpty() }
+        shot("critical")
+        app.printer.setDemoConditionForTest(DemoCondition.HOTEND_FAN_STOPPED, false)
+
+        compose.onNodeWithTag("job.stop").performClick()
+        waitText("Stop this print?")
+        shot("stop-confirm")
+        compose.onAllNodesWithText("Stop print")[0].performClick()
+        waitTag("light.switch")
+
+        // Setup, as someone opening the app for the first time sees it.
+        app.printer.leaveDemoPrinter()
+        waitTag("setup.demo")
+        shot("setup")
+    }
+
+    private fun coverTour() {
+        waitTag("cover", 60_000)
+        waitText("Light")
+        shot("cover-idle")
+        app.printer.startDemoSampleForTest()
+        waitText("left", 60_000)
+        Thread.sleep(3000)
+        shot("cover-printing")
+        app.printer.setDemoConditionForTest(DemoCondition.HOTEND_FAN_STOPPED, true)
+        compose.waitUntil(30_000) { app.alerts.current.value.isNotEmpty() }
+        shot("cover-critical")
+        app.printer.setDemoConditionForTest(DemoCondition.HOTEND_FAN_STOPPED, false)
+    }
+}

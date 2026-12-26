@@ -1,0 +1,422 @@
+package com.printdeck.android.model
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import uniffi.p1s_ffi.CameraObserver
+import uniffi.p1s_ffi.CommandResult
+import uniffi.p1s_ffi.ConnectionState
+import uniffi.p1s_ffi.DemoEvent
+import uniffi.p1s_ffi.DemoPace
+import uniffi.p1s_ffi.P1sException
+import uniffi.p1s_ffi.PrinterObserver
+import uniffi.p1s_ffi.PrinterSession
+import uniffi.p1s_ffi.PrinterSettings
+import uniffi.p1s_ffi.StatusSnapshot
+import java.io.File
+
+/** A message at the bottom of the screen after a command. */
+data class Banner(val text: String, val isError: Boolean, val id: Long = System.nanoTime())
+
+/**
+ * Owns the Rust [PrinterSession] and turns its callbacks into state the
+ * screens observe. The same job as the iPad's PrinterModel.
+ */
+class PrinterModel(
+    private val context: Context,
+    private val prefs: Prefs,
+    private val store: SettingsStore,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _status = MutableStateFlow<StatusSnapshot?>(null)
+    val status: StateFlow<StatusSnapshot?> = _status
+
+    /** The status shown came from the last run, not from the printer yet. */
+    private val _statusIsCached = MutableStateFlow(false)
+    val statusIsCached: StateFlow<Boolean> = _statusIsCached
+
+    private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Closed)
+    val connection: StateFlow<ConnectionState> = _connection
+
+    private val _settings = MutableStateFlow<PrinterSettings?>(null)
+    val settings: StateFlow<PrinterSettings?> = _settings
+
+    private val _startingDemo = MutableStateFlow(false)
+    val startingDemo: StateFlow<Boolean> = _startingDemo
+
+    private val _banner = MutableStateFlow<Banner?>(null)
+    val banner: StateFlow<Banner?> = _banner
+
+    /** The command on its way, for the spinner on its button. */
+    private val _pending = MutableStateFlow<String?>(null)
+    val pending: StateFlow<String?> = _pending
+
+    private val _cameraFrame = MutableStateFlow<ByteArray?>(null)
+    val cameraFrame: StateFlow<ByteArray?> = _cameraFrame
+    private val _cameraError = MutableStateFlow<String?>(null)
+    val cameraError: StateFlow<String?> = _cameraError
+
+    private var session: PrinterSession? = null
+    private var lastCacheSave = 0L
+    private var bannerJob: Job? = null
+
+    init {
+        if (prefs.demoActive) {
+            _startingDemo.value = true
+            scope.launch { startDemo() }
+        } else {
+            _settings.value = store.load()
+            _settings.value?.let { connect(it) }
+        }
+        loadCachedStatus()
+        watchNetwork()
+    }
+
+    val isConfigured: Boolean get() = _settings.value != null || _startingDemo.value
+    val isDemo: Boolean get() = _settings.value?.let { uniffi.p1s_ffi.isDemoPrinter(it.serial) } ?: _startingDemo.value
+
+    /** The real printer's details: the ones in use, or saved while the demo runs. */
+    val savedPrinter: PrinterSettings? get() = if (isDemo) store.load() else _settings.value
+
+    // Connection
+
+    fun connect(newSettings: PrinterSettings) {
+        disconnect()
+        _settings.value = newSettings
+        loadCachedStatus()
+        try {
+            val s = PrinterSession(newSettings)
+            s.setObserver(Bridge())
+            session = s
+            _connection.value = s.connection()
+        } catch (e: Exception) {
+            _connection.value = ConnectionState.Closed
+            show(e)
+        }
+    }
+
+    /** Checks the details, saves them and connects. Throws if they're not right. */
+    fun save(newSettings: PrinterSettings) {
+        uniffi.p1s_ffi.validateSettings(newSettings)
+        var s = newSettings
+        // A different printer: trust its certificate afresh.
+        val old = savedPrinter
+        if (old != null && old.serial != s.serial) s = s.copy(certFingerprint = null)
+        store.save(s)
+        if (prefs.demoActive) {
+            prefs.demoActive = false
+            uniffi.p1s_ffi.stopDemoPrinter()
+        }
+        connect(s)
+    }
+
+    fun reconnect() { _settings.value?.let { connect(it) } }
+
+    fun disconnect() {
+        stopCamera()
+        _homed.value = false
+        val s = session
+        session = null
+        if (s != null) scope.launch { runCatching { s.closeSession() } }
+        _status.value = null
+        _statusIsCached.value = false
+        _connection.value = ConnectionState.Closed
+    }
+
+    /** Forget the printer's certificate so the next connection trusts it again. */
+    fun forgetCertificate() {
+        val s = _settings.value ?: return
+        val fresh = s.copy(certFingerprint = null)
+        if (!isDemo) store.save(fresh)
+        connect(fresh)
+    }
+
+    fun removePrinter() {
+        disconnect()
+        store.clear()
+        _settings.value = null
+    }
+
+    /** The app came back to the front or the network changed. */
+    fun wake() {
+        val s = session ?: return
+        scope.launch { runCatching { s.wake() } }
+    }
+
+    // Demo printer
+
+    suspend fun useDemoPrinter() {
+        prefs.demoActive = true
+        _startingDemo.value = true
+        startDemo()
+    }
+
+    fun leaveDemoPrinter() {
+        prefs.demoActive = false
+        _startingDemo.value = false
+        disconnect()
+        uniffi.p1s_ffi.stopDemoPrinter()
+        _settings.value = store.load()
+        _settings.value?.let { connect(it) }
+    }
+
+    private suspend fun startDemo() {
+        try {
+            val s = uniffi.p1s_ffi.startDemoPrinter(DemoPace.QUICK)
+            _startingDemo.value = false
+            connect(s)
+        } catch (e: Exception) {
+            _startingDemo.value = false
+            prefs.demoActive = false
+            _settings.value = store.load()
+            _settings.value?.let { connect(it) }
+            show(e)
+        }
+    }
+
+    /** For the emulator tests: start on the demo printer without going through setup. */
+    fun startDemoFromTest() {
+        scope.launch { useDemoPrinter() }
+    }
+
+    /**
+     * For the emulator tests: starts one of the demo printer's sample prints
+     * from its SD card. Does nothing unless the demo printer is in use.
+     */
+    fun startDemoSampleForTest() {
+        val s = session ?: return
+        if (!isDemo) return
+        scope.launch {
+            try {
+                val file = s.listFiles().firstOrNull { !it.isDir && it.name.endsWith(".3mf", ignoreCase = true) } ?: return@launch
+                val bytes = s.downloadFile(file.name)
+                s.printSdFile(bytes, file.name, uniffi.p1s_ffi.defaultPrintRequest(1u))
+            } catch (e: Exception) {
+                show(e)
+            }
+        }
+    }
+
+    /** For the emulator tests: a demo printer condition, such as a stopped hotend fan. */
+    fun setDemoConditionForTest(condition: uniffi.p1s_ffi.DemoCondition, on: Boolean) {
+        if (!isDemo) return
+        try { uniffi.p1s_ffi.setDemoCondition(condition, on) } catch (e: Exception) { show(e) }
+    }
+
+    fun trigger(event: DemoEvent) {
+        try { uniffi.p1s_ffi.triggerDemoEvent(event) } catch (e: Exception) { show(e) }
+    }
+
+    // Commands
+
+    /** Runs a printer command with a spinner, and a message when it's done or fails. */
+    /** Set once a Home goes through this session, so moves are allowed. */
+    private val _homed = MutableStateFlow(false)
+    val homed: StateFlow<Boolean> = _homed
+
+    fun perform(
+        label: String,
+        success: String? = null,
+        then: (() -> Unit)? = null,
+        op: suspend (PrinterSession) -> CommandResult,
+    ) {
+        val s = session
+        if (s == null) {
+            show("Not connected to the printer", true)
+            return
+        }
+        _pending.value = label
+        scope.launch {
+            try {
+                val result = op(s)
+                then?.invoke()
+                when (result) {
+                    CommandResult.CONFIRMED -> success?.let { show(it, false) }
+                    CommandResult.SENT -> show("$label: sent, waiting for the printer to report it", false)
+                }
+            } catch (e: Exception) {
+                show(e)
+            } finally {
+                _pending.value = null
+            }
+        }
+    }
+
+    fun home() = perform("Home", success = "Homed", then = { _homed.value = true }) { it.home() }
+
+    private val _emergencyRunning = MutableStateFlow(false)
+    val emergencyRunning: StateFlow<Boolean> = _emergencyRunning
+
+    /**
+     * Turns both heaters off, runs every fan at full to cool the printer and
+     * turns the light on. A running print is stopped for good. Power stays on.
+     * Each step is tried even if one before it fails; the message says which went through.
+     */
+    fun emergencyStop() {
+        val s = session
+        if (s == null) {
+            show("Not connected to the printer, so nothing was sent. Switch the printer off at its power switch.", true)
+            return
+        }
+        if (_emergencyRunning.value) return
+        _emergencyRunning.value = true
+        scope.launch {
+            val steps: List<Pair<String, suspend () -> CommandResult>> = buildList {
+                if (_status.value?.jobActive == true) add("Stop the print" to { s.stop() })
+                add("Nozzle heater off" to { s.setNozzleTemp(0u) })
+                add("Bed heater off" to { s.setBedTemp(0u) })
+                add("Part fan to full" to { s.setFan(uniffi.p1s_ffi.FanKind.PART, 100u) })
+                add("Side fan to full" to { s.setFan(uniffi.p1s_ffi.FanKind.AUX, 100u) })
+                add("Exhaust fan to full" to { s.setFan(uniffi.p1s_ffi.FanKind.CHAMBER, 100u) })
+                add("Chamber light on, for the camera" to { s.setLight(true) })
+            }
+            val failed = mutableListOf<String>()
+            for ((name, op) in steps) {
+                try { op() } catch (e: Exception) { failed += name }
+            }
+            _emergencyRunning.value = false
+            if (failed.isEmpty()) show("Emergency stop sent: heaters off, fans at full, light on.", false)
+            else show("Emergency stop: these didn't go through: ${failed.joinToString(", ")}. If the printer is still heating, switch it off at its power switch.", true)
+        }
+    }
+
+    suspend fun refresh() { runCatching { session?.refresh() } }
+
+    // Camera
+
+    fun startCamera() {
+        val s = session ?: return
+        _cameraError.value = null
+        s.startCamera(object : CameraObserver {
+            override fun onFrame(jpeg: ByteArray) { _cameraFrame.value = jpeg }
+            override fun onCameraStopped(message: String) { _cameraError.value = plainLanguage(message) }
+        })
+    }
+
+    fun stopCamera() {
+        session?.stopCamera()
+        _cameraFrame.value = null
+    }
+
+    // Messages
+
+    fun show(text: String, isError: Boolean) {
+        _banner.value = Banner(text, isError)
+        bannerJob?.cancel()
+        bannerJob = scope.launch {
+            delay(if (isError) 6000 else 3000)
+            _banner.value = null
+        }
+    }
+
+    fun show(e: Throwable) = show(describe(e), true)
+
+    fun dismissBanner() { _banner.value = null }
+
+    // Saved status, shown at launch until the printer's first report
+
+    private fun cacheFile(): File? {
+        val key = if (prefs.demoActive) "demo" else _settings.value?.serial?.takeIf { it.isNotEmpty() } ?: return null
+        val safe = key.filter { it.isLetterOrDigit() }.ifEmpty { "printer" }
+        return File(context.filesDir, "status-$safe.bin")
+    }
+
+    private fun loadCachedStatus() {
+        if (_status.value != null) return
+        val f = cacheFile() ?: return
+        if (!f.exists()) return
+        val saved = runCatching { uniffi.p1s_ffi.statusFromCache(f.readBytes()) }.getOrNull() ?: return
+        if (!saved.hasData) return
+        _status.value = saved
+        _statusIsCached.value = true
+    }
+
+    fun saveStatusCache(force: Boolean = false) {
+        if (_statusIsCached.value) return
+        val s = session ?: return
+        val f = cacheFile() ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCacheSave < 60_000) return
+        lastCacheSave = now
+        val bytes = s.statusCache()
+        if (bytes.isEmpty()) return
+        scope.launch(Dispatchers.IO) { runCatching { f.writeBytes(bytes) } }
+    }
+
+    private fun watchNetwork() {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { scope.launch { wake() } }
+            })
+        }
+    }
+
+    /** Rust calls these on its own threads; state is set on the main thread. */
+    private inner class Bridge : PrinterObserver {
+        override fun onStatus(status: StatusSnapshot) {
+            scope.launch {
+                _status.value = status
+                _statusIsCached.value = false
+                saveStatusCache()
+            }
+        }
+
+        override fun onConnection(state: ConnectionState) {
+            scope.launch {
+                _connection.value = state
+                // The printer's certificate is trusted on first connection:
+                // keep its fingerprint with the saved details.
+                if (state is ConnectionState.Connected && !isDemo) {
+                    val fp = withContext(Dispatchers.IO) { runCatching { session?.settings() }.getOrNull() }?.certFingerprint
+                    val cur = _settings.value
+                    if (fp != null && cur != null && cur.certFingerprint != fp) {
+                        val updated = cur.copy(certFingerprint = fp)
+                        _settings.value = updated
+                        store.save(updated)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Plain-language text for errors from Rust. */
+fun describe(e: Throwable): String {
+    // The patched bindings give each Rust error's text as its message.
+    val message = e.message ?: e.toString()
+    val plain = plainLanguage(message)
+    return plain.replaceFirstChar { it.uppercase() }
+}
+
+/** The common network and file errors in plain words, as on the iPad, with Linux's error numbers. */
+fun plainLanguage(raw: String): String {
+    val lower = raw.lowercase()
+    val reach = "Check that it's on and on the same Wi-Fi as this phone, then try again."
+    if ("connection refused" in lower || "os error 111" in lower) return "The printer turned down the connection. $reach"
+    if ("host is unreachable" in lower || "no route to host" in lower || "network is unreachable" in lower ||
+        "os error 113" in lower || "os error 101" in lower
+    ) return "Can't reach the printer on the network. $reach"
+    if ("ftp server didn't answer" in lower || "timed out" in lower || "os error 110" in lower)
+        return "The printer didn't answer in time. Check the IP address matches the one on the printer's WLAN page. $reach"
+    if ("ftp server said 550" in lower || "ftp server said 552" in lower || "ftp server said 553" in lower)
+        return "The printer couldn't save the file. Its microSD card may be full, locked or missing."
+    if ("unexpected ftp reply" in lower || "ftp server said" in lower)
+        return "The file transfer to the printer failed. Try again; if it keeps failing, restart the printer."
+    if (lower.startsWith("mqtt client error") || lower == "connection closed")
+        return "The connection to the printer dropped. The app reconnects by itself."
+    var text = raw
+    if (text.lowercase().startsWith("camera: ")) text = text.drop("camera: ".length)
+    if (text.lowercase().startsWith("network error: ")) text = text.drop("network error: ".length)
+    return text
+}

@@ -33,6 +33,54 @@ Working list set by the owner on Dec 23, 2026. An item is checked only after its
 - [x] Print failure detection: its messages gave temperatures in °C whatever the app was set to; now they follow the app's unit (°F for you). Changing the nozzle target mid-print, or a multi-colour job moving to a hotter filament, raised "failing heater" while the hotend was still heating; the watcher now gives a heater time to reach a new target (3 minutes nozzle, 10 bed) and still alerts if it never gets there (2 tests in p1s-watch). Needs device test: the app passing the unit (Swift, compiles on the next Mac build)
 - [x] CAD tab: the freeze after opening CAD is fixed (see above). Sketch solver: a zero or negative length, radius or diameter flattened the shape while the solver tried to meet it; now refused before anything moves (tests). Kernel: a NaN size made a box of garbage, a zero-radius cylinder and a NaN extrude went through; sizes are now checked in every primitive, extrude and revolve, and a box dragged the other way is the same box (21 new kernel checks, all pass on Linux with OpenCascade 7.6). Region finding checked with near-closed shapes and 40 overlapping circles. CI now builds and tests the kernel on Linux. Needs device test: CAD on the iPad
 
+## Android: PrintDeck for the Razr Ultra 2025 (asked Dec 26)
+
+Goal: an .apk the user installs on their phone, doing what the iPad app does, laid out for a flip phone, open and on the cover screen. No new features. The iPad app and its .ipa files stay as they are.
+
+Phone facts from Motorola's own pages (motorola.com and lenovo.com product pages, read Dec 26): main screen 7.0 in "Super HD (1224p)" pOLED, 165 Hz; Snapdragon 8 Elite; 16 GB RAM. Motorola's spec page (support site) and the cover-screen size and Android version could not be read from here, so the layout adapts to any window size (Compose window size classes) instead of fixed numbers, and the emulator tests use a tall phone size and a small square cover-like size.
+
+How it's built
+- Shared: the Rust crates as they are. p1s-ffi already uses UniFFI, which also generates Kotlin; built for arm64-v8a (the phone) and x86_64 (emulator) with the Android NDK. TLS is rustls with ring, which builds for Android.
+- Screens: Kotlin and Jetpack Compose with Material 3, so it looks like an Android app, not the iPad one. Dark by default, °F.
+- Builds: a Linux GitHub workflow (android.yml), so Android never waits on a Mac or holds one up. It builds, runs unit tests, takes emulator pictures at both sizes in dark mode, and publishes the .apk to an android-latest release. Each .apk is saved in /mnt/project-files under its own name.
+- Signing: one release key made once, kept as repo secrets and a private copy in /mnt/project-files/android-signing (not in the repo), so every .apk updates over the last.
+
+Navigation on a phone: a bottom bar (Printer, Controls, Models, Prints, More) instead of the iPad sidebar. More holds Camera full screen, SD card, Device, CAD, Playground and Settings. On the cover screen: one compact page with status, progress, temperatures, the camera still, and Pause/Stop/Light (each with its warning), plus "Open the phone for more".
+
+Every iPad screen and feature, and what happens on Android
+| iPad | Android | Notes |
+|---|---|---|
+| Setup (IP, serial, access code, demo printer) | Carries over | Same fields and checks. Android asks for no local-network permission today; if a newer Android asks, the help text says where. |
+| Dashboard (status, progress, temps, fans, speed, light, AMS, camera card, finish time) | Carries over | Phone: one column; open phone wide enough: two. |
+| Critical warnings (fix steps, controls above the steps) | Carries over | Same text and order. |
+| Controls (heaters, fans, jog, extruder, purge/cold pull, speed, light) | Carries over | Warnings before risky moves kept. |
+| Camera (live view, full screen, snapshot) | Carries over | Frames come from the Rust camera code; drawn as bitmaps. |
+| Print flow (open a file, plate/filament check, print gate, skip parts) | Carries over | Files open through Android's file picker and Share. |
+| Model preview (3D) and layer preview | Carries over, rebuilt | iPad uses SceneKit; Android needs its own OpenGL ES viewer. Later in the order. |
+| Library (favorites, folders, search) | Carries over | |
+| Explore (12+ sites, in-app browser, downloads open in PrintDeck, Thingiverse token) | Carries over | Android WebView with a download handler instead of the iPad's browser. |
+| Print queue and History | Carries over | |
+| SD card files, timelapse | Carries over | Timelapse video plays in Android's player. |
+| Device (maintenance, filament helpers, detection settings) | Carries over | The QR scan for detection settings uses the phone camera through Google's code scanner if available on the phone; if not, typing stays. |
+| Settings (Printer, Printing, Appearance, Advanced) | Carries over | |
+| Notifications (print done, failure detected) while the app runs | Carries over | Android lets an app keep running with a visible notification; using that would be a new feature, so it isn't added now. |
+| Search and command palette (Cmd-K) | Carries over as search | Keyboard shortcuts don't apply on a phone; the search box stays. |
+| Playground | Carries over | Last of the regular screens. |
+| CAD tab (sketches, OpenCascade solids, drawings) | Carries over last | OpenCascade has to be rebuilt for Android (a separate long build, like occt-ios), and the CAD screens are built for a big touch screen, so this comes after everything else and gets a phone layout. |
+| iPad-only bits: Stage Manager sizes, pointer hover, keyboard shortcuts | Don't apply | Replaced by the phone's own patterns, nothing to lose. |
+
+Order
+1. Project, Linux build, signing key, Kotlin bindings, a tiny test against the demo printer.
+2. First .apk: Setup, Dashboard, Controls, critical warnings, cover-screen page, on the demo printer. Pictures at both sizes.
+3. Prints (file open, print gate, skip parts), Camera, Queue and History, SD card.
+4. Library, Explore, Device, Settings, notifications, search.
+5. Model and layer preview, timelapse, Playground.
+6. CAD (OpenCascade for Android, then the screens).
+Each step: unit tests, emulator pictures in dark mode looked at by eye, an .apk under a new name. The iPad tests run again whenever shared Rust code changes. Nothing is ever sent to the real printer.
+
+Android log
+- Dec 26: plan written.
+
 ## Log
 - Dec 23: fake printer can now fill its SD card and cut an upload part way (`set_sd_capacity`, `cut_next_upload_after`), keeping the partial file like the real FTP server.
 - Dec 23: fixed: a command sent just as the link dropped could be sent on the next connection seconds later (bambu-mqtt `discard_queued`, test). `send` can no longer hang waiting for room in the request queue.

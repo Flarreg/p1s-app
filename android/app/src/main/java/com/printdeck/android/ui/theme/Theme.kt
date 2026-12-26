@@ -1,0 +1,81 @@
+package com.printdeck.android.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import com.printdeck.android.model.Appearance
+
+// PrintDeck's green, from the app icon, on plain dark greys. No gradients,
+// no glow: a tool, not a toy.
+private val Green = Color(0xFF00B043)
+private val GreenDark = Color(0xFF008C37)
+
+private val Dark = darkColorScheme(
+    primary = Color(0xFF3DDC74),
+    onPrimary = Color(0xFF00391A),
+    primaryContainer = Color(0xFF00522A),
+    onPrimaryContainer = Color(0xFF9CF7B3),
+    secondary = Color(0xFFB4CCB8),
+    onSecondary = Color(0xFF203526),
+    secondaryContainer = Color(0xFF2A3A2E),
+    onSecondaryContainer = Color(0xFFD0E8D3),
+    background = Color(0xFF101214),
+    onBackground = Color(0xFFE3E5E7),
+    surface = Color(0xFF101214),
+    onSurface = Color(0xFFE3E5E7),
+    surfaceVariant = Color(0xFF2A2E32),
+    onSurfaceVariant = Color(0xFFB9BEC3),
+    surfaceContainerLowest = Color(0xFF0B0D0E),
+    surfaceContainerLow = Color(0xFF16191C),
+    surfaceContainer = Color(0xFF1B1F22),
+    surfaceContainerHigh = Color(0xFF22262A),
+    surfaceContainerHighest = Color(0xFF2B3034),
+    outline = Color(0xFF6F767C),
+    outlineVariant = Color(0xFF3A3F44),
+    error = Color(0xFFFF8A80),
+    onError = Color(0xFF5F1410),
+    errorContainer = Color(0xFF7A1F19),
+    onErrorContainer = Color(0xFFFFDAD5),
+)
+
+private val Light = lightColorScheme(
+    primary = GreenDark,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFB7F2C7),
+    onPrimaryContainer = Color(0xFF00210D),
+    background = Color(0xFFF7F8F9),
+    surface = Color(0xFFF7F8F9),
+    surfaceContainerLow = Color(0xFFF0F2F3),
+    surfaceContainer = Color(0xFFEAECEE),
+    surfaceContainerHigh = Color(0xFFE4E6E8),
+    surfaceContainerHighest = Color(0xFFDEE1E3),
+)
+
+/** Colours that mean something: they stay the same whatever the theme. */
+@Immutable
+data class StatusColors(val green: Color, val yellow: Color, val orange: Color, val red: Color, val blue: Color)
+
+private val DarkStatus = StatusColors(Color(0xFF3DDC74), Color(0xFFF2C94C), Color(0xFFFF9F43), Color(0xFFFF6B5E), Color(0xFF5AA9FF))
+private val LightStatus = StatusColors(Color(0xFF138A3E), Color(0xFF9A6B00), Color(0xFFB85400), Color(0xFFC4281C), Color(0xFF1565C0))
+
+val LocalStatusColors = staticCompositionLocalOf { DarkStatus }
+
+@Composable
+fun PrintDeckTheme(appearance: Appearance, content: @Composable () -> Unit) {
+    val dark = when (appearance) {
+        Appearance.DARK -> true
+        Appearance.LIGHT -> false
+        Appearance.SYSTEM -> isSystemInDarkTheme()
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalStatusColors provides if (dark) DarkStatus else LightStatus) {
+        MaterialTheme(colorScheme = if (dark) Dark else Light, typography = Typography(), content = content)
+    }
+}
+
+val Brand = Green

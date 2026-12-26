@@ -1,0 +1,132 @@
+name: Android app
+# The Android version of PrintDeck, built on Linux so it never waits for or
+# holds up a Mac. Builds the Rust library for the phone and the emulator,
+# runs the unit tests, takes the picture tour on an emulator at the Razr's
+# open and folded sizes in dark mode, and publishes the .apk.
+on:
+  workflow_dispatch:
+    inputs:
+      tour:
+        description: Take the emulator picture tour
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - android/**
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/build-android-rust.sh
+      - scripts/android-patch-bindings.py
+      - scripts/android-tour.sh
+      - .github/workflows/android.yml
+permissions:
+  contents: write
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PRINTDECK_VERSION_CODE: ${{ github.run_number }}
+      PRINTDECK_VERSION_NAME: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Rust for Android
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - name: Build the Rust library and the Kotlin bindings
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          scripts/build-android-rust.sh
+      - name: Signing key (kept in repo secrets, never in the repo)
+        env:
+          KEYSTORE_B64: ${{ secrets.PRINTDECK_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PRINTDECK_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "PRINTDECK_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "PRINTDECK_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "Signing with the release key."
+          else
+            echo "No release key in the repo secrets: the .apk is signed with the debug key." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Unit tests and builds
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Let the emulator use KVM
+        if: github.event_name == 'push' || inputs.tour
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Picture tour on the emulator
+        if: github.event_name == 'push' || inputs.tour
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: scripts/android-tour.sh
+      - name: Publish the pictures to a results branch
+        if: always() && (github.event_name == 'push' || inputs.tour)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf results && mkdir -p results/shots
+          cp android/build/shots/*.png results/shots/ 2>/dev/null || true
+          cp android/build/shots/*.log results/ 2>/dev/null || true
+          # Shrink the pictures so the branch stays small.
+          python3 -m pip install -q pillow >/dev/null 2>&1 || true
+          python3 - <<'PY' || true
+          import glob, os
+          from PIL import Image
+          for f in glob.glob("results/shots/*.png"):
+              im = Image.open(f).convert("RGB")
+              im.thumbnail((1400, 1400))
+              im.save(f[:-4] + ".jpg", quality=72)
+              os.remove(f)
+          PY
+          ls results/shots
+          branch="android-results/${GITHUB_REF_NAME//\//-}"
+          cd results
+          git init -q && git checkout -q -b "$branch"
+          git config user.name "android-tests" && git config user.email "android-tests@users.noreply.github.com"
+          echo "Built from ${GITHUB_SHA}" > SOURCE
+          git add -A && git commit -qm "Android results for ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+      - name: Publish the .apk as the android-latest release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          cp "$apk" PrintDeck.apk
+          ls -la PrintDeck.apk
+          gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-latest PrintDeck.apk --target "$GITHUB_SHA" --prerelease \
+            --title "PrintDeck for Android (${GITHUB_SHA::7})" \
+            --notes "Built from ${GITHUB_SHA}. Version 0.1.${GITHUB_RUN_NUMBER}."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: printdeck-android
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/build/shots/
+          retention-days: 14

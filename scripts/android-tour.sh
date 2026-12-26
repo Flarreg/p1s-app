@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs on the emulator: installs the test build, takes the picture tour in
+# dark mode at the Razr's inside-screen size and at a cover-screen size, and
+# copies the pictures to android/build/shots.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+apk=android/app/build/outputs/apk/debug/app-debug.apk
+test_apk=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+out=android/build/shots
+mkdir -p "$out"
+adb install -r -g "$apk"
+adb install -r -g "$test_apk"
+adb shell cmd uimode night yes
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+status=0
+run() {
+  local size=$1 res=$2 density=$3
+  adb shell wm size "$res"
+  adb shell wm density "$density"
+  adb shell pm clear com.printdeck.android >/dev/null
+  sleep 3
+  adb shell am instrument -w -e size "$size" -e class com.printdeck.android.TourTest \
+    com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-$size.log"
+  grep -q "^OK (" "$out/instrument-$size.log" || status=1
+  adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+}
+# Inside screen open: 1224 pixels wide (Motorola's "Super HD (1224p)").
+run main 1224x2992 480
+# Folded: a small, nearly square window like the cover screen.
+run cover 1080x1272 420
+adb shell wm size reset
+adb shell wm density reset
+ls -la "$out"
+exit $status

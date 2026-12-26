@@ -1,0 +1,90 @@
+package com.printdeck.android.model
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import uniffi.p1s_ffi.AlertLevel
+import uniffi.p1s_ffi.AlertOrigin
+import uniffi.p1s_ffi.AlertPlace
+import uniffi.p1s_ffi.IssueAlert
+import uniffi.p1s_ffi.StatusSnapshot
+
+/**
+ * What needs attention before the next print, worked out by the Rust core
+ * from the printer's live status (see evaluate_alerts), as on the iPad.
+ */
+class AlertCenter(private val printer: PrinterModel, private val prefs: Prefs) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _current = MutableStateFlow<List<IssueAlert>>(emptyList())
+    /** Most urgent first. */
+    val current: StateFlow<List<IssueAlert>> = _current
+
+    private var hotIdleSince: Long? = null
+
+    init {
+        scope.launch {
+            combine(printer.status, printer.statusIsCached, prefs.fahrenheit) { s, cached, _ -> if (cached) null else s }
+                .collect { live -> recompute(live) }
+        }
+    }
+
+    private fun recompute(live: StatusSnapshot?) {
+        val all = uniffi.p1s_ffi.evaluateAlerts(live, emptyList(), uniffi.p1s_ffi.defaultAlertThresholds(), emptyList()) +
+            hotIdleAlerts(live)
+        val sorted = all.sortedWith(compareByDescending<IssueAlert> { rank(it.level) }.thenBy { it.id })
+        if (sorted.map { it.id to it.level } != _current.value.map { it.id to it.level } ||
+            sorted.map { it.why } != _current.value.map { it.why }
+        ) _current.value = sorted
+    }
+
+    private fun hotIdleAlerts(s: StatusSnapshot?): List<IssueAlert> {
+        if (s == null || s.jobActive || ((s.nozzleTarget ?: 0f) <= 0f && (s.bedTarget ?: 0f) <= 0f)) {
+            hotIdleSince = null
+            return emptyList()
+        }
+        val since = hotIdleSince ?: System.currentTimeMillis().also { hotIdleSince = it }
+        val minutes = ((System.currentTimeMillis() - since) / 60_000).toInt()
+        if (minutes < HOT_IDLE_LIMIT) return emptyList()
+        val nozzle = (s.nozzleTarget ?: 0f) > 0f
+        val what = if (nozzle && (s.bedTarget ?: 0f) > 0f) "The nozzle and bed have" else if (nozzle) "The nozzle has" else "The bed has"
+        val temp = Format.temp(if (nozzle) s.nozzleTarget else s.bedTarget, prefs.fahrenheit.value)
+        return listOf(
+            IssueAlert(
+                id = "heater:idle", level = AlertLevel.MINOR, origin = AlertOrigin.PRINTER,
+                title = if (nozzle) "Nozzle heater left on" else "Bed heater left on",
+                why = "$what been heating ($temp) for $minutes minutes with nothing printing.",
+                risk = "Nothing for the print. A heater left on unattended wears the hotend and is a fire risk.",
+                fix = "Turn it off on the Controls screen, or start a print.",
+                steps = listOf(
+                    if (nozzle) "Open Controls and tap Nozzle, then Turn off." else "Open Controls and tap Bed, then Turn off.",
+                    "Or start the print you heated it for.",
+                ),
+                fixedWhen = "The heater shows Off on the Dashboard, and this note goes away.",
+                goTo = AlertPlace.CONTROLS, codeNote = "",
+            )
+        )
+    }
+
+    companion object {
+        /** The one way the app says what a critical problem does to printing. */
+        const val GATE_RULE = "Until it's fixed, starting a print takes three confirmations."
+        const val HOT_IDLE_LIMIT = 15
+
+        fun rank(l: AlertLevel) = when (l) {
+            AlertLevel.CRITICAL -> 3
+            AlertLevel.SERIOUS -> 2
+            AlertLevel.MINOR -> 1
+        }
+
+        fun name(l: AlertLevel) = when (l) {
+            AlertLevel.CRITICAL -> "Critical"
+            AlertLevel.SERIOUS -> "Serious"
+            AlertLevel.MINOR -> "Minor"
+        }
+    }
+}

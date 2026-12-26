@@ -1,0 +1,11 @@
+<resources>
+    <!-- Dark from the first frame: the app is dark unless the person picks
+         another look in Settings, so the window starts dark too. -->
+    <style name="Theme.PrintDeck" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <color name="window">#FF101214</color>
+</resources>
