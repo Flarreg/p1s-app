@@ -1,0 +1,21 @@
+
+com.printdeck.android.FreshInstallTest:
+Error in tryTheDemoPrinterButtonOpensTheDashboard(com.printdeck.android.FreshInstallTest):
+java.lang.AssertionError: The demo printer never reached the Dashboard
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.printdeck.android.FreshInstallTest.tryTheDemoPrinterButtonOpensTheDashboard(FreshInstallTest.kt:43)
+
+
+Time: 63.06
+There was 1 failure:
+1) tryTheDemoPrinterButtonOpensTheDashboard(com.printdeck.android.FreshInstallTest)
+java.lang.AssertionError: The demo printer never reached the Dashboard
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.printdeck.android.FreshInstallTest.tryTheDemoPrinterButtonOpensTheDashboard(FreshInstallTest.kt:43)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
