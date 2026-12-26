@@ -80,6 +80,7 @@ Each step: unit tests, emulator pictures in dark mode looked at by eye, an .apk 
 
 Android log
 - Dec 26: plan written.
+- Dec 26: step 1 and most of step 2 done (c7f1069): project, Linux build (android.yml), Kotlin bindings (scripts/android-patch-bindings.py renames an error field called message and the async close, which Kotlin rejects), setup, Dashboard, Controls, warnings with hold-to-stop, cover-screen page, More. Unit tests and the emulator tour passed at both sizes on the first run; pictures checked. The release key isn't made yet (needs the user's yes), so .apk builds are signed with a debug key and won't update over each other.
 
 ## Log
 - Dec 23: fake printer can now fill its SD card and cut an upload part way (`set_sd_capacity`, `cut_next_upload_after`), keeping the partial file like the real FTP server.
