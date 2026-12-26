@@ -123,8 +123,13 @@ final class TitleTests: XCTestCase {
         let rows: [(String, String)] = [("dashboard", "Dashboard"), ("camera", "Camera"), ("controls", "Controls"),
                                         ("device", "Device"), ("explore", "Explore"), ("library", "Library"),
                                         ("queue", "Print queue"), ("files", "SD card")]
-        let row = { (id: String) in self.app.descendants(matching: .any)["sidebar." + id] }
+        // The row says it's selected (the trait that VoiceOver reads), from
+        // the same state that draws its highlight; the pictures check the look.
+        let row = { (id: String) in self.app.descendants(matching: .any)["sidebar." + id].firstMatch }
+        var shot = 0
         func checkSelected(_ id: String, _ when: String) {
+            shot += 1
+            if shot <= 6 { add(tourShot(app, named: "landscape-dark-sidebar-\(shot)-\(id)")) }
             XCTAssertTrue(row(id).isSelected, "\(id) not selected \(when)")
             Thread.sleep(forTimeInterval: 2)
             XCTAssertTrue(row(id).isSelected, "\(id) lost its selection 2 s \(when)")
