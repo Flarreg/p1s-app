@@ -30,6 +30,22 @@ run() {
 run main 1224x2992 480
 # Folded: a small, nearly square window like the cover screen.
 run cover 1080x1272 420
+# The .apk people install is the minified release build, not the test build
+# above: check that it starts on the demo printer and draws the Dashboard.
+release=android/app/build/outputs/apk/release/app-release.apk
+adb shell wm size 1224x2992
+adb shell wm density 480
+adb uninstall com.printdeck.android >/dev/null 2>&1 || true
+adb install -r -g "$release"
+adb shell am start -W -n com.printdeck.android/.MainActivity --ez demo true
+sleep 25
+if adb shell pidof com.printdeck.android >/dev/null; then
+  echo "Release build is running."
+else
+  echo "Release build is not running: it crashed or closed."; status=1
+  adb logcat -d -b crash | tail -60 | tee "$out/release-crash.log"
+fi
+adb exec-out screencap -p > "$out/android-main-dark-99-release-build.png"
 adb shell wm size reset
 adb shell wm density reset
 ls -la "$out"

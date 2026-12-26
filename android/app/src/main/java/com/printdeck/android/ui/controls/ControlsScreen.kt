@@ -67,6 +67,7 @@ fun ControlsScreen(app: PrintDeckApp) {
     Column(
         Modifier
             .fillMaxSize()
+            .testTag("controls.scroll")
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
@@ -209,7 +210,6 @@ private fun FanSlider(app: PrintDeckApp, title: String, kind: FanKind, reported:
                 app.printer.perform(title, success = "$title at $pct%") { it.setFan(kind, pct.toUByte()) }
             },
             valueRange = 0f..100f,
-            steps = 9,
         )
     }
 }

@@ -104,6 +104,7 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
     Column(
         Modifier
             .fillMaxSize()
+            .testTag("dashboard.scroll")
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
