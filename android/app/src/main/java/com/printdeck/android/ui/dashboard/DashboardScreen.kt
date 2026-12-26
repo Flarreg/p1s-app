@@ -94,7 +94,7 @@ import uniffi.p1s_ffi.StatusSnapshot
 import uniffi.p1s_ffi.Tray
 
 @Composable
-fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSettings: () -> Unit) {
+fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSettings: () -> Unit, onStartPrint: () -> Unit) {
     val printer = app.printer
     val status by printer.status.collectAsStateWithLifecycle()
     val cached by printer.statusIsCached.collectAsStateWithLifecycle()
@@ -131,7 +131,7 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
             )
         }
         AlertCards(app, onOpenControls)
-        JobHeader(app, s, f)
+        JobHeader(app, s, f, onStartPrint)
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -197,7 +197,7 @@ private fun WaitingView(app: PrintDeckApp, onOpenSettings: () -> Unit) {
 
 /** The job: name and state, the percentage as the one large figure, a thin bar and the time left. */
 @Composable
-private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean) {
+private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onStartPrint: () -> Unit) {
     val printer = app.printer
     val pending by printer.pending.collectAsStateWithLifecycle()
     val confirmStop by app.prefs.confirmStop.collectAsStateWithLifecycle()
@@ -227,6 +227,15 @@ private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean) {
             if (s.jobActive || s.percent != null && s.jobName != null) {
                 Text(Format.percent(s.percent), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
             }
+        }
+        if (!s.jobActive) {
+            // An idle printer: the next thing to do is start one. While a
+            // critical problem stands, printing goes through the three-step warning.
+            val held = app.alerts.current.collectAsStateWithLifecycle().value.any { it.level == uniffi.p1s_ffi.AlertLevel.CRITICAL }
+            Button(onClick = onStartPrint, modifier = Modifier.testTag("dashboard.startPrint")) {
+                Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start a print")
+            }
+            if (held) Text(com.printdeck.android.model.AlertCenter.GATE_RULE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (s.jobActive || s.state == JobState.FINISHED) {
             LinearProgressIndicator(
@@ -326,8 +335,8 @@ private fun FilamentCard(s: StatusSnapshot) {
             }
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 for (slot in 0 until 4) {
-                    val tray = unit.trays.firstOrNull { it.index.toInt() == slot }
-                    TraySlot(tray, active = s.activeTray?.toInt() == unit.index.toInt() * 4 + slot, modifier = Modifier.weight(1f))
+                    val tray = unit.trays.firstOrNull { it.index.toInt() % 4 == slot }
+                    TraySlot(tray, active = tray != null && s.activeTray == tray.index, modifier = Modifier.weight(1f))
                 }
             }
             if (i < ams.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

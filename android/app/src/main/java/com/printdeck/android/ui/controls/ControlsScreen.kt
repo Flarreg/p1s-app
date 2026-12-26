@@ -103,7 +103,7 @@ private fun HeatersPanel(app: PrintDeckApp, s: StatusSnapshot, f: Boolean) {
         HeaterRow(app, "Bed", s.bedTemp, s.bedTarget, f, max = 110, nozzle = false, jobActive = s.jobActive) { ask = it }
         if (!s.jobActive) {
             val loaded = PreheatPreset.forLoaded(s.externalSpool?.takeIf { s.activeTray?.toInt() == 254 }
-                ?: s.ams.flatMap { u -> u.trays.map { u.index.toInt() * 4 + it.index.toInt() to it } }.firstOrNull { it.first == s.activeTray?.toInt() }?.second)
+                ?: s.ams.flatMap { it.trays }.firstOrNull { it.index == s.activeTray })
             val presets = listOfNotNull(loaded) + PreheatPreset.all
             Text("Preheat both", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
             FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

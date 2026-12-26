@@ -75,9 +75,47 @@ class TourTest {
         waitText("Appearance")
         shot("more")
 
-        compose.onNodeWithTag("tab.printer").performClick()
-        app.printer.startDemoSampleForTest()
-        waitTag("job.pause", 60_000)
+        // The Prints tab and the printer's SD card.
+        compose.onNodeWithTag("tab.prints").performClick()
+        waitText(".3mf", 60_000)
+        shot("prints")
+
+        // A critical problem: printing goes through the three-step warning.
+        app.printer.setDemoConditionForTest(DemoCondition.FATAL_ERROR, true)
+        val critical = runCatching {
+            compose.waitUntil(30_000) { app.alerts.current.value.any { it.level == uniffi.p1s_ffi.AlertLevel.CRITICAL } }
+        }.isSuccess
+        if (critical) {
+            openSample()
+            waitTag("print.start", 30_000)
+            compose.onNodeWithTag("print.start").performClick()
+            compose.onAllNodesWithText("Upload and print")[0].performClick()
+            waitTag("gate.critical")
+            shot("gate-step1")
+            compose.onNodeWithTag("gate.next").performClick()
+            Thread.sleep(500)
+            shot("gate-step2")
+            Thread.sleep(3500)
+            compose.onNodeWithTag("gate.next").performClick()
+            Thread.sleep(500)
+            shot("gate-step3")
+            compose.onAllNodesWithText("Don't print")[0].performClick()
+            compose.waitUntil(10_000) { app.alerts.gate.value == null }
+            app.incoming.clear()
+        }
+        app.printer.setDemoConditionForTest(DemoCondition.FATAL_ERROR, false)
+        compose.waitUntil(30_000) { app.alerts.current.value.none { it.level == uniffi.p1s_ffi.AlertLevel.CRITICAL } }
+
+        // Printing a file from start to finish: open it, check it, upload, print.
+        openSample()
+        waitTag("print.start", 30_000)
+        Thread.sleep(1500)
+        shot("print-screen")
+        compose.onNodeWithTag("print.start").performClick()
+        waitText("Upload and print")
+        shot("print-confirm")
+        compose.onAllNodesWithText("Upload and print")[0].performClick()
+        waitTag("job.pause", 90_000)
         Thread.sleep(3000)
         shot("printing")
 
@@ -90,12 +128,21 @@ class TourTest {
         waitText("Stop this print?")
         shot("stop-confirm")
         compose.onAllNodesWithText("Stop print")[0].performClick()
-        waitTag("light.switch")
+        waitTag("dashboard.startPrint", 60_000)
 
         // Setup, as someone opening the app for the first time sees it.
         app.printer.leaveDemoPrinter()
         waitTag("setup.demo")
         shot("setup")
+    }
+
+    /** Reads one of the demo printer's sample files off its SD card and opens the print screen with it. */
+    private fun openSample() {
+        val bytesAndName = kotlinx.coroutines.runBlocking {
+            val f = app.printer.listFiles().first { !it.isDir && it.name.endsWith(".3mf", ignoreCase = true) }
+            f.name to app.printer.downloadFile(f.name)
+        }
+        app.incoming.open(com.printdeck.android.model.IncomingFile(bytesAndName.first, bytesAndName.second))
     }
 
     private fun coverTour() {

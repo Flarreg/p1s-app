@@ -290,6 +290,69 @@ class PrinterModel(
         }
     }
 
+    // Files and printing
+
+    private fun need(): PrinterSession = session ?: throw P1sException.NotConnected("Not connected to the printer")
+
+    /** Reads a sliced file's plates and filaments, away from the main thread. */
+    suspend fun preview(bytes: ByteArray, plate: UInt?): uniffi.p1s_ffi.PrintPreview = withContext(Dispatchers.Default) {
+        val s = session
+        if (s != null) s.previewPrint(bytes, plate) else uniffi.p1s_ffi.previewFile(bytes, plate)
+    }
+
+    /** Uploads a file to the printer's SD card and starts it. [progress] gets 0 to 1. */
+    suspend fun startPrint(
+        bytes: ByteArray,
+        fileName: String,
+        request: uniffi.p1s_ffi.PrintRequest,
+        progress: (Float) -> Unit,
+    ): CommandResult {
+        val s = need()
+        var lastTenth = -1
+        val bridge = object : uniffi.p1s_ffi.ProgressObserver {
+            override fun onProgress(sentBytes: ULong, totalBytes: ULong) {
+                val f = if (totalBytes == 0uL) 0f else (sentBytes.toDouble() / totalBytes.toDouble()).toFloat()
+                // Every chunk reports; only whole tenths of a percent go to the screen.
+                val tenth = (f * 1000).toInt()
+                if (tenth == lastTenth) return
+                lastTenth = tenth
+                scope.launch { progress(f) }
+            }
+        }
+        val result = s.printFile(bytes, fileName, request, bridge)
+        watchForStart()
+        return result
+    }
+
+    suspend fun listFiles(): List<uniffi.p1s_ffi.SdFile> = need().listFiles()
+    suspend fun downloadFile(name: String): ByteArray = need().downloadFile(name)
+    suspend fun deleteFile(name: String) = need().deleteFile(name)
+
+    /** Prints a file that is already on the SD card, without uploading it again. */
+    suspend fun printSdFile(bytes: ByteArray, sdName: String, request: uniffi.p1s_ffi.PrintRequest): CommandResult {
+        val result = need().printSdFile(bytes, sdName, request)
+        watchForStart()
+        return result
+    }
+
+    /**
+     * A printer that takes the file but never starts it, with no error, is
+     * almost always Developer Mode: off, or on but not applied until a restart.
+     */
+    private fun watchForStart() {
+        if (isDemo) return
+        scope.launch {
+            delay(90_000)
+            val st = _status.value ?: return@launch
+            if (_connection.value !is ConnectionState.Connected) return@launch
+            val idle = st.state == uniffi.p1s_ffi.JobState.IDLE || st.state == uniffi.p1s_ffi.JobState.FINISHED || st.state == uniffi.p1s_ffi.JobState.UNKNOWN
+            val explained = st.errorCode != null || st.alerts.any { it.code == "0500_0500_0001_0007" }
+            if (idle && !explained) {
+                show("The printer took the file but hasn't started printing. If Developer Mode was just turned on, switch the printer off and on again, then start the print from the SD card screen.", true)
+            }
+        }
+    }
+
     suspend fun refresh() { runCatching { session?.refresh() } }
 
     // Camera

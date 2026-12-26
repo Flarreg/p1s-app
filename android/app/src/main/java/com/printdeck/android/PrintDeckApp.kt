@@ -2,6 +2,7 @@ package com.printdeck.android
 
 import android.app.Application
 import com.printdeck.android.model.AlertCenter
+import com.printdeck.android.model.Incoming
 import com.printdeck.android.model.Prefs
 import com.printdeck.android.model.PrinterModel
 import com.printdeck.android.model.SettingsStore
@@ -14,6 +15,7 @@ class PrintDeckApp : Application() {
         private set
     lateinit var alerts: AlertCenter
         private set
+    val incoming = Incoming()
 
     override fun onCreate() {
         super.onCreate()

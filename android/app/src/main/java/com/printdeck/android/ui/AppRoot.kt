@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,11 +38,15 @@ import com.printdeck.android.ui.controls.ControlsScreen
 import com.printdeck.android.ui.cover.CoverScreen
 import com.printdeck.android.ui.dashboard.DashboardScreen
 import com.printdeck.android.ui.more.MoreScreen
+import com.printdeck.android.ui.print.GateHost
+import com.printdeck.android.ui.print.PrintScreen
+import com.printdeck.android.ui.print.PrintsScreen
 import com.printdeck.android.ui.setup.SetupScreen
 
 enum class Tab(val title: String, val icon: ImageVector) {
     PRINTER("Printer", Icons.Outlined.Dashboard),
     CONTROLS("Controls", Icons.Outlined.Tune),
+    PRINTS("Prints", Icons.Outlined.Print),
     MORE("More", Icons.Outlined.MoreHoriz),
 }
 
@@ -76,6 +81,8 @@ fun AppRoot(app: PrintDeckApp) {
         return
     }
 
+    GateHost(app)
+
     if (isCoverWindow()) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
             Box(Modifier.padding(pad)) { CoverScreen(app) }
@@ -84,6 +91,15 @@ fun AppRoot(app: PrintDeckApp) {
     }
 
     var tab by rememberSaveable { mutableStateOf(Tab.PRINTER) }
+    val incoming by app.incoming.file.collectAsStateWithLifecycle()
+    incoming?.let { f ->
+        Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+            Box(Modifier.padding(pad)) {
+                PrintScreen(app, f, onClose = { app.incoming.clear() }, onStarted = { app.incoming.clear(); tab = Tab.PRINTER })
+            }
+        }
+        return
+    }
     BackHandler(enabled = tab != Tab.PRINTER) { tab = Tab.PRINTER }
     val wide = LocalConfiguration.current.screenWidthDp >= 600
 
@@ -121,8 +137,14 @@ fun AppRoot(app: PrintDeckApp) {
             }
             Box(Modifier.weight(1f).fillMaxSize()) {
                 when (tab) {
-                    Tab.PRINTER -> DashboardScreen(app, onOpenControls = { tab = Tab.CONTROLS }, onOpenSettings = { tab = Tab.MORE })
+                    Tab.PRINTER -> DashboardScreen(
+                        app,
+                        onOpenControls = { tab = Tab.CONTROLS },
+                        onOpenSettings = { tab = Tab.MORE },
+                        onStartPrint = { tab = Tab.PRINTS },
+                    )
                     Tab.CONTROLS -> ControlsScreen(app)
+                    Tab.PRINTS -> PrintsScreen(app, onStarted = { tab = Tab.PRINTER })
                     Tab.MORE -> MoreScreen(app)
                 }
             }

@@ -26,6 +26,40 @@ class AlertCenter(private val printer: PrinterModel, private val prefs: Prefs) {
 
     private var hotIdleSince: Long? = null
 
+    /** A print start waiting on the warning gate, shown over the whole app. */
+    class GateRequest(val critical: Boolean, val alerts: List<IssueAlert>, internal val answer: kotlinx.coroutines.CompletableDeferred<Boolean>)
+
+    private val _gate = MutableStateFlow<GateRequest?>(null)
+    val gate: StateFlow<GateRequest?> = _gate
+
+    /**
+     * Call before any print starts. Serious problems ask once; critical ones
+     * take three steps. Returns false when the person backs out.
+     */
+    suspend fun clearToPrint(): Boolean {
+        val shown: List<IssueAlert>
+        val critical: Boolean
+        when (val d = uniffi.p1s_ffi.printGate(_current.value)) {
+            is uniffi.p1s_ffi.PrintGate.Clear -> return true
+            is uniffi.p1s_ffi.PrintGate.Confirm -> { critical = false; shown = d.alerts }
+            is uniffi.p1s_ffi.PrintGate.Critical -> { critical = true; shown = d.alerts }
+        }
+        // One gate at a time: a second start while one is open is refused.
+        if (_gate.value != null) return false
+        val req = GateRequest(critical, shown, kotlinx.coroutines.CompletableDeferred())
+        _gate.value = req
+        val ok = req.answer.await()
+        if (ok && critical) prefs.lastOverride = "You printed past a critical warning: ${shown.joinToString(", ") { it.title }}."
+        return ok
+    }
+
+    /** The gate's answer. Safe to call more than once. */
+    fun answer(ok: Boolean) {
+        val g = _gate.value ?: return
+        _gate.value = null
+        g.answer.complete(ok)
+    }
+
     init {
         scope.launch {
             combine(printer.status, printer.statusIsCached, prefs.fahrenheit) { s, cached, _ -> if (cached) null else s }

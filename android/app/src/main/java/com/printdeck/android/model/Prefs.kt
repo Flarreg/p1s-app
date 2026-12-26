@@ -37,7 +37,17 @@ class Prefs(context: Context) {
         get() = p.getInt(K_BED_WARN, 90)
         set(v) = p.edit().putInt(K_BED_WARN, v).apply()
 
+    /** The last time printing went ahead past critical warnings. */
+    var lastOverride: String?
+        get() = p.getString(K_OVERRIDE, null)
+        set(v) = p.edit().putString(K_OVERRIDE, v).apply()
+
+    /** Print options remembered from the last print. */
+    fun printOption(key: String, default: Boolean) = p.getBoolean("print.$key", default)
+    fun setPrintOption(key: String, on: Boolean) = p.edit().putBoolean("print.$key", on).apply()
+
     private companion object {
+        const val K_OVERRIDE = "lastOverride"
         const val K_FAHRENHEIT = "fahrenheit"
         const val K_APPEARANCE = "appearance"
         const val K_DEMO = "demoActive"
