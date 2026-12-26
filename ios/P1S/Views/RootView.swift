@@ -432,7 +432,11 @@ private struct SidebarRow: View {
         .listRowBackground(
             Capsule()
                 .fill(current ? Color(uiColor: .systemGray5) : .clear)
-                .padding(.horizontal, 18)
+                // About 8 pt of grey before the icon and the same gap to the
+                // sidebar's edge on both ends. At 18 both sides, the pill's
+                // left end touched the icon.
+                .padding(.leading, 8)
+                .padding(.trailing, 10)
         )
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityIdentifier("sidebar.\(section.rawValue)")

@@ -126,10 +126,11 @@ final class TitleTests: XCTestCase {
         // The row says it's selected (the trait that VoiceOver reads), from
         // the same state that draws its highlight; the pictures check the look.
         let row = { (id: String) in self.app.descendants(matching: .any)["sidebar." + id].firstMatch }
-        var shot = 0
+        var pictured = Set<String>()
         func checkSelected(_ id: String, _ when: String) {
-            shot += 1
-            if shot <= 6 { add(tourShot(app, named: "landscape-dark-sidebar-\(shot)-\(id)")) }
+            // One picture per row, the first time it's selected, to check
+            // the pill's look on every row.
+            if pictured.insert(id).inserted { add(tourShot(app, named: "landscape-dark-sidebar-\(id)")) }
             XCTAssertTrue(row(id).isSelected, "\(id) not selected \(when)")
             Thread.sleep(forTimeInterval: 2)
             XCTAssertTrue(row(id).isSelected, "\(id) lost its selection 2 s \(when)")
@@ -149,6 +150,15 @@ final class TitleTests: XCTestCase {
             let h = app.navigationBars[title].frame.height
             XCTAssertGreaterThan(h, 80, "\(title) after CAD: small title (bar \(Int(h)) pt)")
         }
+        // Portrait: every row again, selected and pictured.
+        XCUIDevice.shared.orientation = .portrait
+        Thread.sleep(forTimeInterval: 2)
+        for (id, title) in rows + [("cad", "CAD")] {
+            open(id, title)
+            XCTAssertTrue(row(id).isSelected, "\(id) not selected in portrait")
+            add(tourShot(app, named: "portrait-dark-sidebar-\(id)"))
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
     }
 
     /// The Print queue's first visit straight after CAD, which is the path
