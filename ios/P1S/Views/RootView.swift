@@ -397,16 +397,15 @@ private struct PrintsView: View {
 /// status report and only the queue row when the queue changes.
 private struct SidebarRow: View {
     let section: Router.Section
-    /// Passed in rather than read from the router here, so a screen change
-    /// updates only the two rows whose look changes. Reading the router in
-    /// every row made the sidebar list re-lay out all its rows each time.
-    let current: Bool
     @Environment(PrinterModel.self) private var model
     @Environment(LibraryModel.self) private var library
     @AppStorage(SettingKey.sidebarBadges) private var showBadges = true
-    /// Counts the times this row was picked, so only the picked icon moves.
-    @State private var picks = 0
 
+    // The row looks the same whether or not it's the screen shown: the
+    // list's own selection marks it (the grey pill, blue text and icon).
+    // It used to restyle itself too (bold text, blue icon, a bounce) at the
+    // moment of the tap; the list then sometimes redrew the row without its
+    // selection, so the pill went missing at random (TitleTests).
     var body: some View {
         NavigationLink(value: section) {
             Label {
@@ -416,17 +415,13 @@ private struct SidebarRow: View {
                 }
             } icon: {
                 Image(systemName: section.icon)
-                    .foregroundStyle(current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    .tapBounce(picks)
             }
-            .fontWeight(current ? .semibold : .regular)
         }
         .badge(showBadges ? badge : nil)
         // The system's own selection marks the row. A custom fill under it
         // made the list draw a blue focus box on top when a keyboard moved
         // focus, so there's none.
         .accessibilityIdentifier("sidebar.\(section.rawValue)")
-        .onChange(of: current) { _, now in if now { picks += 1 } }
         // No fade on the highlight: it ran in the same frames the new screen
         // was being built in, so it stuttered. It moves at once, as in the
         // system's own sidebars; the icon's bounce is the tap's feedback.
@@ -730,6 +725,10 @@ private struct SidebarColumn: View {
     @AppStorage(PrefKey.sidebarOrder) private var sidebarOrder = ""
     @AppStorage(PrefKey.sidebarHidden) private var sidebarHidden = ""
     @AppStorage("pref.sidebar.collapsed") private var collapsedRaw = ""
+    /// The list's own selection, kept in step with the router. Separate so
+    /// it can be set again once the list is on screen: the start screen,
+    /// chosen before the list existed, wasn't drawn as selected.
+    @State private var listSelection: Router.Section?
 
     private func expanded(_ group: Router.Section.Group) -> Binding<Bool> {
         Binding {
@@ -749,7 +748,7 @@ private struct SidebarColumn: View {
     var body: some View {
         @Bindable var router = router
         return ScrollViewReader { proxy in
-            List(selection: $router.section) {
+            List(selection: $listSelection) {
                 // At the top of the list, like a chat app's search
                 // field, and part of it, so a pull moves it with the rows.
                 SidebarSearchField { withAnimation(.dsPop) { router.showPalette = true } }
@@ -762,7 +761,7 @@ private struct SidebarColumn: View {
                         // Collapsible, as in Files and Mail; a collapsed
                         // group stays open while one of its screens shows.
                         Section(isExpanded: expanded(group)) {
-                            ForEach(rows) { SidebarRow(section: $0, current: router.section == $0) }
+                            ForEach(rows) { SidebarRow(section: $0) }
                             // The Playground opens over the app, so it's a
                             // button rather than a screen of its own.
                             if group == .printer {
@@ -800,6 +799,24 @@ private struct SidebarColumn: View {
             }
             }
             .onAppear { Perf.shared.markOnce("launch.sidebarAppear") }
+            // A tap in the list moves the app; the app moving (search, a
+            // shortcut, a button, History's tab) moves the list.
+            .onChange(of: listSelection) { _, new in
+                if let new, new != router.section { router.section = new }
+            }
+            .onChange(of: router.section, initial: true) { _, section in
+                if listSelection != section { listSelection = section }
+            }
+            .task {
+                // The start screen was set before the list had any rows, and
+                // a selection made then isn't drawn. Once the rows are laid
+                // out, clear it and set it again so the row shows selected.
+                try? await Task.sleep(for: .milliseconds(400))
+                let start = router.section
+                listSelection = nil
+                try? await Task.sleep(for: .milliseconds(50))
+                if listSelection == nil { listSelection = start ?? router.section }
+            }
             // The selected row already shows where you are; the
             // keyboard focus box on top of it only doubled the outline.
             .focusEffectDisabled()
