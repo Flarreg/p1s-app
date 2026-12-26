@@ -26,6 +26,15 @@ run() {
   grep -q "^OK (" "$out/instrument-$size.log" || status=1
   adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 }
+# A fresh install, using the real setup buttons.
+adb shell wm size 1224x2992
+adb shell wm density 480
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.FreshInstallTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-fresh.log"
+grep -q "^OK (" "$out/instrument-fresh.log" || status=1
+
 # Inside screen open: 1224 pixels wide (Motorola's "Super HD (1224p)").
 run main 1224x2992 480
 # Folded: a small, nearly square window like the cover screen.
