@@ -15,7 +15,9 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 status=0
+adb logcat -c || true
 run() {
+  adb logcat -c || true
   local size=$1 res=$2 density=$3
   adb shell wm size "$res"
   adb shell wm density "$density"
@@ -23,9 +25,25 @@ run() {
   sleep 3
   adb shell am instrument -w -e size "$size" -e class com.printdeck.android.TourTest \
     com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-$size.log"
-  grep -q "^OK (" "$out/instrument-$size.log" || status=1
+  if ! grep -q "^OK (" "$out/instrument-$size.log"; then
+    status=1
+    adb logcat -d -b crash | tail -80 > "$out/crash-$size.log"
+    adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL|rust|panick" | tail -120 >> "$out/crash-$size.log"
+  fi
   adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 }
+# A fresh install, using the real setup buttons.
+adb shell wm size 1224x2992
+adb shell wm density 480
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.FreshInstallTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-fresh.log"
+if ! grep -q "^OK (" "$out/instrument-fresh.log"; then
+  status=1
+  adb logcat -d -b crash | tail -80 > "$out/crash-fresh.log"
+fi
+
 # Inside screen open: 1224 pixels wide (Motorola's "Super HD (1224p)").
 run main 1224x2992 480
 # Folded: a small, nearly square window like the cover screen.

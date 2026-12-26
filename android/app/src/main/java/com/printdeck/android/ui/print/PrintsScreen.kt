@@ -112,6 +112,8 @@ private fun SdCardSection(app: PrintDeckApp, onStarted: () -> Unit) {
         try {
             files = printer.listFiles().filter { !it.name.startsWith(".") }.sortedByDescending { listingDate(it.modified) }
             error = null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = describe(e)
         }
@@ -147,17 +149,9 @@ private fun SdCardSection(app: PrintDeckApp, onStarted: () -> Unit) {
                     if (s != null && s.jobActive) { printer.show("The printer is busy with ${s.jobName ?: "a job"}", true); return@launch }
                     if (working != null || !app.alerts.clearToPrint()) return@launch
                     working = f.name
-                    try {
-                        // Read back to pick the plate and match filaments; not uploaded again.
-                        val data = printer.downloadFile(f.name)
-                        val preview = printer.preview(data, null)
-                        val result = printer.printSdFile(data, f.name, preferredRequest(app, preview.plate))
-                        printer.show(if (result == CommandResult.CONFIRMED) "Print started" else "Print sent, waiting for the printer", false)
-                        onStarted()
-                    } catch (e: Exception) {
-                        printer.show(e)
-                    } finally {
+                    printer.reprintSd(f.name, { plate -> preferredRequest(app, plate) }) { ok ->
                         working = null
+                        if (ok) onStarted()
                     }
                 }
             },
@@ -175,6 +169,8 @@ private fun SdCardSection(app: PrintDeckApp, onStarted: () -> Unit) {
                         printer.deleteFile(f.name)
                         printer.show("Deleted ${f.name}", false)
                         reload()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         printer.show(e)
                     }

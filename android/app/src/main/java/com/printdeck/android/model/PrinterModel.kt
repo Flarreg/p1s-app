@@ -3,6 +3,7 @@ package com.printdeck.android.model
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -155,10 +156,15 @@ class PrinterModel(
 
     // Demo printer
 
-    suspend fun useDemoPrinter() {
+    /**
+     * Starts the demo printer in the model's own scope: the setup screen that
+     * asks for it goes away as soon as the demo starts, and its scope with it.
+     */
+    fun useDemoPrinter() {
+        if (_startingDemo.value) return
         prefs.demoActive = true
         _startingDemo.value = true
-        startDemo()
+        scope.launch { startDemo() }
     }
 
     fun leaveDemoPrinter() {
@@ -175,6 +181,8 @@ class PrinterModel(
             val s = uniffi.p1s_ffi.startDemoPrinter(DemoPace.QUICK)
             _startingDemo.value = false
             connect(s)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _startingDemo.value = false
             prefs.demoActive = false
@@ -185,9 +193,7 @@ class PrinterModel(
     }
 
     /** For the emulator tests: start on the demo printer without going through setup. */
-    fun startDemoFromTest() {
-        scope.launch { useDemoPrinter() }
-    }
+    fun startDemoFromTest() = useDemoPrinter()
 
     /**
      * For the emulator tests: starts one of the demo printer's sample prints
@@ -201,6 +207,8 @@ class PrinterModel(
                 val file = s.listFiles().firstOrNull { !it.isDir && it.name.endsWith(".3mf", ignoreCase = true) } ?: return@launch
                 val bytes = s.downloadFile(file.name)
                 s.printSdFile(bytes, file.name, uniffi.p1s_ffi.defaultPrintRequest(1u))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 show(e)
             }
@@ -244,6 +252,8 @@ class PrinterModel(
                     CommandResult.CONFIRMED -> success?.let { show(it, false) }
                     CommandResult.SENT -> show("$label: sent, waiting for the printer to report it", false)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 show(e)
             } finally {
@@ -282,7 +292,7 @@ class PrinterModel(
             }
             val failed = mutableListOf<String>()
             for ((name, op) in steps) {
-                try { op() } catch (e: Exception) { failed += name }
+                try { op() } catch (e: CancellationException) { throw e } catch (e: Exception) { failed += name }
             }
             _emergencyRunning.value = false
             if (failed.isEmpty()) show("Emergency stop sent: heaters off, fans at full, light on.", false)
@@ -322,6 +332,58 @@ class PrinterModel(
         val result = s.printFile(bytes, fileName, request, bridge)
         watchForStart()
         return result
+    }
+
+    /** The upload under way, 0 to 1, or null. Kept here so it outlives the screen that started it. */
+    private val _upload = MutableStateFlow<Float?>(null)
+    val upload: StateFlow<Float?> = _upload
+
+    /**
+     * Uploads and starts a print in the model's own scope, so folding the
+     * phone or leaving the screen doesn't cancel it halfway. [done] gets
+     * the result, or the error's text.
+     */
+    fun printFile(
+        bytes: ByteArray,
+        fileName: String,
+        request: uniffi.p1s_ffi.PrintRequest,
+        done: (CommandResult?, String?) -> Unit,
+    ) {
+        if (_upload.value != null) return
+        _upload.value = 0f
+        scope.launch {
+            try {
+                val r = startPrint(bytes, fileName, request) { _upload.value = it }
+                _upload.value = null
+                show(if (r == CommandResult.CONFIRMED) "Print started" else "Print sent, waiting for the printer", false)
+                done(r, null)
+            } catch (e: CancellationException) {
+                _upload.value = null
+                throw e
+            } catch (e: Exception) {
+                _upload.value = null
+                done(null, describe(e))
+            }
+        }
+    }
+
+    /** Prints a file from the SD card again, in the model's own scope. */
+    fun reprintSd(name: String, request: (UInt) -> uniffi.p1s_ffi.PrintRequest, done: (Boolean) -> Unit) {
+        scope.launch {
+            try {
+                // Read back to pick the plate and match filaments; not uploaded again.
+                val data = downloadFile(name)
+                val p = preview(data, null)
+                val r = printSdFile(data, name, request(p.plate))
+                show(if (r == CommandResult.CONFIRMED) "Print started" else "Print sent, waiting for the printer", false)
+                done(true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(e)
+                done(false)
+            }
+        }
     }
 
     suspend fun listFiles(): List<uniffi.p1s_ffi.SdFile> = need().listFiles()

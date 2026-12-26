@@ -93,7 +93,7 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
     var vibration by remember { mutableStateOf(start.vibrationCalibration) }
     var timelapse by remember { mutableStateOf(start.timelapse) }
     var confirm by remember { mutableStateOf(false) }
-    var upload by remember { mutableStateOf<Float?>(null) }
+    val upload by printer.upload.collectAsStateWithLifecycle()
     BackHandler(enabled = upload == null) { onClose() }
 
     fun applyAuto(p: PrintPreview) {
@@ -108,6 +108,8 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
             plate = p.plate
             applyAuto(p)
             error = null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = describe(e)
         }
@@ -157,16 +159,11 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
             app.prefs.setPrintOption("flowCalibration", flow)
             app.prefs.setPrintOption("vibrationCalibration", vibration)
             app.prefs.setPrintOption("timelapse", timelapse)
-            upload = 0f
             error = null
-            try {
-                val result = printer.startPrint(file.bytes, file.name, r) { upload = it }
-                upload = null
-                printer.show(if (result == CommandResult.CONFIRMED) "Print started" else "Print sent, waiting for the printer", false)
-                onStarted()
-            } catch (e: Exception) {
-                upload = null
-                error = describe(e)
+            // The upload runs in the printer model, so folding the phone
+            // or leaving this screen doesn't cut it off halfway.
+            printer.printFile(file.bytes, file.name, r) { result, failure ->
+                if (result != null) onStarted() else error = failure
             }
         }
     }
