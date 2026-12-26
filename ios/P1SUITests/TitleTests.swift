@@ -116,6 +116,36 @@ final class TitleTests: XCTestCase {
         }
     }
 
+    /// Every sidebar row shows as selected: at launch, after a tap from
+    /// each other row, twice round, and after coming back from CAD, with the
+    /// large title kept. Checked straight away and again 2 seconds later.
+    func testSidebarSelectionEveryRow() {
+        let rows: [(String, String)] = [("dashboard", "Dashboard"), ("camera", "Camera"), ("controls", "Controls"),
+                                        ("device", "Device"), ("explore", "Explore"), ("library", "Library"),
+                                        ("queue", "Print queue"), ("files", "SD card")]
+        let row = { (id: String) in self.app.descendants(matching: .any)["sidebar." + id] }
+        func checkSelected(_ id: String, _ when: String) {
+            XCTAssertTrue(row(id).isSelected, "\(id) not selected \(when)")
+            Thread.sleep(forTimeInterval: 2)
+            XCTAssertTrue(row(id).isSelected, "\(id) lost its selection 2 s \(when)")
+        }
+        checkSelected("dashboard", "at launch")
+        for round in 1...2 {
+            for (id, title) in rows.shuffled() {
+                open(id, title)
+                checkSelected(id, "after a tap (round \(round))")
+            }
+        }
+        for (id, title) in [("explore", "Explore"), ("dashboard", "Dashboard"), ("queue", "Print queue")] {
+            open("cad", "CAD")
+            checkSelected("cad", "on CAD")
+            open(id, title)
+            checkSelected(id, "after CAD")
+            let h = app.navigationBars[title].frame.height
+            XCTAssertGreaterThan(h, 80, "\(title) after CAD: small title (bar \(Int(h)) pt)")
+        }
+    }
+
     /// The Print queue's first visit straight after CAD, which is the path
     /// a person takes from the sidebar.
     func testQueueFirstVisitAfterCAD() {
