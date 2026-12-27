@@ -539,10 +539,16 @@ class PrinterModel(
     val cameraRunning: StateFlow<Boolean> = _cameraRunning
 
     /** Shortest time between frames shown, from Settings › Camera (Full, 15 fps, 5 fps). */
-    private fun frameIntervalMs(): Long = when (context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getString("pref.camera.frameRate", "full")) {
-        "balanced" -> 1000L / 15
-        "saver" -> 1000L / 5
-        else -> 0L
+    private fun frameIntervalMs(): Long {
+        val chosen = when (context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getString("pref.camera.frameRate", "full")) {
+            "balanced" -> 1000L / 15
+            "saver" -> 1000L / 5
+            else -> 0L
+        }
+        // Battery Saver: 5 frames a second, unless turned off in Settings › Performance.
+        val lighter = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("pref.performance.batterySaver", true)
+        val saving = (context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
+        return if (lighter && saving) maxOf(chosen, 1000L / 5) else chosen
     }
 
     /** A screen wants the camera. */

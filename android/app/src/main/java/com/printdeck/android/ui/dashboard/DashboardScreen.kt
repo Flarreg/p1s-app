@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideocamOff
@@ -139,6 +140,7 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+        if (s.firmwareUpdating) FirmwareUpdateNote(s.firmwareProgress?.toInt())
         AlertCards(app, onOpenControls)
         JobHeader(app, s, f, onStartPrint)
         com.printdeck.android.ui.alerts.WatchPanel(app)
@@ -538,5 +540,19 @@ private fun PrinterCard(app: PrintDeckApp, s: StatusSnapshot) {
                 onCheckedChange = { on -> app.printer.perform(if (on) "Timelapse on" else "Timelapse off") { it.setCameraTimelapse(on) } },
             )
         })
+    }
+}
+
+/** The printer is installing firmware: what that means, as on the iPad. */
+@Composable
+private fun FirmwareUpdateNote(progress: Int?) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("dashboard.firmwareUpdate"), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Outlined.Sync, null, tint = com.printdeck.android.ui.theme.LocalStatusColors.current.orange, modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(progress?.let { "The printer is updating its firmware, $it% done" } ?: "The printer is updating its firmware", style = MaterialTheme.typography.titleMedium)
+            Text("Leave it switched on. It won't take prints until it's done, and it restarts at the end, so the app reconnects by itself.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

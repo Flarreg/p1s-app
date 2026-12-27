@@ -54,27 +54,27 @@ Made from the iPad source at fe45616 (ios/P1S, every screen, sheet, menu, settin
 App shell (RootView, P1SApp)
 - [x] Setup: address, serial, access code, Developer Mode help steps, custom ports, Try the demo printer (FreshInstallTest)
 - [~] Setup: Trust the printer's certificate again, Remove this printer, Stop using the demo printer
-- [ ] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting (Check now), closed (Connect)
+- [~] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting (Check now), closed (Connect)
 - [x] Critical alert full-screen warning with fix steps, controls above the steps, hold-to-stop (TourTest critical)
-- [ ] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice
-- [ ] Undo banner (UndoHistory: undo a delete or clear)
+- [~] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice
+- [~] Undo banner (UndoHistory: undo a delete or clear)
 - [~] Open a model file / files shared from other apps (Android way: file picker and Share sheet; iPad: drop to print)
-- [ ] Search everything (SmartSearch: screens, settings, library, history, HMS codes, typo-tolerant)
-- [ ] Command palette (Android way: the same search box; no hardware keyboard needed)
-- [ ] Text size choice (small, default, large, extra large)
-- [ ] Keep the screen on (never, always, while printing)
-- [ ] Notification when a print is due to finish (PrintNotifier)
-- [ ] Notification when failure detection sees a problem (FailureNotifier)
+- [~] Search everything (SmartSearch: screens, settings, library, history, HMS codes, typo-tolerant)
+- [~] Command palette (Android way: the same search box; no hardware keyboard needed)
+- [~] Text size choice (small, default, large, extra large)
+- [~] Keep the screen on (never, always, while printing)
+- [~] Notification when a print is due to finish (PrintNotifier)
+- [~] Notification when failure detection sees a problem (FailureNotifier)
 - [~] Cover screen page (Android only, no iPad equivalent): job, progress, temps, camera, Pause/Stop, Light (TourTest cover)
 
 Dashboard
 - [x] Job header: name, state badge, layer, stage, progress, time left, finish time; Start a print when idle
 - [x] Pause, Resume, Stop with "Stop this print?" (TourTest stop-confirm)
 - [~] Saved status note (shown from cache while reconnecting)
-- [ ] Firmware update in progress note with percentage
+- [~] Firmware update in progress note with percentage
 - [~] Waiting view while connecting, Check printer details after 20 s
-- [ ] Follow in 3D (live print path at the current layer)
-- [ ] Skip parts (during a print)
+- [~] Follow in 3D (live print path at the current layer)
+- [x] Skip parts (during a print)
 - [~] Conditions: nozzle, bed, fans, speed with Heat to menus, More in Controls, heat warning
 - [~] Speed picker
 - [~] Filament panel: AMS trays, humidity, external spool
@@ -87,126 +87,134 @@ Controls
 - [~] Fans: part, aux, chamber sliders
 - [~] Speed and chamber light; Flash the light
 - [~] Motion: Home all axes (asks first), jog with step picker
-- [ ] Jog pad sheet (RemoteControlView): XY pad, corners, Center, Park, Z, step, hold to keep moving, refuses while printing or before homing
+- [~] Jog pad sheet (RemoteControlView): XY pad, corners, Center, Park, Z, step, hold to keep moving, refuses while printing or before homing
 - [~] Extruder: feed and retract with the 170 °C minimum
-- [ ] Purge and cold pull helpers (FilamentHelpersView)
-- [ ] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console
-- [ ] Macros: Save as macro, Run macro (asks first), Delete
-- [ ] Playground… entry
+- [~] Purge and cold pull helpers (FilamentHelpersView)
+- [~] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console
+- [~] Macros: Save as macro, Run macro (asks first), Delete
+- [~] Playground… entry
 - [~] Not connected state
 
 Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Choose a file, preview picture, name, time, weight, plate (TourTest print-screen)
 - [~] Plate picker for multi-plate files
 - [x] Use the AMS, tray per filament, Before printing options (bed leveling, flow, vibration, timelapse)
-- [ ] Different material warning per filament
-- [ ] Costs about $x (filament and electricity prices)
+- [~] Different material warning per filament
+- [x] Costs about $x (filament and electricity prices)
 - [x] Upload and print confirm, upload progress, printer starts (TourTest print-confirm, printing)
 - [x] Print gate: serious "Print anyway?", critical three steps with wait, typed "print anyway" and hold (TourTest gate)
-- [ ] Hold printing when maintenance is overdue (gate input)
-- [ ] Choose another, Done
-- [ ] Save to library
-- [ ] Add to print queue
-- [ ] View in 3D
-- [ ] Ready to print sheet for a file shared in (plate, Not now)
-- [ ] Unsliced file: "This file needs slicing" path to the slice server
+- [~] Hold printing when maintenance is overdue (gate input)
+- [~] Choose another, Done
+- [x] Save to library
+- [x] Add to print queue
+- [~] View in 3D
+- [~] Ready to print sheet for a file shared in (plate, Not now)
+- [~] Unsliced file: "This file needs slicing" path to the slice server
 - [~] Print taken but not started after 90 s message
-- [ ] Wrong nozzle size or other-printer file refused before upload (check shows on Android)
+- [~] Wrong nozzle size or other-printer file refused before upload (check shows on Android)
 
 Print queue and History (PrintsView)
-- [ ] Queue: list, reorder, remove, retry, Clear finished, Start the next print, "Is the build plate clear?", states (empty, waiting, busy, all done)
-- [ ] History: list with outcome and duration, Show filter, Print again, Copy name, Delete, select many, Clear history (asks first)
-- [ ] History recorded at the end of each print (calibration runs left out)
-- [ ] Spool use counted per print (Spools)
+- [~] Queue: list, reorder, remove, retry, Clear finished, Start the next print, "Is the build plate clear?", states (empty, waiting, busy, all done)
+- [~] History: list with outcome and duration, Show filter, Print again, Copy name, Delete, select many, Clear history (asks first)
+- [x] History recorded at the end of each print (calibration runs left out)
+- [x] Spool use counted per print (Spools)
 
 SD card (FilesView)
 - [x] List files, Read again (TourTest prints)
 - [~] Print again (with the gate), Delete from SD card (asks first), empty and error states
-- [ ] Save to library from the SD card
-- [ ] Timelapses list and playback (Android way: the phone's video player)
+- [~] Save to library from the SD card
+- [x] Timelapses list and playback (Android way: the phone's video player)
 
 Library
-- [ ] Grid of saved models, tile size, file type badge, times printed
-- [ ] Sort by, Favorites only, Favorites first
-- [ ] Add a file, Import, Rename, Remove, Select many
-- [ ] Model detail: plate, copies, options, Print, Add to queue
-- [ ] Empty state
+- [~] Grid of saved models, tile size, file type badge, times printed
+- [~] Sort by, Favorites only, Favorites first
+- [~] Add a file, Import, Rename, Remove, Select many
+- [~] Model detail: plate, copies, options, Print, Add to queue
+- [~] Empty state
 
 Explore
-- [ ] Site list (12+ sources), search across sites
-- [ ] Model cards, Print (download, slice if needed, gate, plate clear), Keep in library
-- [ ] In-app browser per site (Android way: WebView): tabs, back/forward/reload, address, Copy link, Share, Open in browser, block ads and trackers, files on this page, download handler
-- [ ] Ask before downloading from Explore
-- [ ] Explore settings: Thingiverse token, slice server (set up, Test connection)
+- [~] Site list (12+ sources), search across sites
+- [~] Model cards, Print (download, slice if needed, gate, plate clear), Keep in library
+- [~] In-app browser per site (Android way: WebView): tabs, back/forward/reload, address, Copy link, Share, Open in browser, block ads and trackers, files on this page, download handler
+- [~] Ask before downloading from Explore
+- [~] Explore settings: Thingiverse token, slice server (set up, Test connection)
 
 Camera
 - [~] Start camera, live frames, error and Try again
-- [ ] Camera page with chamber light, Full screen, share a picture
-- [ ] Camera settings: start when opening, frame rate
+- [~] Camera page with chamber light, Full screen, share a picture
+- [~] Camera settings: start when opening, frame rate
 
 3D and layer preview
-- [ ] Model preview (ModelPreview): turn, zoom, view from, reset, show choice, over-size warning, full screen, share picture (Android way: OpenGL ES viewer instead of SceneKit)
-- [ ] Layer preview (LayerPreview): layer slider, first/last, only this layer, color by, color key, line types, live layer while printing
+- [~] Model preview (ModelPreview): turn, zoom, view from, reset, show choice, over-size warning, full screen, share picture (Android way: OpenGL ES viewer instead of SceneKit)
+- [~] Layer preview (LayerPreview): layer slider, first/last, only this layer, color by, color key, line types, live layer while printing
 
 Device
-- [ ] Attention section with alert rows
-- [ ] AMS: trays, Set filament (material, color, filament), Load, Unload, I loaded a new roll, roll weight, AMS options (switch to matching spool, remember)
-- [ ] Print options: pause on triggers, recover from step loss, sensitivity
-- [ ] Printer checks (temperature limits steppers)
-- [ ] Nozzle size: Set and Tell the printer
-- [ ] Calibration (asks first)
-- [ ] Firmware page
-- [ ] Maintenance: tasks, Mark as done, Mark all done, due levels
-- [ ] Timelapses entry
+- [~] Attention section with alert rows
+- [~] AMS: trays, Set filament (material, color, filament), Load, Unload, I loaded a new roll, roll weight, AMS options (switch to matching spool, remember)
+- [~] Print options: pause on triggers, recover from step loss, sensitivity
+- [~] Printer checks (temperature limits steppers)
+- [~] Nozzle size: Set and Tell the printer
+- [x] Calibration (asks first)
+- [~] Firmware page
+- [~] Maintenance: tasks, Mark as done, Mark all done, due levels
+- [x] Timelapses entry
 
 Failure detection (DetectionSettings, WatchViews)
-- [ ] Watch prints for failures, sensitivity, pause on alert, send a notification
-- [ ] PC server pairing (QR or typed), Check again, Unpair (Android way: QR through the phone camera)
-- [ ] Failure warning screen with camera picture: Stop print, Ignore, Settings
+- [~] Watch prints for failures, sensitivity, pause on alert, send a notification
+- [~] PC server pairing (QR or typed), Check again, Unpair (Android way: QR through the phone camera)
+- [~] Failure warning screen with camera picture: Stop print, Ignore, Settings
 
 Settings
 - [~] Saved printers: Switch, Forget, demo printer (More tab has part of this)
-- [ ] Printer details page
+- [~] Printer details page
 - [~] Appearance: theme (dark default), °F/°C
-- [ ] Appearance: accent, background, surfaces, density, motion, pure black, alert colors, background tint, preview, Restore defaults
-- [ ] Sidebar settings (Android way: which tabs show in the bottom bar and their order)
-- [ ] Dashboard settings: what shows, open on
-- [ ] Units page
-- [ ] Print defaults: AMS, bed leveling, flow, vibration, timelapse, sliced files open on, show the 3D model before printing, Reset print defaults
-- [ ] Camera settings
-- [ ] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission
-- [ ] Performance: lighter effects, typo search
-- [ ] Print history: keep, clear
-- [ ] Storage: clear model pictures, temporary files, everything
-- [ ] Diagnostics: crash reports, delete
-- [ ] About
-- [ ] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings
-- [ ] Haptics, Confirmations toggles
-- [ ] Demo printer page: pace, Try the alerts
+- [~] Appearance: accent, background, surfaces, density, motion, pure black, alert colors, background tint, preview, Restore defaults
+- [~] Sidebar settings (Android way: which tabs show in the bottom bar and their order)
+- [~] Dashboard settings: what shows, open on
+- [~] Units page
+- [~] Print defaults: AMS, bed leveling, flow, vibration, timelapse, sliced files open on, show the 3D model before printing, Reset print defaults
+- [~] Camera settings
+- [~] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission
+- [~] Performance: lighter effects, typo search
+- [~] Print history: keep, clear
+- [~] Storage: clear model pictures, temporary files, everything
+- [~] Diagnostics: crash reports, delete
+- [~] About
+- [~] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings
+- [~] Haptics, Confirmations toggles
+- [~] Demo printer page: pace, Try the alerts
 - [ ] Keyboard shortcuts page (Android way: not shown on a phone with no keyboard; listed below)
 
 Playground
-- [ ] Draw on the bed, Trace it, Undo, Clear, home first, off while printing
-- [ ] Tunes (MIDI or tune list), Longest tune
-- [ ] Image print, lithophane, drawing print, photo in grey; Open in Print
-- [ ] Rattle finder (speed sweep), dials move the toolhead
+- [~] Draw on the bed, Trace it, Undo, Clear, home first, off while printing
+- [~] Tunes (MIDI or tune list), Longest tune
+- [~] Image print, lithophane, drawing print, photo in grey; Open in Print
+- [~] Rattle finder (speed sweep), dials move the toolhead
 
 CAD
-- [ ] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer
-- [ ] Designs: new, open, rename, duplicate, delete
-- [ ] Sketch on a plane; sketch editor: lines, arcs, circles, polygons, constraints, dimensions, construction, patterns, Finish sketch
-- [ ] Features: extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, mirror, patterns, split, move, sheet metal, flat pattern DXF
-- [ ] History: edit, roll back, reorder, flip side
-- [ ] Bodies, colors, construction planes, Check interference
-- [ ] Parameters
-- [ ] Import STEP; export STL, 3MF, STEP; send to Print
-- [ ] Drawings: sheet, standard views, dimensions, notes, title block, export PDF and DXF
-- [ ] Viewport: turn, zoom, view angle, reset, section cut, edges, grid
-- [ ] Find tool, More tools
+- [~] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer
+- [~] Designs: new, open, rename, duplicate, delete
+- [~] Sketch on a plane; sketch editor: lines, arcs, circles, polygons, constraints, dimensions, construction, patterns, Finish sketch
+- [~] Features: extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, mirror, patterns, split, move, sheet metal, flat pattern DXF
+- [~] History: edit, roll back, reorder, flip side
+- [~] Bodies, colors, construction planes, Check interference
+- [~] Parameters
+- [~] Import STEP; export STL, 3MF, STEP; send to Print
+- [~] Drawings: sheet, standard views, dimensions, notes, title block, export PDF and DXF
+- [~] Viewport: turn, zoom, view angle, reset, section cut, edges, grid
+- [~] Find tool, More tools
 
 Can't be the same on Android (for the user to decide)
 - Keyboard shortcuts page and the Printer menu bar commands: a phone has no menu bar or keyboard. The same actions stay reachable by buttons and search.
 - iPad sidebar badges and Stage Manager sizes: replaced by the bottom bar (badges on its icons) and the phone's own window sizes.
+- Command palette (⌘K): the Search everything screen does the same job, opened from the search button on the Printer tab and from More.
+- QR pairing with the PC server: Google's code scanner (part of Play services) instead of the iPad's VisionKit scanner. Typing the code works too.
+- The system color picker for the accent color: a palette of fixed colors, since Android has no system color picker.
+- Tilt (Playground): the phone's gravity sensor instead of the iPad's motion manager; the same tilt-to-move.
+- Tunes from audio files (Playground): the phone's MediaCodec decodes them instead of AVFoundation.
+- Lighter effects in Low Power Mode: on Android this is Battery Saver, and it drops the camera to 5 frames a second (there is no glass to make solid).
+- CAD sketches with Apple Pencil: on a phone one finger draws with drawing tools and two fingers pan and zoom; Select mode pans with one finger.
+- CAD layout: the iPad's three columns (history, view, inspector) become the view on top and the history or the feature panel under it.
 
 Android log
 - Dec 26: plan written.
@@ -215,6 +223,9 @@ Android log
 - Dec 26: PrintDeck-android-dec26.apk (42bef10) saved. The user's install showed "rememberCoroutineScope left the composition" on Try the demo printer: the setup screen started the demo in its own scope and closed as the demo began. Fixed by starting the demo and uploads in the printer model's scope and rethrowing cancellations (afd097d). FreshInstallTest taps the real button: failed on 42bef10 (run 52010726609), passed on the fix. PrintDeck-android-dec26-demofix.apk (898e081, branch android-hotfix = 42bef10 plus the fix).
 - Dec 26: print a file, three-step gate, Prints tab with SD card (083f08e). The tour crashed natively inside listFiles; the Rust future was polled again from inside its own callback because the Compose test resumed the coroutine inline. Rust async calls now run on Dispatchers.IO (e312f7a); tour passes through picking a file, the gate, upload and the printer starting (run 52013152877).
 - Dec 27: parity checklist above, from the iPad source.
+- Dec 27: printing start to finish passes on the emulator (PrintFlowTest: cost, save, queue, upload, skip a part, stop, a finished print in history, filament counted off the roll). The tour found the emergency stop button filling the whole critical warning screen (fixed, 4d6b408) and double status bar space on every page inside the bottom bar (fixed, 53b39bc).
+- Dec 27: OpenCascade 7.9.3 and the CAD kernel built for arm64-v8a and x86_64 by occt-android.yml (release occt-android). CAD tab ported: model, rebuild, sketch solver through Rust, sketch editor, feature panel, history, bodies, parameters, interference, measure, section, drawings with PDF and DXF. Checked to compile here against Compose; CadTest on the emulator runs on branch android-cad.
+- Dec 27: firmware update note on the Printer tab and the Battery Saver camera setting, the last two pieces the iPad had that Android didn't.
 ## Log
 - Dec 23: fake printer can now fill its SD card and cut an upload part way (`set_sd_capacity`, `cut_next_upload_after`), keeping the partial file like the real FTP server.
 - Dec 23: fixed: a command sent just as the link dropped could be sent on the next connection seconds later (bambu-mqtt `discard_queued`, test). `send` can no longer hang waiting for room in the request queue.

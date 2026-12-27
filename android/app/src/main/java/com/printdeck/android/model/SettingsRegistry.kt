@@ -370,6 +370,15 @@ class Settings(context: Context) {
             advanced = true
         ),
         SettingDef(
+            "pref.performance.batterySaver",
+            "Lighter work when Battery Saver is on",
+            "While the phone's Battery Saver is on, the camera drops to 5 frames per second. The iPad does the same in Low Power Mode.",
+            Page.PERFORMANCE,
+            "Battery",
+            Kind.Toggle(true),
+            keywords = listOf("battery", "power", "low power", "camera")
+        ),
+        SettingDef(
             "pref.search.typos",
             "Allow typos in search",
             "Searches find close spellings, so \u201Cnozle\u201D finds Nozzle.",
