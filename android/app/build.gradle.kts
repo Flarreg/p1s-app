@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 // The release key lives outside the repo (it's public). CI passes it in
@@ -72,6 +73,8 @@ dependencies {
     implementation("androidx.compose.material3:material3-window-size-class")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // CAD documents save as JSON, the same shape the iPad writes.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     // Google's QR scanner for pairing with the PC: no camera permission needed.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.

@@ -120,6 +120,18 @@ if ! grep -q "^OK (" "$out/instrument-controls.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# The CAD tab: sketch, extrude, fillet, parameters and a drawing sheet.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.CadTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-cad.log"
+if ! grep -q "^OK (" "$out/instrument-cad.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-cad.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL|cadkernel|jna" | tail -120 >> "$out/crash-cad.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Inside screen open: 1224 pixels wide (Motorola's "Super HD (1224p)").
 run main 1224x2992 480
 # Folded: a small, nearly square window like the cover screen.

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Print
@@ -58,7 +59,7 @@ fun MoreScreen(app: PrintDeckApp, onOpenControls: () -> Unit = {}) {
     BackHandler(enabled = page.isNotEmpty()) { page = "" }
     val openReq by app.openPage.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(openReq) {
-        openReq?.takeIf { it in setOf("device", "maintenance", "settings", "camera", "timelapses", "firmware") || it.startsWith("settings:") }?.let { page = it; app.openPage.value = null }
+        openReq?.takeIf { it in setOf("device", "maintenance", "settings", "camera", "timelapses", "firmware", "cad") || it.startsWith("settings:") }?.let { page = it; app.openPage.value = null }
     }
     when (page) {
         "printer" -> Column(Modifier.fillMaxSize()) {
@@ -66,6 +67,7 @@ fun MoreScreen(app: PrintDeckApp, onOpenControls: () -> Unit = {}) {
             SetupScreen(app, firstRun = false, onDone = { page = "" })
         }
         "camera" -> com.printdeck.android.ui.camera.CameraScreen(app) { page = "" }
+        "cad" -> com.printdeck.android.ui.cad.CadScreen(app) { page = "" }
         "settings" -> com.printdeck.android.ui.settings.SettingsScreen(app, { page = "" })
         "timelapses", "firmware" -> com.printdeck.android.ui.device.DeviceScreen(app, onBack = { page = "" }, onOpenControls = onOpenControls, startAt = page)
         "device" -> com.printdeck.android.ui.device.DeviceScreen(app, onBack = { page = "" }, onOpenControls = onOpenControls)
@@ -111,6 +113,7 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
             Box(Modifier.testTag("more.search")) { ReadingRow("Search everything", "", icon = androidx.compose.material.icons.Icons.Outlined.Search, onClick = { app.openPage.value = "search" }) }
             Box(Modifier.testTag("more.device")) { ReadingRow("Device", "", icon = Icons.Outlined.Print, onClick = { open("device") },
                 trailing = { val due = app.maintenance.dueCount; if (due > 0) Text("$due due", color = com.printdeck.android.ui.theme.LocalStatusColors.current.orange) }) }
+            Box(Modifier.testTag("more.cad")) { ReadingRow("CAD", "", icon = Icons.Outlined.ViewInAr, onClick = { open("cad") }) }
             Box(Modifier.testTag("more.camera")) { ReadingRow("Camera", "", icon = Icons.Outlined.Videocam, onClick = { open("camera") }) }
             Box(Modifier.testTag("more.settings")) { ReadingRow("Settings", "", icon = Icons.Outlined.Settings, divider = false, onClick = { open("settings") }) }
         }
