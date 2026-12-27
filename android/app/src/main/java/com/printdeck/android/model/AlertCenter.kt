@@ -17,7 +17,12 @@ import uniffi.p1s_ffi.StatusSnapshot
  * What needs attention before the next print, worked out by the Rust core
  * from the printer's live status (see evaluate_alerts), as on the iPad.
  */
-class AlertCenter(private val printer: PrinterModel, private val prefs: Prefs) {
+class AlertCenter(
+    private val printer: PrinterModel,
+    private val prefs: Prefs,
+    private val settings: Settings,
+    private val spools: SpoolStore,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _current = MutableStateFlow<List<IssueAlert>>(emptyList())
@@ -62,18 +67,28 @@ class AlertCenter(private val printer: PrinterModel, private val prefs: Prefs) {
 
     init {
         scope.launch {
-            combine(printer.status, printer.statusIsCached, prefs.fahrenheit) { s, cached, _ -> if (cached) null else s }
-                .collect { live -> recompute(live) }
+            combine(printer.status, printer.statusIsCached, prefs.fahrenheit, settings.version, spools.spools) { s, cached, _, _, _ ->
+                if (cached) null else s
+            }.collect { live -> recompute(live) }
         }
     }
 
     private fun recompute(live: StatusSnapshot?) {
-        val all = uniffi.p1s_ffi.evaluateAlerts(live, emptyList(), uniffi.p1s_ffi.defaultAlertThresholds(), emptyList()) +
-            hotIdleAlerts(live)
+        val all = uniffi.p1s_ffi.evaluateAlerts(live, emptyList(), thresholds(), emptyList()) +
+            uniffi.p1s_ffi.spoolAlerts(spools.levels) + hotIdleAlerts(live)
         val sorted = all.sortedWith(compareByDescending<IssueAlert> { rank(it.level) }.thenBy { it.id })
         if (sorted.map { it.id to it.level } != _current.value.map { it.id to it.level } ||
             sorted.map { it.why } != _current.value.map { it.why }
         ) _current.value = sorted
+    }
+
+    /** The safety settings that feed the alerts, as on the iPad. */
+    fun thresholds(): uniffi.p1s_ffi.AlertThresholds {
+        var t = uniffi.p1s_ffi.defaultAlertThresholds()
+        if (settings.has(SettingKey.alertMinorHours)) t = t.copy(minorHoursBefore = settings.double(SettingKey.alertMinorHours).coerceAtLeast(0.0))
+        if (settings.has(SettingKey.alertCriticalShare)) t = t.copy(criticalOverdueShare = settings.double(SettingKey.alertCriticalShare).coerceAtLeast(0.1))
+        if (settings.has(SettingKey.alertCriticalGate)) t = t.copy(criticalGate = settings.bool(SettingKey.alertCriticalGate))
+        return t
     }
 
     private fun hotIdleAlerts(s: StatusSnapshot?): List<IssueAlert> {

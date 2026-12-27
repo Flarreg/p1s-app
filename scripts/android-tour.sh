@@ -44,6 +44,17 @@ if ! grep -q "^OK (" "$out/instrument-fresh.log"; then
   adb logcat -d -b crash > "$out/crash-fresh.log"
 fi
 
+# Printing start to finish, checked step by step, from a fresh install.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.PrintFlowTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-flow.log"
+if ! grep -q "^OK (" "$out/instrument-flow.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-flow.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Inside screen open: 1224 pixels wide (Motorola's "Super HD (1224p)").
 run main 1224x2992 480
 # Folded: a small, nearly square window like the cover screen.

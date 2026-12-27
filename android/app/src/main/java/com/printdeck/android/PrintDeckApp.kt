@@ -3,26 +3,51 @@ package com.printdeck.android
 import android.app.Application
 import com.printdeck.android.model.AlertCenter
 import com.printdeck.android.model.Incoming
+import com.printdeck.android.model.LibraryModel
+import com.printdeck.android.model.PrintHistory
+import com.printdeck.android.model.PrintNotifier
 import com.printdeck.android.model.Prefs
 import com.printdeck.android.model.PrinterModel
+import com.printdeck.android.model.Settings
 import com.printdeck.android.model.SettingsStore
+import com.printdeck.android.model.SpoolStore
+import com.printdeck.android.model.UndoHistory
 
 /** Owns the app's long-lived objects. One printer connection for the whole app. */
 class PrintDeckApp : Application() {
     lateinit var prefs: Prefs
         private set
+    lateinit var settings: Settings
+        private set
     lateinit var printer: PrinterModel
         private set
     lateinit var alerts: AlertCenter
         private set
+    lateinit var spools: SpoolStore
+        private set
+    lateinit var history: PrintHistory
+        private set
+    lateinit var library: LibraryModel
+        private set
+    val undo = UndoHistory()
     val incoming = Incoming()
 
     override fun onCreate() {
         super.onCreate()
         instance = this
-        prefs = Prefs(this)
+        settings = Settings(this)
+        prefs = Prefs(this, settings)
         printer = PrinterModel(this, prefs, SettingsStore(this))
-        alerts = AlertCenter(printer, prefs)
+        spools = SpoolStore(this, settings)
+        history = PrintHistory(this, keep = { prefs.keepHistory }, spools = spools)
+        alerts = AlertCenter(printer, prefs, settings, spools)
+        library = LibraryModel(this, printer, { alerts }, settings, undo)
+        printer.onStatusChange = { previous, current ->
+            history.observe(previous, current)
+            spools.sync(current)
+            library.statusChanged()
+        }
+        PrintNotifier.createChannel(this)
     }
 
     companion object {

@@ -2,6 +2,10 @@ package com.printdeck.android.ui.print
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.printdeck.android.PrintDeckApp
 import com.printdeck.android.model.Format
+import com.printdeck.android.model.Incoming
 import com.printdeck.android.model.IncomingFile
+import com.printdeck.android.model.PrintCost
+import com.printdeck.android.model.PrintDefaults
 import com.printdeck.android.model.describe
 import com.printdeck.android.ui.ConfirmDialog
 import com.printdeck.android.ui.Section
@@ -86,12 +93,26 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
     var error by remember(file.id) { mutableStateOf<String?>(null) }
     var plate by remember(file.id) { mutableStateOf(1u) }
     val trayChoice = remember(file.id) { mutableStateMapOf<UInt, Int>() }
-    val start = remember { preferredRequest(app, 1u) }
-    var useAms by remember { mutableStateOf(start.useAms) }
-    var bedLeveling by remember { mutableStateOf(start.bedLeveling) }
-    var flow by remember { mutableStateOf(start.flowCalibration) }
-    var vibration by remember { mutableStateOf(start.vibrationCalibration) }
-    var timelapse by remember { mutableStateOf(start.timelapse) }
+    val start = remember(file.id) { preferredRequest(app, 1u) }
+    var useAms by remember(file.id) { mutableStateOf(start.useAms) }
+    var bedLeveling by remember(file.id) { mutableStateOf(start.bedLeveling) }
+    var flow by remember(file.id) { mutableStateOf(start.flowCalibration) }
+    var vibration by remember(file.id) { mutableStateOf(start.vibrationCalibration) }
+    var timelapse by remember(file.id) { mutableStateOf(start.timelapse) }
+    var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val spools by app.spools.spools.collectAsStateWithLifecycle()
+    val settingsVersion by app.settings.version.collectAsStateWithLifecycle()
+    // A file that isn't sliced yet goes to the slice server; a sliced one replaces this one.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val f = Incoming.read(context, uri)
+                if (Incoming.isSliced(f)) app.incoming.open(f) else error = "${f.name} isn't sliced yet. Open it from Explore to slice it on your slice server."
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = describe(e) }
+        }
+    }
     var confirm by remember { mutableStateOf(false) }
     val upload by printer.upload.collectAsStateWithLifecycle()
     BackHandler(enabled = upload == null) { onClose() }
@@ -154,16 +175,14 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
         scope.launch {
             if (!app.alerts.clearToPrint()) return@launch
             val r = request(p)
-            app.prefs.setPrintOption("useAms", useAms)
-            app.prefs.setPrintOption("bedLeveling", bedLeveling)
-            app.prefs.setPrintOption("flowCalibration", flow)
-            app.prefs.setPrintOption("vibrationCalibration", vibration)
-            app.prefs.setPrintOption("timelapse", timelapse)
             error = null
             // The upload runs in the printer model, so folding the phone
             // or leaving this screen doesn't cut it off halfway.
             printer.printFile(file.bytes, file.name, r) { result, failure ->
-                if (result != null) onStarted() else error = failure
+                if (result != null) {
+                    noteFilamentUse(app, p, r, trayChoice)
+                    onStarted()
+                } else error = failure
             }
         }
     }
@@ -171,7 +190,28 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, enabled = upload == null) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-            Text("Print a file", style = MaterialTheme.typography.titleLarge)
+            Text("Print a file", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (preview != null) {
+                TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = upload == null, modifier = Modifier.testTag("print.another")) {
+                    Text("Choose another")
+                }
+                Box {
+                    IconButton(onClick = { menu = true }, enabled = upload == null, modifier = Modifier.testTag("print.save")) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "Save")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Save to library") }, onClick = {
+                            menu = false
+                            app.library.add(file.bytes, name)
+                        }, modifier = Modifier.testTag("print.saveLibrary"))
+                        DropdownMenuItem(text = { Text("Add to print queue") }, onClick = {
+                            menu = false
+                            val pv = preview
+                            app.library.add(file.bytes, name)?.let { saved -> if (pv != null) app.library.enqueue(saved, request(pv), 1u) }
+                        }, modifier = Modifier.testTag("print.addQueue"))
+                    }
+                }
+            }
         }
         val p = preview
         if (p == null) {
@@ -201,8 +241,9 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     p.slicer?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val cost = remember(info, settingsVersion) { PrintCost.estimate(app.settings, info?.weightGrams?.toDouble(), info?.printMinutes) }
                     Text(
-                        listOfNotNull(Format.duration(info?.printMinutes), info?.weightGrams?.let { "%.0f g".format(it) }).joinToString(" · "),
+                        listOfNotNull(Format.duration(info?.printMinutes), info?.weightGrams?.let { "%.0f g".format(it) }, cost?.let { PrintCost.text(it) }).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -232,7 +273,12 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
             Section("Filament", footer = if (missing) "Choose a tray for every filament, or load the missing filament in the AMS." else null) {
                 SwitchRow("Use the AMS", useAms) { useAms = it }
                 if (useAms) {
-                    p.filaments.forEach { f -> FilamentRow(f, trays, trayChoice[f.filament] ?: -1) { trayChoice[f.filament] = it } }
+                    p.filaments.forEach { f ->
+                        val chosen = trayChoice[f.filament] ?: -1
+                        val spool = spools.firstOrNull { it.tray.toInt() == chosen }
+                        val low = f.grams?.let { g -> spool?.takeIf { app.spools.enabled && it.gramsLeft < g } }
+                        FilamentRow(f, trays, chosen, lowLeft = low?.gramsLeft) { trayChoice[f.filament] = it }
+                    }
                 } else {
                     Text("Prints from the external spool.", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -260,7 +306,12 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
                     }
                     why?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                error?.let { e ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { confirm = true }) { Text("Try again") }
+                    }
+                }
             }
         }
     }
@@ -286,18 +337,18 @@ private fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
     }
 }
 
-/** The app's default print options with the ones remembered from the last print. */
-fun preferredRequest(app: PrintDeckApp, plate: UInt): PrintRequest {
-    val d = uniffi.p1s_ffi.defaultPrintRequest(plate)
-    val p = app.prefs
-    return d.copy(
-        useAms = p.printOption("useAms", d.useAms),
-        timelapse = p.printOption("timelapse", d.timelapse),
-        bedLeveling = p.printOption("bedLeveling", d.bedLeveling),
-        flowCalibration = p.printOption("flowCalibration", d.flowCalibration),
-        vibrationCalibration = p.printOption("vibrationCalibration", d.vibrationCalibration),
-        layerInspect = false,
-    )
+/** The print options a new print starts with: Settings › Print defaults. */
+fun preferredRequest(app: PrintDeckApp, plate: UInt): PrintRequest = PrintDefaults.request(app.settings, plate)
+
+/** Grams per tray for the roll counts, from the slicer's figures. */
+fun noteFilamentUse(app: PrintDeckApp, p: PrintPreview, r: PrintRequest, choice: Map<UInt, Int>) {
+    val grams = mutableMapOf<UInt, Double>()
+    for (f in p.filaments) {
+        val g = f.grams ?: continue
+        val tray = if (r.useAms) (choice[f.filament]?.takeIf { it >= 0 } ?: continue).toUInt() else 254u
+        grams[tray] = (grams[tray] ?: 0.0) + g
+    }
+    app.spools.noteStart(grams)
 }
 
 fun trayName(t: Tray): String {
@@ -313,7 +364,7 @@ private fun Swatch(hex: String?, size: Int = 22) {
 }
 
 @Composable
-private fun FilamentRow(f: FilamentMatch, trays: List<Tray>, chosen: Int, choose: (Int) -> Unit) {
+private fun FilamentRow(f: FilamentMatch, trays: List<Tray>, chosen: Int, lowLeft: Double? = null, choose: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val tray = trays.firstOrNull { it.index.toInt() == chosen }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -322,6 +373,7 @@ private fun FilamentRow(f: FilamentMatch, trays: List<Tray>, chosen: Int, choose
         Column(Modifier.weight(1f)) {
             Text(f.material, fontWeight = FontWeight.Medium)
             f.grams?.let { Text("%.1f g".format(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            lowLeft?.let { Text("About ${it.toInt()} g left on that roll", style = MaterialTheme.typography.bodySmall, color = LocalStatusColors.current.orange) }
         }
         Box {
             TextButton(onClick = { open = true }) {

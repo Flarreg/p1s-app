@@ -45,5 +45,6 @@
                 <data android:mimeType="application/zip"/>
             </intent-filter>
         </activity>
+        <receiver android:name=".model.PrintNotifier$DueReceiver" android:exported="false" />
     </application>
 </manifest>

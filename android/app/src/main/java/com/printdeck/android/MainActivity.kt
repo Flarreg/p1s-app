@@ -64,10 +64,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         app.printer.wake()
+        // Back in the app: the live status takes over from the reminder.
+        com.printdeck.android.model.PrintNotifier.cancel(this)
     }
 
     override fun onStop() {
         super.onStop()
         app.printer.saveStatusCache(force = true)
+        app.library.commitPendingRemovals()
+        com.printdeck.android.model.PrintNotifier.scheduleIfPrinting(this, app.printer.status.value, app.prefs.notifyWhenDue)
     }
 }

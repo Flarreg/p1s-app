@@ -198,6 +198,13 @@ private fun WaitingView(app: PrintDeckApp, onOpenSettings: () -> Unit) {
 /** The job: name and state, the percentage as the one large figure, a thin bar and the time left. */
 @Composable
 private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onStartPrint: () -> Unit) {
+    var showSkip by remember { mutableStateOf(false) }
+    if (showSkip) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showSkip = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) { com.printdeck.android.ui.print.SkipPartsScreen(app) { showSkip = false } }
+    }
     val printer = app.printer
     val pending by printer.pending.collectAsStateWithLifecycle()
     val confirmStop by app.prefs.confirmStop.collectAsStateWithLifecycle()
@@ -271,6 +278,9 @@ private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onStartP
                     ) {
                         Icon(Icons.Outlined.Pause, null); Spacer(Modifier.width(6.dp)); Text(if (pending == "Pause") "Sending…" else "Pause")
                     }
+                }
+                OutlinedButton(onClick = { showSkip = true }, modifier = Modifier.testTag("job.skip")) {
+                    Text("Skip parts")
                 }
                 OutlinedButton(
                     onClick = { if (confirmStop) askStop = true else printer.perform("Stop", success = "Print stopped") { it.stop() } },

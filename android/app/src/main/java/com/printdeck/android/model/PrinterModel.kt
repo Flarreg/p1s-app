@@ -26,7 +26,10 @@ import uniffi.p1s_ffi.StatusSnapshot
 import java.io.File
 
 /** A message at the bottom of the screen after a command. */
-data class Banner(val text: String, val isError: Boolean, val id: Long = System.nanoTime())
+/** The job this app last sent, for Skip parts and Follow in 3D: the file itself, or a library model. */
+class SentJob(val name: String, val bytes: ByteArray?, val libraryId: String?, val plate: UInt)
+
+data class Banner(val text: String, val isError: Boolean, val undo: java.util.UUID? = null, val id: Long = System.nanoTime())
 
 /**
  * Owns the Rust [PrinterSession] and turns its callbacks into state the
@@ -68,6 +71,14 @@ class PrinterModel(
     val cameraError: StateFlow<String?> = _cameraError
 
     private var session: PrinterSession? = null
+    /** The open session, for the library and queue. */
+    val currentSession: PrinterSession? get() = session
+    private val _lastSent = MutableStateFlow<SentJob?>(null)
+    val lastSent: StateFlow<SentJob?> = _lastSent
+    fun noteSent(job: SentJob) { _lastSent.value = job }
+
+    /** Called on the main thread with the last report and the new one. */
+    var onStatusChange: ((StatusSnapshot?, StatusSnapshot) -> Unit)? = null
     private var lastCacheSave = 0L
     private var bannerJob: Job? = null
 
@@ -330,6 +341,7 @@ class PrinterModel(
             }
         }
         val result = withContext(Dispatchers.IO) { s.printFile(bytes, fileName, request, bridge) }
+        _lastSent.value = SentJob(fileName, bytes, null, request.plate)
         watchForStart()
         return result
     }
@@ -396,6 +408,7 @@ class PrinterModel(
     /** Prints a file that is already on the SD card, without uploading it again. */
     suspend fun printSdFile(bytes: ByteArray, sdName: String, request: uniffi.p1s_ffi.PrintRequest): CommandResult {
         val result = withContext(Dispatchers.IO) { need().printSdFile(bytes, sdName, request) }
+        _lastSent.value = SentJob(sdName, bytes, null, request.plate)
         watchForStart()
         return result
     }
@@ -438,16 +451,20 @@ class PrinterModel(
 
     // Messages
 
-    fun show(text: String, isError: Boolean) {
-        _banner.value = Banner(text, isError)
+    fun show(text: String, isError: Boolean, undo: java.util.UUID? = null) {
+        _banner.value = Banner(text, isError, undo)
         bannerJob?.cancel()
         bannerJob = scope.launch {
-            delay(if (isError) 6000 else 3000)
+            delay(if (isError || undo != null) 6000 else 3000)
             _banner.value = null
         }
     }
 
     fun show(e: Throwable) = show(describe(e), true)
+    fun describe(e: Throwable) = com.printdeck.android.model.describe(e)
+
+    /** A print just started from this app; see the finish notification. */
+    fun noteStarted() { watchForStart() }
 
     fun dismissBanner() { _banner.value = null }
 
@@ -494,8 +511,11 @@ class PrinterModel(
     private inner class Bridge : PrinterObserver {
         override fun onStatus(status: StatusSnapshot) {
             scope.launch {
+                val previous = if (_statusIsCached.value) null else _status.value
                 _status.value = status
                 _statusIsCached.value = false
+                if (previous?.jobActive == true && !status.jobActive) _lastSent.value = null
+                onStatusChange?.invoke(previous, status)
                 saveStatusCache()
             }
         }
