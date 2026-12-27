@@ -90,8 +90,8 @@ Controls
 - [~] Jog pad sheet (RemoteControlView): XY pad, corners, Center, Park, Z, step, hold to keep moving, refuses while printing or before homing
 - [~] Extruder: feed and retract with the 170 °C minimum
 - [~] Purge and cold pull helpers (FilamentHelpersView)
-- [~] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console
-- [~] Macros: Save as macro, Run macro (asks first), Delete
+- [x] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console (ControlsSettingsTest: M400 confirmed)
+- [x] Macros: Save as macro, Run macro (asks first), Delete (ControlsSettingsTest)
 - [x] Playground… entry (ScreensTest, PlaygroundCameraTest)
 - [~] Not connected state
 

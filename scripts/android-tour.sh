@@ -127,6 +127,18 @@ if ! grep -q "^OK (" "$out/instrument-settings2.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# Print screen checks: two plates, View in 3D, different material, wrong nozzle.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.PrintScreenTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-print2.log"
+if ! grep -q "^OK (" "$out/instrument-print2.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-print2.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-print2.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Library, queue and history.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
