@@ -83,6 +83,10 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit, onOpenLibrary: () -> 
     }
 
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+
+    val openReq by app.openPage.collectAsStateWithLifecycle()
+
+    androidx.compose.runtime.LaunchedEffect(openReq) { if (openReq == "sdcard") { tab = 2; app.openPage.value = null } }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -242,7 +246,7 @@ private fun bytes(v: Long): String = when {
 }
 
 /** The printer lists "Dec 14 10:02" (this year, 24-hour) or "Dec 14 2025" (older). */
-private fun listingDate(raw: String): Long {
+internal fun listingDate(raw: String): Long {
     val now = Calendar.getInstance()
     for ((pattern, addYear) in listOf("MMM d HH:mm" to true, "MMM d yyyy" to false)) {
         val parsed = runCatching { SimpleDateFormat(pattern, Locale.US).parse(raw.trim().replace(Regex("\\s+"), " ")) }.getOrNull() ?: continue
@@ -256,7 +260,7 @@ private fun listingDate(raw: String): Long {
     return 0
 }
 
-private fun listingText(raw: String): String {
+internal fun listingText(raw: String): String {
     val t = listingDate(raw)
     if (t == 0L) return raw
     return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(java.util.Date(t))

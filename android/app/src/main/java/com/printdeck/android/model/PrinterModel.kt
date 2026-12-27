@@ -189,7 +189,7 @@ class PrinterModel(
 
     private suspend fun startDemo() {
         try {
-            val s = withContext(Dispatchers.IO) { uniffi.p1s_ffi.startDemoPrinter(DemoPace.QUICK) }
+            val s = withContext(Dispatchers.IO) { uniffi.p1s_ffi.startDemoPrinter(demoPace()) }
             _startingDemo.value = false
             connect(s)
         } catch (e: CancellationException) {
@@ -227,6 +227,11 @@ class PrinterModel(
     }
 
     /** For the emulator tests: a demo printer condition, such as a stopped hotend fan. */
+    /** Settings › Demo printer › Pace. */
+    fun demoPace() = if (prefs.string("pref.demo.pace", "quick") == "realTime") DemoPace.REAL_TIME else DemoPace.QUICK
+
+    fun applyDemoPace() { if (isDemo) runCatching { uniffi.p1s_ffi.setDemoPace(demoPace()) } }
+
     fun setDemoConditionForTest(condition: uniffi.p1s_ffi.DemoCondition, on: Boolean) {
         if (!isDemo) return
         try { uniffi.p1s_ffi.setDemoCondition(condition, on) } catch (e: Exception) { show(e) }

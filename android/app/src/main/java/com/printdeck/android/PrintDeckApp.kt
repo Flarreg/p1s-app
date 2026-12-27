@@ -27,6 +27,8 @@ class PrintDeckApp : Application() {
         private set
     lateinit var history: PrintHistory
         private set
+    lateinit var maintenance: MaintenanceStore
+        private set
     lateinit var library: LibraryModel
         private set
     lateinit var explore: com.printdeck.android.model.ExploreModel
@@ -34,6 +36,17 @@ class PrintDeckApp : Application() {
     /** The app's own browser for model sites; its tabs live as long as the app. */
     val browser by lazy { com.printdeck.android.ui.explore.SiteBrowser(this) }
     val undo = UndoHistory()
+    /** A page an alert's button asks for; the app root switches tab and opens it. */
+    val openPage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    fun open(place: uniffi.p1s_ffi.AlertPlace) {
+        openPage.value = when (place) {
+            uniffi.p1s_ffi.AlertPlace.CONTROLS -> "controls"
+            uniffi.p1s_ffi.AlertPlace.DEVICE -> "device"
+            uniffi.p1s_ffi.AlertPlace.MAINTENANCE -> "maintenance"
+            uniffi.p1s_ffi.AlertPlace.SD_CARD -> "sdcard"
+            uniffi.p1s_ffi.AlertPlace.SETTINGS -> "settings"
+        }
+    }
     val incoming = Incoming()
 
     override fun onCreate() {
@@ -44,7 +57,8 @@ class PrintDeckApp : Application() {
         printer = PrinterModel(this, prefs, SettingsStore(this))
         spools = SpoolStore(this, settings)
         history = PrintHistory(this, keep = { prefs.keepHistory }, spools = spools)
-        alerts = AlertCenter(printer, prefs, settings, spools)
+        maintenance = MaintenanceStore(this, history)
+        alerts = AlertCenter(printer, prefs, settings, spools, maintenance, history)
         library = LibraryModel(this, printer, { alerts }, settings, undo)
         explore = com.printdeck.android.model.ExploreModel(this, printer, library, settings, prefs) { _, _ -> null }
         printer.onStatusChange = { previous, current ->

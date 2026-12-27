@@ -55,13 +55,13 @@ fun levelColor(level: AlertLevel): Color {
 
 /** What needs attention, most urgent first. A critical one opens with its steps showing. */
 @Composable
-fun AlertCards(app: PrintDeckApp, onOpenControls: () -> Unit) {
+fun AlertCards(app: PrintDeckApp, onOpenControls: () -> Unit, here: AlertPlace? = null) {
     val alerts by app.alerts.current.collectAsStateWithLifecycle()
     if (alerts.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val emergency by app.printer.emergencyRunning.collectAsStateWithLifecycle()
         alerts.forEach { a ->
-            AlertCard(a, onOpenControls, stop = if (a.level == AlertLevel.CRITICAL && (a.origin == AlertOrigin.PRINTER || a.origin == AlertOrigin.DEMO)) {
+            AlertCard(app, a, here, onOpenControls, stop = if (a.level == AlertLevel.CRITICAL && (a.origin == AlertOrigin.PRINTER || a.origin == AlertOrigin.DEMO)) {
                 { HoldToStop(disabled = emergency) { app.printer.emergencyStop() } }
             } else null)
         }
@@ -69,7 +69,7 @@ fun AlertCards(app: PrintDeckApp, onOpenControls: () -> Unit) {
 }
 
 @Composable
-private fun AlertCard(a: IssueAlert, onOpenControls: () -> Unit, stop: (@Composable () -> Unit)?) {
+private fun AlertCard(app: PrintDeckApp, a: IssueAlert, here: AlertPlace?, onOpenControls: () -> Unit, stop: (@Composable () -> Unit)?) {
     var open by rememberSaveable(a.id) { mutableStateOf(a.level == AlertLevel.CRITICAL) }
     val tint = levelColor(a.level)
     Surface(
@@ -101,8 +101,18 @@ private fun AlertCard(a: IssueAlert, onOpenControls: () -> Unit, stop: (@Composa
                 if (a.risk.isNotBlank()) Labeled("If you print anyway", a.risk)
                 // Emergency stop and the control that fixes it sit above the steps, so it's in reach without scrolling.
                 stop?.invoke()
-                if (a.goTo == AlertPlace.CONTROLS) {
-                    FilledTonalButton(onClick = onOpenControls) { Text("Open Controls") }
+                // No button to the page this card is already on.
+                val place = a.goTo
+                if (place != null && place != here) {
+                    FilledTonalButton(onClick = { if (place == AlertPlace.CONTROLS) onOpenControls() else app.open(place) }) {
+                        Text(when (place) {
+                            AlertPlace.CONTROLS -> "Open Controls"
+                            AlertPlace.DEVICE -> "Open Device"
+                            AlertPlace.MAINTENANCE -> "Open Maintenance"
+                            AlertPlace.SD_CARD -> "Open SD card"
+                            AlertPlace.SETTINGS -> "Open Settings"
+                        })
+                    }
                 }
                 if (a.steps.isNotEmpty()) {
                     Text("How to fix it", style = MaterialTheme.typography.labelLarge)
@@ -117,6 +127,18 @@ private fun AlertCard(a: IssueAlert, onOpenControls: () -> Unit, stop: (@Composa
                 }
                 if (a.fixedWhen.isNotBlank()) Labeled("You'll know it's fixed when", a.fixedWhen)
                 if (a.codeNote.isNotBlank()) Text(a.codeNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(when (a.origin) {
+                    AlertOrigin.PRINTER -> "Reported by the printer"
+                    AlertOrigin.MAINTENANCE_LOG -> "From your maintenance log. Clears when you mark it done."
+                    AlertOrigin.DEMO -> "Test alert from the demo printer"
+                    AlertOrigin.SPOOL_TRACKER -> "This app's count of the roll. Clears when you load a new one or fix the count."
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (a.origin == AlertOrigin.MAINTENANCE_LOG && a.id.startsWith("maint:")) {
+                    androidx.compose.material3.TextButton(onClick = { app.maintenance.markDone(a.id.removePrefix("maint:")) }) { Text("I've done it") }
+                }
+                if (a.origin == AlertOrigin.SPOOL_TRACKER) a.id.removePrefix("spool:").toUIntOrNull()?.let { tray ->
+                    androidx.compose.material3.TextButton(onClick = { app.spools.refill(tray) }) { Text("I loaded a new roll") }
+                }
             }
         }
     }

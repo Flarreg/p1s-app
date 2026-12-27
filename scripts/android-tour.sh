@@ -59,6 +59,19 @@ if ! grep -q "^OK (" "$out/instrument-flow.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# Every other screen used on the demo printer: Device, timelapses, maintenance,
+# firmware, camera, Settings, Prints and Models.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.ScreensTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-screens.log"
+if ! grep -q "^OK (" "$out/instrument-screens.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-screens.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL|rust|panick" | tail -120 >> "$out/crash-screens.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Inside screen open: 1224 pixels wide (Motorola's "Super HD (1224p)").
 run main 1224x2992 480
 # Folded: a small, nearly square window like the cover screen.

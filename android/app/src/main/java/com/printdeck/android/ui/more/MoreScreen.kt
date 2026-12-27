@@ -52,9 +52,13 @@ import com.printdeck.android.ui.Section
 import com.printdeck.android.ui.setup.SetupScreen
 
 @Composable
-fun MoreScreen(app: PrintDeckApp) {
+fun MoreScreen(app: PrintDeckApp, onOpenControls: () -> Unit = {}) {
     var page by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = page.isNotEmpty()) { page = "" }
+    val openReq by app.openPage.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(openReq) {
+        openReq?.takeIf { it in setOf("device", "maintenance", "settings") }?.let { page = it; app.openPage.value = null }
+    }
     when (page) {
         "printer" -> Column(Modifier.fillMaxSize()) {
             BackRow("Printer details") { page = "" }
@@ -62,6 +66,8 @@ fun MoreScreen(app: PrintDeckApp) {
         }
         "camera" -> com.printdeck.android.ui.camera.CameraScreen(app) { page = "" }
         "settings" -> com.printdeck.android.ui.settings.SettingsScreen(app) { page = "" }
+        "device" -> com.printdeck.android.ui.device.DeviceScreen(app, onBack = { page = "" }, onOpenControls = onOpenControls)
+        "maintenance" -> com.printdeck.android.ui.device.DeviceScreen(app, onBack = { page = "" }, onOpenControls = onOpenControls, startAt = "maintenance")
         else -> MoreList(app) { page = it }
     }
 }
@@ -98,6 +104,8 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
 
         // The iPad sidebar's other places.
         Section(null) {
+            Box(Modifier.testTag("more.device")) { ReadingRow("Device", "", icon = Icons.Outlined.Print, onClick = { open("device") },
+                trailing = { val due = app.maintenance.dueCount; if (due > 0) Text("$due due", color = com.printdeck.android.ui.theme.LocalStatusColors.current.orange) }) }
             Box(Modifier.testTag("more.camera")) { ReadingRow("Camera", "", icon = Icons.Outlined.Videocam, onClick = { open("camera") }) }
             Box(Modifier.testTag("more.settings")) { ReadingRow("Settings", "", icon = Icons.Outlined.Settings, divider = false, onClick = { open("settings") }) }
         }

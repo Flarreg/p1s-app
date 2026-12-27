@@ -22,6 +22,8 @@ class AlertCenter(
     private val prefs: Prefs,
     private val settings: Settings,
     private val spools: SpoolStore,
+    private val maintenance: MaintenanceStore,
+    private val history: PrintHistory,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -67,20 +69,35 @@ class AlertCenter(
 
     init {
         scope.launch {
-            combine(printer.status, printer.statusIsCached, prefs.fahrenheit, settings.version, spools.spools) { s, cached, _, _, _ ->
-                if (cached) null else s
-            }.collect { live -> recompute(live) }
+            combine(
+                combine(printer.status, printer.statusIsCached) { s, cached -> if (cached) null else s },
+                combine(prefs.fahrenheit, settings.version, prefs.changes) { _, _, _ -> Unit },
+                spools.spools, maintenance.items,
+                combine(maintenance.baseHours, history.entries) { _, _ -> Unit },
+            ) { live, _, _, _, _ -> live }.collect { live -> recompute(live) }
         }
     }
 
     private fun recompute(live: StatusSnapshot?) {
-        val all = uniffi.p1s_ffi.evaluateAlerts(live, emptyList(), thresholds(), emptyList()) +
+        val all = uniffi.p1s_ffi.evaluateAlerts(live, maintenance.due(), thresholds(), demoAlerts) +
             uniffi.p1s_ffi.spoolAlerts(spools.levels) + hotIdleAlerts(live)
         val sorted = all.sortedWith(compareByDescending<IssueAlert> { rank(it.level) }.thenBy { it.id })
         if (sorted.map { it.id to it.level } != _current.value.map { it.id to it.level } ||
             sorted.map { it.why } != _current.value.map { it.why }
         ) _current.value = sorted
     }
+
+    /** Test alerts set in the demo printer's options. Ignored for a real printer. */
+    var demoAlerts: List<uniffi.p1s_ffi.DemoAlert>
+        get() = if (!printer.isDemo) emptyList() else (prefs.string(DEMO_KEY, "")).split(",").mapNotNull { pair ->
+            val parts = pair.split("=", limit = 2)
+            if (parts.size != 2 || parts[0].isEmpty()) return@mapNotNull null
+            val level = when (parts[1]) { "minor" -> AlertLevel.MINOR; "serious" -> AlertLevel.SERIOUS; "critical" -> AlertLevel.CRITICAL; else -> return@mapNotNull null }
+            uniffi.p1s_ffi.DemoAlert(parts[0], level)
+        }
+        set(v) {
+            prefs.set(DEMO_KEY, v.joinToString(",") { "${it.id}=${it.level.name.lowercase()}" })
+        }
 
     /** The safety settings that feed the alerts, as on the iPad. */
     fun thresholds(): uniffi.p1s_ffi.AlertThresholds {
@@ -123,6 +140,7 @@ class AlertCenter(
         /** The one way the app says what a critical problem does to printing. */
         const val GATE_RULE = "Until it's fixed, starting a print takes three confirmations."
         const val HOT_IDLE_LIMIT = 15
+        const val DEMO_KEY = "pref.alerts.demo"
 
         fun rank(l: AlertLevel) = when (l) {
             AlertLevel.CRITICAL -> 3

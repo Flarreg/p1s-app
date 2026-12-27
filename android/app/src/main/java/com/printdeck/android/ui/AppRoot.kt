@@ -118,6 +118,16 @@ fun AppRoot(app: PrintDeckApp) {
         return
     }
     BackHandler(enabled = tab != Tab.PRINTER) { tab = Tab.PRINTER }
+    // An alert's "Open …" button: switch to the tab that holds the page; the tab opens it.
+    val openReq by app.openPage.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(openReq) {
+        when (openReq) {
+            null -> {}
+            "controls" -> { tab = Tab.CONTROLS; app.openPage.value = null }
+            "sdcard" -> tab = Tab.PRINTS
+            else -> tab = Tab.MORE
+        }
+    }
     val wide = LocalConfiguration.current.screenWidthDp >= 600
 
     Scaffold(
@@ -163,7 +173,7 @@ fun AppRoot(app: PrintDeckApp) {
                     Tab.CONTROLS -> ControlsScreen(app)
                     Tab.MODELS -> com.printdeck.android.ui.models.ModelsScreen(app)
                     Tab.PRINTS -> PrintsScreen(app, onStarted = { tab = Tab.PRINTER }, onOpenLibrary = { tab = Tab.MODELS })
-                    Tab.MORE -> MoreScreen(app)
+                    Tab.MORE -> MoreScreen(app, onOpenControls = { tab = Tab.CONTROLS })
                 }
             }
         }

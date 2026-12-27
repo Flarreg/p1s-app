@@ -9,6 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -234,19 +237,29 @@ private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bod
 @Composable
 private fun ColumnScope.DemoPage(app: PrintDeckApp) {
     val printer = app.printer
-    Section("Pace") {
-        PrefChoice(app, "Pace", "pref.demo.pace", "quick", listOf("quick" to "10× faster", "realTime" to "Real time"))
-    }
-    Note("At 10× the calibration cube takes about 2 minutes and the pen holder about 8. Real time matches what the slicer predicts.")
+    var alerts by remember { mutableStateOf(false) }
+    if (alerts) { DemoAlertsDialog(app) { alerts = false } }
     if (printer.isDemo) {
-        Section("Printer conditions", footer = "These come from the printer's status, like on a real P1S, so the alert clears the moment you switch them off.") {
-            uniffi.p1s_ffi.DemoCondition.entries.forEach { c ->
-                var on by remember { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(c.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, modifier = Modifier.weight(1f))
-                    Switch(on, { on = it; printer.setDemoConditionForTest(c, it) })
-                }
-            }
+        Section("Pace", footer = "At 10× the calibration cube takes about 2 minutes and the pen holder about 8. Real time matches what the slicer predicts.") {
+            PrefChoice(app, "Pace", "pref.demo.pace", "quick", listOf("quick" to "10× faster", "realTime" to "Real time"))
+        }
+        val changes by app.prefs.changes.collectAsStateWithLifecycle()
+        LaunchedEffect(changes) { printer.applyDemoPace() }
+        Section("During a print") {
+            DemoEventRow(app, "Run out of filament", "The slot in use empties and the print pauses. Resuming loads a fresh spool.", uniffi.p1s_ffi.DemoEvent.FILAMENT_RUNOUT)
+            DemoEventRow(app, "Nozzle temperature fault", "The print pauses with the hotend error.", uniffi.p1s_ffi.DemoEvent.NOZZLE_TEMPERATURE_FAULT)
+            DemoEventRow(app, "Heatbreak fan fault", "The print pauses because the heatbreak fan is too slow.", uniffi.p1s_ffi.DemoEvent.HEATBREAK_FAN_FAULT)
+            DemoEventRow(app, "Finish the print now", "Skips to the end, as if the print had completed.", uniffi.p1s_ffi.DemoEvent.FINISH_NOW)
+        }
+        Section("Try failure detection", footer = "Start a demo print first. The print keeps going, as a real printer would, until you or detection pause it.") {
+            DemoEventRow(app, "Turn the print to spaghetti", "Strands spread over the plate. Only the camera shows it; failure detection should raise an alert within half a minute.", uniffi.p1s_ffi.DemoEvent.SPAGHETTI)
+            DemoEventRow(app, "Knock the part loose", "The part tips over and slides. Only the camera shows it.", uniffi.p1s_ffi.DemoEvent.PART_LOOSE)
+        }
+        Section(null) {
+            DemoEventRow(app, "Go offline for 15 seconds", "The printer stops answering, then comes back, as after a Wi-Fi drop.", uniffi.p1s_ffi.DemoEvent.GO_OFFLINE)
+        }
+        Section(null, footer = "Put the demo printer in a bad state, or raise any alert to any level, to see the badge and the warnings before printing.") {
+            com.printdeck.android.ui.ReadingRow("Try the alerts", "", divider = false, onClick = { alerts = true })
         }
         TextButton(onClick = { printer.leaveDemoPrinter() }) { Text("Stop using the demo printer", color = MaterialTheme.colorScheme.error) }
         Note("Your real printer's settings, if any, are used again.")
@@ -254,6 +267,83 @@ private fun ColumnScope.DemoPage(app: PrintDeckApp) {
         TextButton(onClick = { printer.useDemoPrinter() }) { Text("Use the demo printer") }
         Note("A simulated P1S that runs on this phone, with an AMS, a camera and two sample prints. It works like a real P1S, so every screen works. Nothing is sent to your printer.")
     }
+}
+
+@Composable
+private fun DemoEventRow(app: PrintDeckApp, title: String, detail: String, e: uniffi.p1s_ffi.DemoEvent) {
+    Column(Modifier.fillMaxWidth().clickable { app.printer.trigger(e) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(title, color = MaterialTheme.colorScheme.primary)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The iPad's "Try the alerts": printer conditions that come from the demo printer's status, and any maintenance alert at any level. */
+@Composable
+private fun DemoAlertsDialog(app: PrintDeckApp, onDismiss: () -> Unit) {
+    val f by app.prefs.fahrenheit.collectAsStateWithLifecycle()
+    val conditions = listOf(
+        Triple(uniffi.p1s_ffi.DemoCondition.NO_SD_CARD, "SD card out", "The printer reports no card. Serious."),
+        Triple(uniffi.p1s_ffi.DemoCondition.AMS_WET, "AMS wet", "Humidity at its wettest level. Serious."),
+        Triple(uniffi.p1s_ffi.DemoCondition.AMS_DAMP, "AMS damp", "One level from wettest. Minor."),
+        Triple(uniffi.p1s_ffi.DemoCondition.HOTEND_FAN_STOPPED, "Hotend fan stopped", "Reports 0% while the nozzle is hot. Heat the nozzle to ${com.printdeck.android.model.Format.temp(80f, f)} or more to see it. Critical."),
+        Triple(uniffi.p1s_ffi.DemoCondition.FATAL_ERROR, "Fatal printer error", "The printer reports a fatal error code. Critical."),
+    )
+    // The switches show what the demo printer really has set.
+    var on by remember { mutableStateOf(runCatching { uniffi.p1s_ffi.demoConditions().toSet() }.getOrDefault(emptySet())) }
+    var demo by remember { mutableStateOf(app.alerts.demoAlerts) }
+    val items by app.maintenance.items.collectAsStateWithLifecycle()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Try the alerts") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).testTag("demo.alerts")) {
+                Text("Printer conditions", style = MaterialTheme.typography.labelLarge)
+                conditions.forEach { (c, title, detail) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(title)
+                            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(c in on, { v ->
+                            app.printer.setDemoConditionForTest(c, v)
+                            on = runCatching { uniffi.p1s_ffi.demoConditions().toSet() }.getOrDefault(on)
+                        }, modifier = Modifier.testTag("demo.condition.${c.name}"))
+                    }
+                }
+                Text("These come from the printer's status, like on a real P1S, so the alert clears the moment you switch them off.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
+                Text("Maintenance alerts", style = MaterialTheme.typography.labelLarge)
+                items.forEach { item ->
+                    val id = "maint:${item.id}"
+                    val cur = demo.firstOrNull { it.id == id }?.level
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        Row(Modifier.fillMaxWidth().clickable { menu = true }.padding(vertical = 8.dp)) {
+                            Text(item.title, Modifier.weight(1f))
+                            Text(cur?.let { com.printdeck.android.model.AlertCenter.name(it) } ?: "Off", color = MaterialTheme.colorScheme.primary)
+                        }
+                        androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                            (listOf<uniffi.p1s_ffi.AlertLevel?>(null) + uniffi.p1s_ffi.AlertLevel.entries).forEach { l ->
+                                androidx.compose.material3.DropdownMenuItem({ Text(l?.let { com.printdeck.android.model.AlertCenter.name(it) } ?: "Off") }, onClick = {
+                                    menu = false
+                                    demo = demo.filter { it.id != id } + listOfNotNull(l?.let { uniffi.p1s_ffi.DemoAlert(id, it) })
+                                    app.alerts.demoAlerts = demo
+                                })
+                            }
+                        }
+                    }
+                }
+                Text("Forces an alert to a level without touching your maintenance log.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = {
+                    conditions.forEach { app.printer.setDemoConditionForTest(it.first, false) }
+                    on = emptySet(); demo = emptyList(); app.alerts.demoAlerts = emptyList()
+                }) { Text("Clear everything", color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }
 
 @Composable
