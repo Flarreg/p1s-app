@@ -87,6 +87,11 @@ class TourTest {
             compose.waitUntil(30_000) { app.alerts.current.value.any { it.level == uniffi.p1s_ffi.AlertLevel.CRITICAL } }
         }.isSuccess
         if (critical) {
+            // A new critical problem pops up full screen, with the printer's controls on it.
+            waitTag("critical.popup", 30_000)
+            shot("critical-popup")
+            compose.onNodeWithTag("critical.close").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("critical.popup").fetchSemanticsNodes().isEmpty() }
             openSample()
             waitTag("print.start", 30_000)
             compose.onNodeWithTag("print.start").performClick()
@@ -122,8 +127,11 @@ class TourTest {
 
         app.printer.setDemoConditionForTest(DemoCondition.HOTEND_FAN_STOPPED, true)
         compose.waitUntil(30_000) { app.alerts.current.value.isNotEmpty() }
+        waitTag("critical.popup", 30_000)
         shot("critical")
         app.printer.setDemoConditionForTest(DemoCondition.HOTEND_FAN_STOPPED, false)
+        // The warning closes by itself once the printer stops reporting the problem.
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("critical.popup").fetchSemanticsNodes().isEmpty() }
 
         compose.onNodeWithTag("job.stop").performClick()
         waitText("Stop this print?")

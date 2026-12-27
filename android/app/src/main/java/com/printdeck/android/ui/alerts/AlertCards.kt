@@ -100,6 +100,7 @@ private fun AlertCard(app: PrintDeckApp, a: IssueAlert, here: AlertPlace?, onOpe
             if (open) {
                 if (a.risk.isNotBlank()) Labeled("If you print anyway", a.risk)
                 // Emergency stop and the control that fixes it sit above the steps, so it's in reach without scrolling.
+                if (stop != null) WarningControls(app)
                 stop?.invoke()
                 // No button to the page this card is already on.
                 val place = a.goTo

@@ -74,6 +74,7 @@ enum class SettingsPage(val title: String, val keywords: String) {
     DEMO("Demo printer", "demo simulated pretend fake test try without printer runout fault offline pace"),
     CONTROLS("Controls", "jog move nozzle toolhead speed step heater temperature warn extrude gcode console keyboard arrows"),
     CAMERA("Camera", "video live stream start automatically frame rate fps battery"),
+    DETECTION("Failure detection", "spaghetti watch ai camera failure detect loose part pause notify sensitivity"),
     SAFETY("Warnings and safety", "warning confirm ask alert maintenance critical hold block delete stop"),
     ALERTS("Alerts and banners", "banner notification notify reminder finish done duration confirmation messages"),
     PRINTING("Print defaults", "ams timelapse bed leveling flow calibration vibration ask confirm explore preview"),
@@ -93,7 +94,7 @@ enum class SettingsPage(val title: String, val keywords: String) {
 
 private enum class Group(val title: String, val sections: List<Pair<String?, List<SettingsPage>>>) {
     PRINTER("Printer", listOf(null to listOf(SettingsPage.PRINTER, SettingsPage.DEMO),
-        "On the printer" to listOf(SettingsPage.CONTROLS, SettingsPage.CAMERA, SettingsPage.SAFETY, SettingsPage.ALERTS))),
+        "On the printer" to listOf(SettingsPage.CONTROLS, SettingsPage.CAMERA, SettingsPage.DETECTION, SettingsPage.SAFETY, SettingsPage.ALERTS))),
     PRINTING("Printing and filament", listOf(null to listOf(SettingsPage.PRINTING, SettingsPage.FILAMENT),
         "Models and slicing" to listOf(SettingsPage.EXPLORE), "Records" to listOf(SettingsPage.HISTORY))),
     APPEARANCE("Appearance and layout", listOf(null to listOf(SettingsPage.APPEARANCE, SettingsPage.UNITS),
@@ -109,9 +110,9 @@ private fun registryPage(p: SettingsPage): Page? = when (p) {
 
 /** Settings, as on the iPad: a searchable list of groups, each with its pages. */
 @Composable
-fun SettingsScreen(app: PrintDeckApp, onBack: () -> Unit) {
+fun SettingsScreen(app: PrintDeckApp, onBack: () -> Unit, startPage: SettingsPage? = null) {
     var group by rememberSaveable { mutableStateOf<String?>(null) }
-    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf(startPage?.name) }
     BackHandler { when { page != null -> page = null; group != null -> group = null; else -> onBack() } }
     val open = page?.let { SettingsPage.valueOf(it) }
     if (open != null) { PageScreen(app, open) { page = null }; return }
@@ -185,6 +186,7 @@ private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) {
             when (p) {
                 SettingsPage.DEMO -> DemoPage(app)
                 SettingsPage.CAMERA -> CameraPage(app)
+                SettingsPage.DETECTION -> DetectionPage(app)
                 SettingsPage.ALERTS -> AlertsPage(app)
                 SettingsPage.PRINTING -> PrintingPage(app)
                 SettingsPage.FILAMENT -> RegistryPage(app, Page.FILAMENT) { SpoolList(app) }
@@ -199,6 +201,60 @@ private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** Settings › Failure detection, as on the iPad. */
+@Composable
+private fun ColumnScope.DetectionPage(app: PrintDeckApp) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val changes by app.prefs.changes.collectAsStateWithLifecycle()
+    val enabled = remember(changes) { app.prefs.bool("pref.watch.enabled", true) }
+    val autoPause = remember(changes) { app.prefs.bool("pref.watch.autoPause", false) }
+    val sens = remember(changes) { app.prefs.string("pref.watch.sensitivity", "normal") }
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    Section(null, footer = "While a print runs and this app is open, it looks at a camera frame about every two seconds and at every report from the printer. Nothing leaves your home network.") {
+        PrefSwitch(app, "Watch prints for failures", "pref.watch.enabled", true)
+    }
+    if (!enabled) return
+    Section("Sensitivity", footer = when (sens) {
+        "low" -> "Speaks up only for clear failures. Fewest false alarms."
+        "high" -> "Catches smaller problems sooner, with more false alarms."
+        else -> "A balance that suits most prints."
+    }) {
+        androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+            listOf("low" to "Low", "normal" to "Medium", "high" to "High").forEachIndexed { i, (v, t) ->
+                androidx.compose.material3.SegmentedButton(sens == v, { app.prefs.set("pref.watch.sensitivity", v); app.printer.setWatchSensitivity() },
+                    androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 3), label = { Text(t) })
+            }
+        }
+    }
+    Section(null, footer = if (autoPause) "The print pauses once per kind of problem, when detection is confident. You can resume from the alert if it was wrong."
+        else "You decide from the alert: resume, stop or ignore it for this print.") {
+        PrefSwitch(app, "Pause the print on an alert", "pref.watch.autoPause", false)
+        PrefSwitch(app, "Send a notification", "pref.watch.notify", true) { on ->
+            if (on && android.os.Build.VERSION.SDK_INT >= 33 && !com.printdeck.android.model.PrintNotifier.isAllowed(context)) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    Section("What it catches") {
+        listOf(
+            "Spaghetti" to "Loose strands spreading over the plate.",
+            "A part that came loose" to "The print moving or knocked over.",
+            "Heater trouble" to "Nozzle or bed drifting from its target.",
+            "A stalled print" to "No new layer for much longer than usual.",
+            "Part fan stopped" to "During PLA or PETG prints, after the first layers.",
+            "Spool running out" to "Under 5% left with much of the print to go.",
+        ).forEach { (t, d) ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(t)
+                Text(d, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    Section("Limits") {
+        Text("It measures the picture; it isn't a trained model. It needs the chamber light on, can miss filament the same color as the plate and very small or flat parts, and takes 10 to 30 seconds to be sure. Blobs on the nozzle and clogs only show indirectly, through temperature and stalled layers. A real camera's lighting can cause false alarms: lower the sensitivity or ignore a finding for the print.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+    }
+    if (app.printer.isDemo) Note("Settings › Demo printer can turn a demo print to spaghetti or knock its part loose, to see an alert.")
 }
 
 @Composable

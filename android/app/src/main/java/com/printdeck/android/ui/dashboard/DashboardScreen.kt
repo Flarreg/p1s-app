@@ -46,12 +46,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -111,17 +113,24 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
             .padding(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Text(
-            if (printer.isDemo) "Demo P1S" else printer.settings.value?.name?.ifBlank { null } ?: "Dashboard",
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 4.dp).testTag("dashboard.title"),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (printer.isDemo) "Demo P1S" else printer.settings.value?.name?.ifBlank { null } ?: "Dashboard",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp).testTag("dashboard.title"),
+            )
+            // Search everything: the iPad's ⌘K palette.
+            androidx.compose.material3.IconButton(onClick = { app.openPage.value = "search" }, modifier = Modifier.testTag("open.search")) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Search, "Search everything")
+            }
+        }
         val s = status
         if (s == null) {
             WaitingView(app, onOpenSettings)
             return@Column
         }
+        ConnectionStrip(app, onOpenSettings)
         if (cached) {
             Text(
                 "Showing the last report saved on this phone. Waiting for the printer…",
@@ -132,6 +141,7 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
         }
         AlertCards(app, onOpenControls)
         JobHeader(app, s, f, onStartPrint)
+        com.printdeck.android.ui.alerts.WatchPanel(app)
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -148,6 +158,52 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
             PrinterCard(app, s)
         }
     }
+}
+
+/**
+ * What the iPad shows at the foot of its sidebar: the connection when it isn't
+ * simply connected, with the fix for each failure, and a warning when a link
+ * that looks open has gone quiet.
+ */
+@Composable
+private fun ConnectionStrip(app: PrintDeckApp, onOpenSettings: () -> Unit) {
+    val printer = app.printer
+    val conn by printer.connection.collectAsStateWithLifecycle()
+    var confirmTrust by remember { mutableStateOf(false) }
+    var quiet by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(conn) {
+        // Checked every 5 s: the warning starts at 20 s, so a faster tick only wakes the CPU.
+        while (true) { quiet = printer.secondsSinceUpdate()?.takeIf { it >= 20 }; delay(5_000) }
+    }
+    val colors = com.printdeck.android.ui.theme.LocalStatusColors.current
+    val (tint, lines) = when (val c = conn) {
+        is ConnectionState.Connected -> if (quiet == null) return else colors.orange to "No update for $quiet s. The status may be out of date."
+        is ConnectionState.Connecting -> colors.orange to null
+        is ConnectionState.Reconnecting -> colors.orange to c.reason
+        is ConnectionState.WrongAccessCode -> colors.red to "Check the access code on the printer screen under Settings › WLAN. It can change after a firmware update."
+        is ConnectionState.CertificateChanged -> colors.red to "The printer presented a different security certificate. If you reset or replaced it, trust it again."
+        is ConnectionState.Closed -> MaterialTheme.colorScheme.onSurfaceVariant to null
+    }
+    Surface(shape = RoundedCornerShape(16.dp), color = tint.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth().testTag("connection.strip")) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
+                Spacer(Modifier.width(10.dp))
+                Text(if (conn is ConnectionState.Connected) "Connected" else Format.connection(conn), style = MaterialTheme.typography.titleSmall)
+            }
+            lines?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (conn is ConnectionState.Connected) tint else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3) }
+            when (conn) {
+                is ConnectionState.WrongAccessCode -> TextButton(onClick = onOpenSettings) { Text("Change the access code") }
+                is ConnectionState.CertificateChanged -> TextButton(onClick = { confirmTrust = true }) { Text("Trust the printer again…") }
+                is ConnectionState.Closed -> TextButton(onClick = { printer.reconnect() }) { Text("Connect") }
+                is ConnectionState.Connected -> TextButton(onClick = { printer.wake() }) { Text("Check now") }
+                else -> {}
+            }
+        }
+    }
+    if (confirmTrust) com.printdeck.android.ui.ConfirmDialog("Trust the new certificate?",
+        "Only do this if you reset or replaced the printer, or just updated its firmware. If you didn't, another device on your network may be pretending to be the printer.",
+        "Trust it", destructive = false, onConfirm = { printer.forgetCertificate() }, onDismiss = { confirmTrust = false })
 }
 
 @Composable

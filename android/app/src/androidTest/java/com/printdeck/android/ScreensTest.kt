@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -154,6 +155,31 @@ class ScreensTest {
             compose.onNodeWithTag("tab.models").performClick()
             compose.onNodeWithTag("models.tab.0").performClick()
             shot("library")
+
+            // Search everything: find a Settings page and open it.
+            compose.onNodeWithTag("tab.printer").performClick()
+            compose.onNodeWithTag("open.search").performClick()
+            waitTag("search.field")
+            compose.onNodeWithTag("search.field").performTextInput("maint")
+            waitTag("search.go:maintenance")
+            shot("search")
+            compose.onNodeWithTag("search.go:maintenance").performClick()
+            waitTag("maintenance.screen")
+            back(); back()
+
+            // Failure detection: a demo print turned to spaghetti raises the full-screen alert.
+            compose.onNodeWithTag("tab.printer").performClick()
+            app.printer.startDemoSampleForTest()
+            compose.waitUntil(90_000) { app.printer.status.value?.state == uniffi.p1s_ffi.JobState.PRINTING }
+            compose.waitUntil(60_000) { app.printer.watchVerdict.value != null }
+            waitTag("watch.panel", 30_000)
+            app.printer.trigger(uniffi.p1s_ffi.DemoEvent.SPAGHETTI)
+            waitTag("watch.alert", 120_000)
+            shot("failure-alert")
+            compose.onNodeWithTag("watch.ignore").performClick()
+            compose.waitUntil(10_000) { app.printer.watchAlert.value == null }
+            app.printer.perform("Stop") { it.stop() }
+            compose.waitUntil(60_000) { app.printer.status.value?.jobActive == false }
         }
     }
 }

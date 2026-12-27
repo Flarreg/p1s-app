@@ -21,6 +21,7 @@ class UndoHistory {
     val revision: StateFlow<Int> = _revision
 
     val undoName get() = undoStack.lastOrNull()?.name
+    val redoName get() = redoStack.lastOrNull()?.name
     val lastStepId get() = undoStack.lastOrNull()?.id
 
     fun record(name: String, token: UUID? = null, undo: () -> Unit, redo: () -> Unit) {

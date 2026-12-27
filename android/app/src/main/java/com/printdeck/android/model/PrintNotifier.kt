@@ -29,6 +29,8 @@ object PrintNotifier {
     const val CHANNEL = "print-due"
     private const val REQUEST = 41
 
+    const val FAILURES = "print-failures"
+
     fun createChannel(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
@@ -36,6 +38,17 @@ object PrintNotifier {
                 description = "A reminder when a print should be done, if PrintDeck was closed."
             }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(FAILURES, "Print may be failing", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "When failure detection sees spaghetti, a loose part or heater trouble."
+            }
+        )
+    }
+
+    /** Failure detection raised an alert, as the iPad's FailureNotifier. */
+    fun postFailure(context: Context, finding: uniffi.p1s_ffi.WatchFinding, job: String?) {
+        val name = job?.takeIf { it.isNotEmpty() } ?: "Your print"
+        post(context, finding.title, "$name: ${finding.detail}", 2, FAILURES)
     }
 
     fun isAllowed(context: Context): Boolean =
@@ -61,11 +74,11 @@ object PrintNotifier {
         return PendingIntent.getBroadcast(context, REQUEST, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    fun post(context: Context, title: String, body: String, id: Int) {
+    fun post(context: Context, title: String, body: String, id: Int, channel: String = CHANNEL) {
         if (!isAllowed(context)) return
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, CHANNEL)
+        val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)

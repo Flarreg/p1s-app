@@ -87,6 +87,9 @@ fun AppRoot(app: PrintDeckApp) {
     }
 
     GateHost(app)
+    // Critical printer problems and failure detection's alerts, full screen from any screen.
+    com.printdeck.android.ui.alerts.CriticalAlertPopup(app)
+    com.printdeck.android.ui.alerts.WatchAlertScreen(app)
     // What an Explore print can ask, wherever it was started from.
     var exploreSettings by remember { mutableStateOf(false) }
     com.printdeck.android.ui.explore.ExploreDialogs(app) { exploreSettings = true }
@@ -122,12 +125,18 @@ fun AppRoot(app: PrintDeckApp) {
     val openReq by app.openPage.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(openReq) {
         when (openReq) {
-            null -> {}
+            null, "search" -> {}
             "controls" -> { tab = Tab.CONTROLS; app.openPage.value = null }
-            "sdcard" -> tab = Tab.PRINTS
-            else -> tab = Tab.MORE
+            "sdcard", "queue", "history" -> tab = Tab.PRINTS
+            else -> when {
+                openReq!!.startsWith("tab:") -> { tab = runCatching { Tab.valueOf(openReq!!.removePrefix("tab:")) }.getOrDefault(tab); app.openPage.value = null }
+                openReq!!.startsWith("model:") || openReq == "import" || openReq == "explore" -> tab = Tab.MODELS
+                else -> tab = Tab.MORE
+            }
         }
     }
+    if (openReq == "search") com.printdeck.android.ui.search.SearchScreen(app) { if (app.openPage.value == "search") app.openPage.value = null }
+
     val wide = LocalConfiguration.current.screenWidthDp >= 600
 
     Scaffold(

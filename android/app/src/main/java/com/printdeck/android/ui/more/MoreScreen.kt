@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -57,7 +58,7 @@ fun MoreScreen(app: PrintDeckApp, onOpenControls: () -> Unit = {}) {
     BackHandler(enabled = page.isNotEmpty()) { page = "" }
     val openReq by app.openPage.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(openReq) {
-        openReq?.takeIf { it in setOf("device", "maintenance", "settings") }?.let { page = it; app.openPage.value = null }
+        openReq?.takeIf { it in setOf("device", "maintenance", "settings", "camera", "timelapses", "firmware") || it.startsWith("settings:") }?.let { page = it; app.openPage.value = null }
     }
     when (page) {
         "printer" -> Column(Modifier.fillMaxSize()) {
@@ -65,10 +66,13 @@ fun MoreScreen(app: PrintDeckApp, onOpenControls: () -> Unit = {}) {
             SetupScreen(app, firstRun = false, onDone = { page = "" })
         }
         "camera" -> com.printdeck.android.ui.camera.CameraScreen(app) { page = "" }
-        "settings" -> com.printdeck.android.ui.settings.SettingsScreen(app) { page = "" }
+        "settings" -> com.printdeck.android.ui.settings.SettingsScreen(app, { page = "" })
+        "timelapses", "firmware" -> com.printdeck.android.ui.device.DeviceScreen(app, onBack = { page = "" }, onOpenControls = onOpenControls, startAt = page)
         "device" -> com.printdeck.android.ui.device.DeviceScreen(app, onBack = { page = "" }, onOpenControls = onOpenControls)
         "maintenance" -> com.printdeck.android.ui.device.DeviceScreen(app, onBack = { page = "" }, onOpenControls = onOpenControls, startAt = "maintenance")
-        else -> MoreList(app) { page = it }
+        else -> if (page.startsWith("settings:")) {
+            com.printdeck.android.ui.settings.SettingsScreen(app, { page = "" }, startPage = runCatching { com.printdeck.android.ui.settings.SettingsPage.valueOf(page.removePrefix("settings:")) }.getOrNull())
+        } else MoreList(app) { page = it }
     }
 }
 
@@ -104,6 +108,7 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
 
         // The iPad sidebar's other places.
         Section(null) {
+            Box(Modifier.testTag("more.search")) { ReadingRow("Search everything", "", icon = androidx.compose.material.icons.Icons.Outlined.Search, onClick = { app.openPage.value = "search" }) }
             Box(Modifier.testTag("more.device")) { ReadingRow("Device", "", icon = Icons.Outlined.Print, onClick = { open("device") },
                 trailing = { val due = app.maintenance.dueCount; if (due > 0) Text("$due due", color = com.printdeck.android.ui.theme.LocalStatusColors.current.orange) }) }
             Box(Modifier.testTag("more.camera")) { ReadingRow("Camera", "", icon = Icons.Outlined.Videocam, onClick = { open("camera") }) }

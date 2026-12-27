@@ -11,6 +11,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -24,6 +25,13 @@ import com.printdeck.android.ui.explore.ExploreScreen
 @Composable
 fun ModelsScreen(app: PrintDeckApp) {
     var part by rememberSaveable { mutableIntStateOf(0) }
+    val openReq by app.openPage.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(openReq) {
+        when {
+            openReq == "explore" -> { part = 1; app.openPage.value = null }
+            openReq == "import" || openReq?.startsWith("model:") == true -> part = 0
+        }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             listOf("Library", "Explore").forEachIndexed { i, t ->

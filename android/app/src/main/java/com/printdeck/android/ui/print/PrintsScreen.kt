@@ -86,7 +86,9 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit, onOpenLibrary: () -> 
 
     val openReq by app.openPage.collectAsStateWithLifecycle()
 
-    androidx.compose.runtime.LaunchedEffect(openReq) { if (openReq == "sdcard") { tab = 2; app.openPage.value = null } }
+    androidx.compose.runtime.LaunchedEffect(openReq) {
+        when (openReq) { "queue" -> 0; "history" -> 1; "sdcard" -> 2; else -> null }?.let { tab = it; app.openPage.value = null }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),

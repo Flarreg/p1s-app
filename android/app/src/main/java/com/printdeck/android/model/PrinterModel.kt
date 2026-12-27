@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import uniffi.p1s_ffi.CameraObserver
 import uniffi.p1s_ffi.CommandResult
 import uniffi.p1s_ffi.ConnectionState
+import uniffi.p1s_ffi.JobState
 import uniffi.p1s_ffi.DemoEvent
 import uniffi.p1s_ffi.DemoPace
 import uniffi.p1s_ffi.P1sException
@@ -136,6 +137,10 @@ class PrinterModel(
 
     fun disconnect() {
         stopCamera()
+        endStream()
+        watching = false
+        _watchVerdict.value = null
+        _watchAlert.value = null
         _homed.value = false
         forgetToolhead()
         _commandStates.value = emptyMap()
@@ -160,6 +165,13 @@ class PrinterModel(
         store.clear()
         _settings.value = null
     }
+
+    @Volatile var lastStatusAt = 0L
+        private set
+
+    /** Seconds since the printer last reported, while connected. */
+    fun secondsSinceUpdate(): Long? = if (lastStatusAt == 0L || _connection.value !is ConnectionState.Connected) null
+        else (System.currentTimeMillis() - lastStatusAt) / 1000
 
     /** The app came back to the front or the network changed. */
     fun wake() {
@@ -497,6 +509,8 @@ class PrinterModel(
         }
     }
 
+    fun refreshNow() { scope.launch { refresh() } }
+
     suspend fun refresh() { withContext(Dispatchers.IO) { runCatching { session?.refresh() } } }
 
     // Camera
@@ -514,33 +528,164 @@ class PrinterModel(
         else -> 0L
     }
 
+    /** A screen wants the camera. */
     fun startCamera(owner: Any? = null) {
-        val s = session ?: return
         cameraOwner = owner
+        cameraWanted = true
+        cameraOptOutJob = null
         _cameraError.value = null
-        if (_cameraRunning.value) return
-        _cameraRunning.value = true
+        ensureStream()
+        _cameraRunning.value = streamOn
+    }
+
+    /**
+     * The screen is done with the camera, or the person pressed Stop. The
+     * stream keeps running while detection watches a print and the person
+     * didn't stop it themselves. With [owner], only stops when that screen
+     * still has the camera.
+     */
+    fun stopCamera(owner: Any? = null, byPerson: Boolean = false) {
+        if (owner != null && owner != cameraOwner) return
+        cameraOwner = null
+        cameraWanted = false
+        _cameraRunning.value = false
+        _cameraFrame.value = null
+        if (byPerson) status.value?.jobName?.let { cameraOptOutJob = it }
+        if (!watchNeedsCamera) endStream()
+    }
+
+    @Volatile private var cameraWanted = false
+    @Volatile private var streamOn = false
+    @Volatile private var watching = false
+    @Volatile private var lastWatched = 0L
+    private var streamRetryAt = 0L
+    /** The person stopped the camera during this print: detection keeps to the printer's reports until the next print. */
+    private var cameraOptOutJob: String? = null
+
+    private fun ensureStream() {
+        val s = session ?: return
+        if (streamOn) return
+        streamOn = true
         s.startCamera(object : CameraObserver {
             override fun onFrame(jpeg: ByteArray) {
                 val now = System.currentTimeMillis()
-                if (now - lastFrameAt < frameIntervalMs()) return
+                // About one frame every two seconds goes to the failure detector.
+                if (watching && now - lastWatched >= 2000) {
+                    lastWatched = now
+                    runCatching { watch.addFrame(jpeg) }
+                    scope.launch { refreshVerdict() }
+                }
+                if (!cameraWanted || now - lastFrameAt < frameIntervalMs()) return
                 lastFrameAt = now
                 _cameraFrame.value = jpeg
             }
             override fun onCameraStopped(message: String) {
-                _cameraRunning.value = false
-                _cameraError.value = plainLanguage(message)
+                scope.launch {
+                    streamOn = false
+                    _cameraRunning.value = false
+                    _cameraError.value = plainLanguage(message)
+                    streamRetryAt = System.currentTimeMillis() + 30_000
+                }
             }
         })
     }
 
-    fun stopCamera(owner: Any? = null) {
-        if (owner != null && owner != cameraOwner) return
-        cameraOwner = null
-        session?.stopCamera()
+    private fun endStream() {
+        if (streamOn) session?.stopCamera()
+        streamOn = false
         _cameraRunning.value = false
-        _cameraFrame.value = null
     }
+
+    // Failure detection, as on the iPad: the Rust detector is fed every status
+    // report and a camera frame about every two seconds while a print runs.
+
+    val watch = uniffi.p1s_ffi.FailureWatch(watchSensitivity())
+    private val _watchVerdict = MutableStateFlow<uniffi.p1s_ffi.WatchVerdict?>(null)
+    val watchVerdict: StateFlow<uniffi.p1s_ffi.WatchVerdict?> = _watchVerdict
+    /** An alert waiting for the person, shown full screen. */
+    private val _watchAlert = MutableStateFlow<uniffi.p1s_ffi.WatchFinding?>(null)
+    val watchAlert: StateFlow<uniffi.p1s_ffi.WatchFinding?> = _watchAlert
+    private val alertedKinds = mutableSetOf<uniffi.p1s_ffi.WatchFindingKind>()
+    private val pausedKinds = mutableSetOf<uniffi.p1s_ffi.WatchFindingKind>()
+    private var watchJob: String? = null
+    private var watchFahrenheit: Boolean? = null
+
+    fun watchSensitivity() = when (prefs.string("pref.watch.sensitivity", "normal")) {
+        "low" -> uniffi.p1s_ffi.WatchSensitivity.LOW
+        "high" -> uniffi.p1s_ffi.WatchSensitivity.HIGH
+        else -> uniffi.p1s_ffi.WatchSensitivity.NORMAL
+    }
+    private val watchEnabled get() = prefs.bool("pref.watch.enabled", true)
+
+    /** Detection is on and a print is under way. */
+    private val watchActive: Boolean
+        get() {
+            val s = status.value ?: return false
+            if (!watchEnabled || _connection.value !is ConnectionState.Connected || !s.jobActive) return false
+            return s.state == JobState.PRINTING || s.state == JobState.PREPARING || s.state == JobState.PAUSED
+        }
+
+    /** Detection wants camera frames now. */
+    private val watchNeedsCamera: Boolean
+        get() {
+            val s = status.value ?: return false
+            return watchActive && s.state == JobState.PRINTING && (cameraOptOutJob == null || cameraOptOutJob != s.jobName)
+        }
+
+    fun setWatchSensitivity() {
+        watch.setSensitivity(watchSensitivity())
+        refreshVerdict()
+    }
+
+    private fun watchStatus(snapshot: StatusSnapshot) {
+        val f = prefs.fahrenheit.value
+        if (f != watchFahrenheit) { watch.setFahrenheit(f); watchFahrenheit = f }
+        if (snapshot.jobName != watchJob) {
+            watchJob = snapshot.jobName
+            alertedKinds.clear(); pausedKinds.clear()
+            _watchAlert.value = null
+            if (cameraOptOutJob != snapshot.jobName) cameraOptOutJob = null
+        }
+        runCatching { watch.updateStatus(snapshot) }
+        val active = watchActive
+        watching = active
+        if (watchNeedsCamera && !streamOn && System.currentTimeMillis() >= streamRetryAt) ensureStream()
+        else if (streamOn && !cameraWanted && !watchNeedsCamera) endStream()
+        if (active || _watchVerdict.value != null) refreshVerdict()
+    }
+
+    private fun refreshVerdict() {
+        if (!watchEnabled || status.value?.jobActive != true) { _watchVerdict.value = null; return }
+        val verdict = runCatching { watch.verdict() }.getOrNull() ?: return
+        if (verdict != _watchVerdict.value) _watchVerdict.value = verdict
+        val worst = verdict.findings.firstOrNull() ?: return
+        if (worst.level != uniffi.p1s_ffi.WatchLevel.ALERT || worst.kind in alertedKinds) return
+        alertedKinds += worst.kind
+        _watchAlert.value = worst
+        if (prefs.bool("pref.watch.notify", true)) runCatching { onFailureAlert?.invoke(worst, status.value?.jobName) }
+        val pauseAt = when (watchSensitivity()) {
+            uniffi.p1s_ffi.WatchSensitivity.LOW -> 0.85f
+            uniffi.p1s_ffi.WatchSensitivity.NORMAL -> 0.75f
+            uniffi.p1s_ffi.WatchSensitivity.HIGH -> 0.65f
+        }
+        if (prefs.bool("pref.watch.autoPause", false) && status.value?.state == JobState.PRINTING &&
+            worst.confidence >= pauseAt && worst.kind !in pausedKinds) {
+            pausedKinds += worst.kind
+            perform("Pause", success = "Paused: ${worst.title.lowercase()}") { it.pause() }
+        }
+    }
+
+    /** The person says this finding is wrong for the print in hand. */
+    fun ignoreFinding(kind: uniffi.p1s_ffi.WatchFindingKind) {
+        runCatching { watch.dismiss(kind) }
+        if (_watchAlert.value?.kind == kind) _watchAlert.value = null
+        refreshVerdict()
+    }
+
+    fun closeWatchAlert() { _watchAlert.value = null }
+
+    /** Posts the notification; set by the app, which owns the notification code. */
+    var onFailureAlert: ((uniffi.p1s_ffi.WatchFinding, String?) -> Unit)? = null
 
     // Messages
 
@@ -610,10 +755,12 @@ class PrinterModel(
                 val previous = if (_statusIsCached.value) null else _status.value
                 _status.value = status
                 _statusIsCached.value = false
+                lastStatusAt = System.currentTimeMillis()
                 if (previous?.jobActive == true && !status.jobActive) _lastSent.value = null
                 // A print homes and moves on its own, so the app's count and "homed" start again.
                 if (previous != null && previous.jobActive != status.jobActive) { _homed.value = false; forgetToolhead() }
                 onStatusChange?.invoke(previous, status)
+                watchStatus(status)
                 saveStatusCache()
             }
         }

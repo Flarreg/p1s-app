@@ -143,6 +143,12 @@ fun LibraryScreen(app: PrintDeckApp, onOpenFile: (IncomingFile) -> Unit, onImpor
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<String>()) }
     var open by remember { mutableStateOf<SavedModel?>(null) }
+    // Search everything can ask for a model by its id.
+    val openReq by app.openPage.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(openReq, models) {
+        val id = openReq?.removePrefix("model:")?.takeIf { openReq!!.startsWith("model:") } ?: return@LaunchedEffect
+        models.firstOrNull { it.id.toString() == id }?.let { open = it; app.openPage.value = null }
+    }
     var renaming by remember { mutableStateOf<SavedModel?>(null) }
     LaunchedEffect(models) { picked = picked.intersect(models.map { it.id }.toSet()) }
     BackHandler(enabled = selecting) { selecting = false; picked = emptySet() }
@@ -158,6 +164,7 @@ fun LibraryScreen(app: PrintDeckApp, onOpenFile: (IncomingFile) -> Unit, onImpor
             }
         }
     }
+    androidx.compose.runtime.LaunchedEffect(openReq) { if (openReq == "import") { app.openPage.value = null; importer.launch(arrayOf("*/*")) } }
 
     val tile = remember(settingsVersion) { app.settings.string(SettingKey.tileSize) }
     val minWidth = when (tile) { "small" -> 120.dp; "large" -> 220.dp; else -> 150.dp }

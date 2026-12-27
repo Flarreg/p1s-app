@@ -4,6 +4,7 @@ import android.app.Application
 import com.printdeck.android.model.AlertCenter
 import com.printdeck.android.model.Incoming
 import com.printdeck.android.model.LibraryModel
+import com.printdeck.android.model.MaintenanceStore
 import com.printdeck.android.model.PrintHistory
 import com.printdeck.android.model.PrintNotifier
 import com.printdeck.android.model.Prefs
@@ -67,6 +68,7 @@ class PrintDeckApp : Application() {
             library.statusChanged()
         }
         PrintNotifier.createChannel(this)
+        printer.onFailureAlert = { finding, job -> PrintNotifier.postFailure(this, finding, job) }
     }
 
     companion object {
