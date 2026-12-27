@@ -176,7 +176,7 @@ fun Scaffoldish(title: String, onBack: () -> Unit, content: @Composable ColumnSc
 }
 
 @Composable
-private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) {
+private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) = androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().testTag("settings.open.${p.name}")) {
     when (p) {
         SettingsPage.PRINTER -> Column(Modifier.fillMaxSize()) {
             Row(Modifier.statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
