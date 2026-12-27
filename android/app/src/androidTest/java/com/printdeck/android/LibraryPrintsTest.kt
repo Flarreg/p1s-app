@@ -13,8 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -98,8 +97,7 @@ class LibraryPrintsTest {
             compose.waitForIdle()
             waitText("Rename model", 10_000)
             val field = compose.onAllNodes(hasSetTextAction() and hasText(second.name))[0]
-            field.performTextClearance()
-            field.performTextInput("Renamed cube")
+            field.performTextReplacement("Renamed cube")
             tapText("Save")
             compose.waitUntil(10_000) { lib.models.value.any { it.name == "Renamed cube" } }
 

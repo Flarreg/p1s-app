@@ -49,8 +49,15 @@ class SettingsActionsTest {
     private fun waitTag(tag: String, ms: Long = 30_000) = compose.waitUntil(ms) { has(tag) }
     private fun waitText(text: String, ms: Long = 30_000) = compose.waitUntil(ms) { hasText(text) }
     private fun clearNote() { compose.runOnIdle { app.printer.dismissBanner() }; compose.waitForIdle() }
-    private fun tap(tag: String) { clearNote(); compose.onNodeWithTag(tag).performScrollTo().performClick(); compose.waitForIdle() }
-    private fun tapText(text: String) { clearNote(); compose.onAllNodesWithText(text)[0].performScrollTo().performClick(); compose.waitForIdle() }
+    private fun tap(tag: String) {
+        clearNote(); val node = compose.onNodeWithTag(tag)
+        runCatching { node.performScrollTo() }; node.performClick(); compose.waitForIdle()
+    }
+    private fun tapText(text: String) {
+        clearNote(); val node = compose.onAllNodesWithText(text)[0]
+        runCatching { node.performScrollTo() } // menus and dialogs have nothing to scroll
+        node.performClick(); compose.waitForIdle()
+    }
     private fun back() { compose.onAllNodesWithContentDescription("Back")[0].performClick(); compose.waitForIdle() }
     private fun openSettings(page: String) {
         compose.onNodeWithTag("tab.more").performClick()

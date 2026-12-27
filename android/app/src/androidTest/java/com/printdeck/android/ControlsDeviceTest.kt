@@ -49,9 +49,15 @@ class ControlsDeviceTest {
     private fun clearNote() { compose.runOnIdle { app.printer.dismissBanner() }; compose.waitForIdle() }
     private fun tap(tag: String) { clearNote(); compose.onNodeWithTag(tag).performScrollTo().performClick() }
     private fun tapText(text: String, substring: Boolean = false) {
-        clearNote(); compose.onAllNodesWithText(text, substring = substring)[0].performScrollTo().performClick(); compose.waitForIdle()
+        clearNote()
+        val node = compose.onAllNodesWithText(text, substring = substring)[0]
+        runCatching { node.performScrollTo() } // a button in a dialog has nothing to scroll
+        node.performClick(); compose.waitForIdle()
     }
-    private fun tapDesc(desc: String) { clearNote(); compose.onAllNodesWithContentDescription(desc)[0].performScrollTo().performClick(); compose.waitForIdle() }
+    private fun tapDesc(desc: String) {
+        clearNote(); val node = compose.onAllNodesWithContentDescription(desc)[0]
+        runCatching { node.performScrollTo() }; node.performClick(); compose.waitForIdle()
+    }
     private fun back() { compose.onAllNodesWithContentDescription("Back")[0].performClick(); compose.waitForIdle() }
     private val s get() = app.printer.status.value
 

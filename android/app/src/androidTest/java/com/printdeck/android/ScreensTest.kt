@@ -238,7 +238,12 @@ class ScreensTest {
             app.printer.trigger(uniffi.p1s_ffi.DemoEvent.SPAGHETTI)
             waitTag("watch.alert", 120_000)
             shot("failure-alert")
-            compose.onNodeWithTag("watch.ignore").performClick()
+            // Spaghetti can show as more than one finding (strands, a part moved); ignore each.
+            repeat(4) {
+                if (compose.onAllNodesWithTag("watch.ignore").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("watch.ignore").performClick()
+                compose.waitForIdle()
+                runCatching { compose.waitUntil(8_000) { app.printer.watchAlert.value == null } }
+            }
             compose.waitUntil(10_000) { app.printer.watchAlert.value == null }
             app.printer.perform("Stop") { it.stop() }
             compose.waitUntil(60_000) { app.printer.status.value?.jobActive == false }
