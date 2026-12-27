@@ -50,6 +50,8 @@ class PrintDeckApp : Application() {
         }
     }
     val incoming = Incoming()
+    /** The CAD tab's designs, opened the first time the tab is. */
+    val cad by lazy { com.printdeck.android.model.cad.CadStore(this) }
 
     override fun onCreate() {
         super.onCreate()

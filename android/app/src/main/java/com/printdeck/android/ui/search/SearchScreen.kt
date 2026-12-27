@@ -163,6 +163,7 @@ fun SearchScreen(app: PrintDeckApp, onClose: () -> Unit) {
                 Triple("history", "History", Icons.Outlined.History) to "past prints finished failed",
                 Triple("sdcard", "SD card", Icons.Outlined.SimCard) to "files printer storage",
                 Triple("playground", "Playground", Icons.Outlined.Toys) to "draw trace outline spirograph music tilt lithophane text speed shake",
+                Triple("cad", "CAD", Icons.Outlined.ViewInAr) to "design model sketch extrude part drawing parameters step stl",
                 Triple("device", "Device", Icons.Outlined.Print) to "ams filament nozzle calibration spaghetti",
                 Triple("camera", "Camera", Icons.Outlined.Videocam) to "live video picture",
                 Triple("maintenance", "Maintenance", Icons.Outlined.Build) to "oil grease clean rods belts",

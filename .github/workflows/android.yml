@@ -50,6 +50,13 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           scripts/build-android-rust.sh
+      - name: The CAD kernel (OpenCascade, built by the OpenCascade for Android workflow)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download occt-android -p occt-android.tar.gz -D "$RUNNER_TEMP" --repo "$GITHUB_REPOSITORY"
+          tar -xzf "$RUNNER_TEMP/occt-android.tar.gz" -C android/app/src/main/jniLibs --wildcards '*/libcadkernel.so'
+          ls -la android/app/src/main/jniLibs/*/
       - name: Signing key (kept in repo secrets, never in the repo)
         env:
           KEYSTORE_B64: ${{ secrets.PRINTDECK_KEYSTORE_B64 }}
