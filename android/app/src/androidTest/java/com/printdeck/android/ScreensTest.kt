@@ -95,6 +95,9 @@ class ScreensTest {
             compose.onNodeWithTag("device.calibrate").performScrollTo()
             val canCalibrate = compose.onAllNodes(hasTestTag("device.calibrate") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             if (canCalibrate) {
+                // The note about the spaghetti switch sits over the bottom of
+                // the screen for a few seconds; let it go before tapping.
+                Thread.sleep(5_000)
                 tap("device.calibrate")
                 waitText("Start calibration?")
                 shot("calibrate-confirm")

@@ -17,6 +17,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -158,7 +159,9 @@ fun AppRoot(app: PrintDeckApp) {
             }
         },
     ) { pad ->
-        Row(Modifier.fillMaxSize().padding(pad)) {
+        // consumeWindowInsets: screens that add the status or navigation bar
+        // space themselves don't add it a second time inside the bar.
+        Row(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
             if (wide) {
                 NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Tab.entries.forEach { t ->

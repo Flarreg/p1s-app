@@ -320,10 +320,12 @@ private fun PrinterChecksSection(app: PrintDeckApp, s: StatusSnapshot?, enabled:
         ToggleRow("Spaghetti check", s?.spaghettiDetection, enabled, tag = "device.spaghetti") { spaghetti(it) }
         if (s?.spaghettiDetection == true) {
             ToggleRow("Pause the print when it triggers", s?.spaghettiPausesPrint ?: true, enabled) { spaghetti(true, pause = it) }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Sensitivity", Modifier.weight(1f))
+            // The label above the choices: beside them on a phone it was
+            // squeezed to one letter a line.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Sensitivity", Modifier.padding(bottom = 8.dp))
                 val cur = s?.spaghettiSensitivity ?: DetectionSensitivity.MEDIUM
-                SingleChoiceSegmentedButtonRow {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     DetectionSensitivity.entries.forEachIndexed { i, d ->
                         SegmentedButton(cur == d, { spaghetti(true, sens = d) }, SegmentedButtonDefaults.itemShape(i, 3), enabled = enabled) {
                             Text(d.name.lowercase().replaceFirstChar { it.uppercase() })
