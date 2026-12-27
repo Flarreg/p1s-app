@@ -67,7 +67,11 @@ class ControlsSettingsTest {
             // Purge and cold pull helpers.
             tap("controls.helpers")
             waitTag("helpers.screen")
-            waitTag("helpers.purge")
+            // Cold nozzle: it offers to heat first; hot: it offers the purge.
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithTag("helpers.purge").fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodesWithTag("helpers.heat").fetchSemanticsNodes().isNotEmpty()
+            }
             waitTag("coldpull.1")
             shot("helpers")
             back()

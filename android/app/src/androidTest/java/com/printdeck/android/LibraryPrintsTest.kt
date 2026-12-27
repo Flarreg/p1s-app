@@ -3,6 +3,8 @@ package com.printdeck.android
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -95,7 +97,7 @@ class LibraryPrintsTest {
             tapText("Rename")
             compose.waitForIdle()
             waitText("Rename model", 10_000)
-            val field = compose.onAllNodesWithText(second.name)[0]
+            val field = compose.onAllNodes(hasSetTextAction() and hasText(second.name))[0]
             field.performTextClearance()
             field.performTextInput("Renamed cube")
             tapText("Save")
