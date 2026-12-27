@@ -435,27 +435,57 @@ class PrinterModel(
 
     // Camera
 
-    fun startCamera() {
+    /** Which screen started the camera, so a screen closing after another opened it doesn't turn it off. */
+    private var cameraOwner: Any? = null
+    private var lastFrameAt = 0L
+    private val _cameraRunning = MutableStateFlow(false)
+    val cameraRunning: StateFlow<Boolean> = _cameraRunning
+
+    /** Shortest time between frames shown, from Settings › Camera (Full, 15 fps, 5 fps). */
+    private fun frameIntervalMs(): Long = when (context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getString("pref.camera.frameRate", "full")) {
+        "balanced" -> 1000L / 15
+        "saver" -> 1000L / 5
+        else -> 0L
+    }
+
+    fun startCamera(owner: Any? = null) {
         val s = session ?: return
+        cameraOwner = owner
         _cameraError.value = null
+        if (_cameraRunning.value) return
+        _cameraRunning.value = true
         s.startCamera(object : CameraObserver {
-            override fun onFrame(jpeg: ByteArray) { _cameraFrame.value = jpeg }
-            override fun onCameraStopped(message: String) { _cameraError.value = plainLanguage(message) }
+            override fun onFrame(jpeg: ByteArray) {
+                val now = System.currentTimeMillis()
+                if (now - lastFrameAt < frameIntervalMs()) return
+                lastFrameAt = now
+                _cameraFrame.value = jpeg
+            }
+            override fun onCameraStopped(message: String) {
+                _cameraRunning.value = false
+                _cameraError.value = plainLanguage(message)
+            }
         })
     }
 
-    fun stopCamera() {
+    fun stopCamera(owner: Any? = null) {
+        if (owner != null && owner != cameraOwner) return
+        cameraOwner = null
         session?.stopCamera()
+        _cameraRunning.value = false
         _cameraFrame.value = null
     }
 
     // Messages
 
     fun show(text: String, isError: Boolean, undo: java.util.UUID? = null) {
+        // Confirmations can be turned off in Settings › Alerts and banners; errors and undo always show.
+        if (!isError && undo == null && !prefs.bool("pref.banner.success", true)) return
         _banner.value = Banner(text, isError, undo)
         bannerJob?.cancel()
         bannerJob = scope.launch {
-            delay(if (isError || undo != null) 6000 else 3000)
+            val base = when (prefs.string("pref.banner.duration", "normal")) { "short" -> 2000L; "long" -> 6000L; else -> 3000L }
+            delay(if (isError || undo != null) base * 2 else base)
             _banner.value = null
         }
     }

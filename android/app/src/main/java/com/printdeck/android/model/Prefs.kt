@@ -61,6 +61,15 @@ class Prefs(context: Context, private val settings: Settings) {
         get() = p.getBoolean("pref.notify.due", false)
         set(v) = p.edit().putBoolean("pref.notify.due", v).apply()
 
+    /** Any other choice kept by a settings page, by the iPad's key. [changes] bumps on every write. */
+    private val _changes = MutableStateFlow(0)
+    val changes: StateFlow<Int> = _changes
+    fun bool(key: String, default: Boolean) = p.getBoolean(key, default)
+    fun string(key: String, default: String) = p.getString(key, default) ?: default
+    fun set(key: String, v: Boolean) { p.edit().putBoolean(key, v).apply(); _changes.value++ }
+    fun set(key: String, v: String) { p.edit().putString(key, v).apply(); _changes.value++ }
+    fun remove(keys: List<String>) { val e = p.edit(); keys.forEach { e.remove(it) }; e.apply(); _changes.value++ }
+
     private companion object {
         const val K_OVERRIDE = "lastOverride"
         const val K_FAHRENHEIT = "fahrenheit"

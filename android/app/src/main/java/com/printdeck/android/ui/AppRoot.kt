@@ -106,7 +106,8 @@ fun AppRoot(app: PrintDeckApp) {
         return
     }
 
-    var tab by rememberSaveable { mutableStateOf(Tab.PRINTER) }
+    // Settings › Bottom bar › Open on.
+    var tab by rememberSaveable { mutableStateOf(runCatching { Tab.valueOf(app.prefs.string("pref.sidebar.start", "PRINTER")) }.getOrDefault(Tab.PRINTER)) }
     val incoming by app.incoming.file.collectAsStateWithLifecycle()
     incoming?.let { f ->
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->

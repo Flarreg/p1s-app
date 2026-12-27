@@ -23,6 +23,14 @@ class MainActivity : ComponentActivity() {
             app.printer.startDemoFromTest()
         }
         takeIntent(intent)
+        // Settings › Dashboard › Keep the screen on.
+        lifecycleScope.launch {
+            kotlinx.coroutines.flow.combine(app.printer.status, app.prefs.changes) { s, _ -> s?.jobActive == true }.collect { printing ->
+                val keep = when (app.prefs.string("pref.keepAwake", "never")) { "always" -> true; "whilePrinting" -> printing; else -> false }
+                if (keep) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
         setContent {
             val appearance by app.prefs.appearance.collectAsStateWithLifecycle()
             val dark = appearance != Appearance.LIGHT
@@ -32,7 +40,19 @@ class MainActivity : ComponentActivity() {
                 navigationBarStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             )
-            PrintDeckTheme(appearance) {
+            val changes by app.prefs.changes.collectAsStateWithLifecycle()
+            val sv by app.settings.version.collectAsStateWithLifecycle()
+            val look = androidx.compose.runtime.remember(changes, sv) {
+                com.printdeck.android.ui.theme.Look(
+                    accent = com.printdeck.android.ui.settings.ACCENTS.firstOrNull { it.first == app.prefs.string("pref.accent", "green") }?.second,
+                    trueBlack = app.settings.bool(com.printdeck.android.model.SettingKey.trueBlack),
+                    safeAlerts = app.settings.string(com.printdeck.android.model.SettingKey.alertColors) == "safe",
+                    textScale = when (app.settings.string(com.printdeck.android.model.SettingKey.textSize)) { "small" -> 0.9f; "large" -> 1.15f; "xlarge" -> 1.3f; else -> 1f },
+                    tinted = app.prefs.string("pref.background", "plain") == "tinted",
+                    tint = app.settings.double(com.printdeck.android.model.SettingKey.tintStrength).toFloat(),
+                )
+            }
+            PrintDeckTheme(appearance, look) {
                 AppRoot(app)
             }
         }

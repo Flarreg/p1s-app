@@ -26,6 +26,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -93,11 +96,11 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit, onOpenLibrary: () -> 
             pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) }
         }
         // The iPad's Print queue and History screens, and its SD card screen, as three parts of one tab.
-        androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf("Queue", "History", "SD card").forEachIndexed { i, t ->
-                androidx.compose.material3.SegmentedButton(
+                SegmentedButton(
                     selected = tab == i, onClick = { tab = i },
-                    shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 3),
+                    shape = SegmentedButtonDefaults.itemShape(i, 3),
                     label = { Text(t) }, modifier = Modifier.testTag("prints.tab.$i"),
                 )
             }

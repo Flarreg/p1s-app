@@ -1,0 +1,472 @@
+package com.printdeck.android.ui.settings
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.printdeck.android.PrintDeckApp
+import com.printdeck.android.model.Appearance
+import com.printdeck.android.model.Page
+import com.printdeck.android.model.PrintDefaults
+import com.printdeck.android.model.PrintNotifier
+import com.printdeck.android.model.Settings
+import com.printdeck.android.model.SmartSearchState
+import com.printdeck.android.ui.ConfirmDialog
+import com.printdeck.android.ui.Section
+import com.printdeck.android.ui.common.SmartSearchField
+import com.printdeck.android.ui.explore.ExploreSettingsDialog
+import com.printdeck.android.ui.setup.SetupScreen
+
+/** A settings page: its title, the words search finds it by, and the group it sits in. */
+enum class SettingsPage(val title: String, val keywords: String) {
+    PRINTER("Printer connection", "ip address host serial access code lan certificate ports"),
+    DEMO("Demo printer", "demo simulated pretend fake test try without printer runout fault offline pace"),
+    CONTROLS("Controls", "jog move nozzle toolhead speed step heater temperature warn extrude gcode console keyboard arrows"),
+    CAMERA("Camera", "video live stream start automatically frame rate fps battery"),
+    SAFETY("Warnings and safety", "warning confirm ask alert maintenance critical hold block delete stop"),
+    ALERTS("Alerts and banners", "banner notification notify reminder finish done duration confirmation messages"),
+    PRINTING("Print defaults", "ams timelapse bed leveling flow calibration vibration ask confirm explore preview"),
+    FILAMENT("Filament and cost", "spool roll grams left remaining cost price money electricity purge flush waste multicolor"),
+    EXPLORE("Explore and slicer", "thingiverse token slicer orca bambu studio server"),
+    HISTORY("Print history", "past prints log finished failed canceled success rate keep clear"),
+    APPEARANCE("Appearance", "theme dark light accent color text size font black density motion haptics"),
+    UNITS("Units", "celsius fahrenheit temperature degrees"),
+    TABS("Bottom bar", "start screen tabs open on"),
+    DASHBOARD("Dashboard", "conditions fans ams filament camera details keep screen awake on sleep"),
+    LIBRARY("Library", "tiles grid size file type favorites order"),
+    CAD("CAD", "history tree sketch dimensions edges lines width"),
+    PERFORMANCE("Performance", "battery saver speed smooth frame rate search typos"),
+    STORAGE("Storage", "cache thumbnails temporary files clear reset"),
+    ABOUT("About", "version build android"),
+}
+
+private enum class Group(val title: String, val sections: List<Pair<String?, List<SettingsPage>>>) {
+    PRINTER("Printer", listOf(null to listOf(SettingsPage.PRINTER, SettingsPage.DEMO),
+        "On the printer" to listOf(SettingsPage.CONTROLS, SettingsPage.CAMERA, SettingsPage.SAFETY, SettingsPage.ALERTS))),
+    PRINTING("Printing and filament", listOf(null to listOf(SettingsPage.PRINTING, SettingsPage.FILAMENT),
+        "Models and slicing" to listOf(SettingsPage.EXPLORE), "Records" to listOf(SettingsPage.HISTORY))),
+    APPEARANCE("Appearance and layout", listOf(null to listOf(SettingsPage.APPEARANCE, SettingsPage.UNITS),
+        "Screens" to listOf(SettingsPage.TABS, SettingsPage.DASHBOARD, SettingsPage.LIBRARY, SettingsPage.CAD))),
+    ADVANCED("Advanced", listOf(null to listOf(SettingsPage.PERFORMANCE), "Data" to listOf(SettingsPage.STORAGE))),
+}
+
+private fun registryPage(p: SettingsPage): Page? = when (p) {
+    SettingsPage.CONTROLS -> Page.CONTROLS; SettingsPage.SAFETY -> Page.SAFETY; SettingsPage.LIBRARY -> Page.LIBRARY
+    SettingsPage.CAD -> Page.CAD; SettingsPage.FILAMENT -> Page.FILAMENT; SettingsPage.APPEARANCE -> Page.APPEARANCE
+    SettingsPage.PERFORMANCE -> Page.PERFORMANCE; else -> null
+}
+
+/** Settings, as on the iPad: a searchable list of groups, each with its pages. */
+@Composable
+fun SettingsScreen(app: PrintDeckApp, onBack: () -> Unit) {
+    var group by rememberSaveable { mutableStateOf<String?>(null) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler { when { page != null -> page = null; group != null -> group = null; else -> onBack() } }
+    val open = page?.let { SettingsPage.valueOf(it) }
+    if (open != null) { PageScreen(app, open) { page = null }; return }
+    val g = group?.let { Group.valueOf(it) }
+    Scaffoldish(g?.title ?: "Settings", onBack = { if (g != null) group = null else onBack() }) {
+        if (g != null) {
+            g.sections.forEach { (title, pages) -> Section(title) { pages.forEach { PageRow(it) { page = it.name } } } }
+        } else {
+            var search by remember { mutableStateOf(SmartSearchState()) }
+            SmartSearchField(search, { search = it }, "Search settings", emptyMap())
+            if (search.isEmpty) {
+                Section(null) {
+                    Group.entries.forEach { gr ->
+                        Row(Modifier.fillMaxWidth().clickable { group = gr.name }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("settings.group.${gr.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(gr.title, modifier = Modifier.weight(1f))
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    PageRow(SettingsPage.ABOUT) { page = it.name }
+                }
+            } else {
+                val q = search.text.trim().lowercase()
+                val pages = SettingsPage.entries.filter { "${it.title} ${it.keywords}".lowercase().contains(q) }
+                val items = Settings.all.map { d -> uniffi.p1s_ffi.SearchItem(d.key, d.title, d.keywords + d.info, d.page.title, emptyList(), 0) }
+                val hits = if (q.isEmpty()) emptyList() else uniffi.p1s_ffi.searchItems(search.query(emptyList()), items, 0).mapNotNull { h -> Settings.def(h.id) }
+                if (pages.isEmpty() && hits.isEmpty()) Text("No settings match.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (pages.isNotEmpty()) Section("Pages") { pages.forEach { PageRow(it) { page = it.name } } }
+                val version by app.settings.version.collectAsStateWithLifecycle()
+                hits.groupBy { it.page }.forEach { (p, defs) ->
+                    Section(p.title) { defs.take(4).forEach { SettingRow(app, it, version) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageRow(p: SettingsPage, open: (SettingsPage) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { open(p) }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("settings.page.${p.name.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(p.title, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun Scaffoldish(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            Text(title, style = MaterialTheme.typography.titleLarge)
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+    }
+}
+
+@Composable
+private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) {
+    when (p) {
+        SettingsPage.PRINTER -> Column(Modifier.fillMaxSize()) {
+            Row(Modifier.statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                Text(p.title, style = MaterialTheme.typography.titleLarge)
+            }
+            SetupScreen(app, firstRun = false, onDone = onBack)
+        }
+        SettingsPage.EXPLORE -> { ExploreSettingsDialog(app, onBack) }
+        else -> Scaffoldish(p.title, onBack) {
+            when (p) {
+                SettingsPage.DEMO -> DemoPage(app)
+                SettingsPage.CAMERA -> CameraPage(app)
+                SettingsPage.ALERTS -> AlertsPage(app)
+                SettingsPage.PRINTING -> PrintingPage(app)
+                SettingsPage.FILAMENT -> RegistryPage(app, Page.FILAMENT) { SpoolList(app) }
+                SettingsPage.HISTORY -> HistoryPage(app)
+                SettingsPage.APPEARANCE -> AppearancePage(app)
+                SettingsPage.UNITS -> UnitsPage(app)
+                SettingsPage.TABS -> TabsPage(app)
+                SettingsPage.DASHBOARD -> DashboardPage(app)
+                SettingsPage.STORAGE -> StoragePage(app)
+                SettingsPage.ABOUT -> AboutPage()
+                else -> registryPage(p)?.let { RegistryPage(app, it) }
+            }
+        }
+    }
+}
+
+@Composable
+fun PrefSwitch(app: PrintDeckApp, title: String, key: String, default: Boolean, detail: String? = null, onChange: (Boolean) -> Unit = {}) {
+    val changes by app.prefs.changes.collectAsStateWithLifecycle()
+    val on = remember(changes) { app.prefs.bool(key, default) }
+    Row(Modifier.fillMaxWidth().clickable { app.prefs.set(key, !on); onChange(!on) }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("pref.$key"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(on, { app.prefs.set(key, it); onChange(it) })
+    }
+}
+
+@Composable
+fun PrefChoice(app: PrintDeckApp, title: String, key: String, default: String, options: List<Pair<String, String>>) {
+    val changes by app.prefs.changes.collectAsStateWithLifecycle()
+    val cur = remember(changes) { app.prefs.string(key, default) }
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { open = true }.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, modifier = Modifier.weight(1f))
+        Box {
+            TextButton(onClick = { open = true }) { Text(options.firstOrNull { it.first == cur }?.second ?: "") }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (v, t) -> DropdownMenuItem(text = { Text(t) }, onClick = { open = false; app.prefs.set(key, v) }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+
+@Composable
+private fun ColumnScope.DemoPage(app: PrintDeckApp) {
+    val printer = app.printer
+    Section("Pace") {
+        PrefChoice(app, "Pace", "pref.demo.pace", "quick", listOf("quick" to "10× faster", "realTime" to "Real time"))
+    }
+    Note("At 10× the calibration cube takes about 2 minutes and the pen holder about 8. Real time matches what the slicer predicts.")
+    if (printer.isDemo) {
+        Section("Printer conditions", footer = "These come from the printer's status, like on a real P1S, so the alert clears the moment you switch them off.") {
+            uniffi.p1s_ffi.DemoCondition.entries.forEach { c ->
+                var on by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(c.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, modifier = Modifier.weight(1f))
+                    Switch(on, { on = it; printer.setDemoConditionForTest(c, it) })
+                }
+            }
+        }
+        TextButton(onClick = { printer.leaveDemoPrinter() }) { Text("Stop using the demo printer", color = MaterialTheme.colorScheme.error) }
+        Note("Your real printer's settings, if any, are used again.")
+    } else {
+        TextButton(onClick = { printer.useDemoPrinter() }) { Text("Use the demo printer") }
+        Note("A simulated P1S that runs on this phone, with an AMS, a camera and two sample prints. It works like a real P1S, so every screen works. Nothing is sent to your printer.")
+    }
+}
+
+@Composable
+private fun ColumnScope.CameraPage(app: PrintDeckApp) {
+    Section(null, footer = "The P1S camera allows one viewer at a time, so turning off automatic start leaves it free for Bambu Handy. The camera always stops when the app goes to the background.") {
+        PrefSwitch(app, "Start when opening Camera", "pref.camera.autoStart", true)
+        PrefSwitch(app, "Show on the dashboard", "pref.dashboard.camera", true)
+    }
+    Section(null, footer = "Frames past the limit are dropped before they are decoded, so a lower rate saves battery and keeps the rest of the app smooth. Takes effect the next time the camera starts.") {
+        PrefChoice(app, "Frame rate", "pref.camera.frameRate", "full", listOf("full" to "Full", "balanced" to "15 fps", "saver" to "5 fps"))
+    }
+}
+
+@Composable
+private fun ColumnScope.AlertsPage(app: PrintDeckApp) {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    Section(null, footer = "Confirmations are messages like \u201CPrint started\u201D and \u201CLight on\u201D. Errors always show, and stay twice as long.") {
+        PrefChoice(app, "Show banners for", "pref.banner.duration", "normal", listOf("short" to "Short (2 s)", "normal" to "Normal (3 s)", "long" to "Long (6 s)"))
+        PrefSwitch(app, "Confirmations", "pref.banner.success", true)
+    }
+    Section("Notifications", footer = "PrintDeck can't watch the printer once the app is closed, so the reminder goes by the time left the printer last reported.") {
+        PrefSwitch(app, "Notify when a print is due to finish", "pref.notify.due", false) { on ->
+            if (on && Build.VERSION.SDK_INT >= 33 && !PrintNotifier.isAllowed(context)) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (!PrintNotifier.isAllowed(context)) TextButton(onClick = {
+            context.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName))
+        }, modifier = Modifier.padding(start = 4.dp)) { Text("Turn on notifications in Settings") }
+    }
+    Section("Try them") {
+        TextButton(onClick = { app.printer.show("Light on", false) }, modifier = Modifier.padding(start = 4.dp)) { Text("Show a sample banner") }
+        TextButton(onClick = { app.printer.show("Couldn't reach the printer. Check it's on and on the same Wi-Fi.", true) }, modifier = Modifier.padding(start = 4.dp)) { Text("Show a sample error") }
+    }
+}
+
+@Composable
+private fun ColumnScope.PrintingPage(app: PrintDeckApp) {
+    val d = uniffi.p1s_ffi.defaultPrintRequest(1u)
+    var confirmReset by remember { mutableStateOf(false) }
+    val version by app.settings.version.collectAsStateWithLifecycle()
+    Section("Start every print with", footer = "These are the starting choices in Print a file, the Library, the SD card and Explore. You can still change them for one print on the print screen.") {
+        listOf(Triple("Use the AMS", PrintDefaults.useAms, d.useAms), Triple("Auto bed leveling", PrintDefaults.bedLeveling, d.bedLeveling),
+            Triple("Flow dynamics calibration", PrintDefaults.flowCalibration, d.flowCalibration), Triple("Vibration compensation", PrintDefaults.vibration, d.vibrationCalibration),
+            Triple("Timelapse", PrintDefaults.timelapse, d.timelapse)).forEach { (t, k, def) ->
+            val on = remember(version) { app.settings.boolOr(k, def) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t, modifier = Modifier.weight(1f)); Switch(on, { app.settings.set(k, it) })
+            }
+        }
+    }
+    Section("Explore", footer = "With the model shown first, Print downloads and slices it, then shows its picture with its time and filament, and starts it when you tap Print.") {
+        PrefSwitch(app, "Ask before downloading from Explore", "pref.print.confirmExplore", false)
+        PrefSwitch(app, "Show the model before printing", "pref.print.previewExplore", true)
+    }
+    TextButton(onClick = { confirmReset = true }) { Text("Reset print defaults", color = MaterialTheme.colorScheme.error) }
+    if (confirmReset) ConfirmDialog("Reset print defaults?", "Every print starts with the app's own choices again.", "Reset",
+        onConfirm = { app.settings.remove(listOf(PrintDefaults.useAms, PrintDefaults.bedLeveling, PrintDefaults.flowCalibration, PrintDefaults.vibration, PrintDefaults.timelapse)) },
+        onDismiss = { confirmReset = false })
+}
+
+@Composable
+private fun ColumnScope.HistoryPage(app: PrintDeckApp) {
+    val entries by app.history.entries.collectAsStateWithLifecycle()
+    var confirm by remember { mutableStateOf(false) }
+    Section(null, footer = "Each print this phone sees is logged with its name, start and end time, and how it ended. The log stays on this phone and keeps the latest ${com.printdeck.android.model.PrintHistory.LIMIT} prints.") {
+        PrefSwitch(app, "Keep print history", "pref.history.keep", true)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Prints recorded", modifier = Modifier.weight(1f)); Text("${entries.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    TextButton(onClick = { confirm = true }, enabled = entries.isNotEmpty()) { Text("Clear print history", color = MaterialTheme.colorScheme.error) }
+    if (confirm) ConfirmDialog("Clear print history?", "This can't be undone.", "Clear ${entries.size} prints", onConfirm = { app.history.clear() }, onDismiss = { confirm = false })
+}
+
+@Composable
+private fun ColumnScope.AppearancePage(app: PrintDeckApp) {
+    val appearance by app.prefs.appearance.collectAsStateWithLifecycle()
+    var confirmReset by remember { mutableStateOf(false) }
+    Section("Theme") {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+            val options = listOf(Appearance.SYSTEM to "Automatic", Appearance.LIGHT to "Light", Appearance.DARK to "Dark")
+            options.forEachIndexed { i, (a, label) ->
+                SegmentedButton(selected = appearance == a, onClick = { app.prefs.setAppearance(a) }, shape = SegmentedButtonDefaults.itemShape(i, options.size), label = { Text(label) })
+            }
+        }
+    }
+    Section("Accent color", footer = "Used for buttons, progress, the bottom bar selection and the background tint.") {
+        AccentPicker(app)
+    }
+    Section("Layout") {
+        PrefChoice(app, "Background", "pref.background", "plain", listOf("plain" to "System", "tinted" to "Tinted"))
+        PrefChoice(app, "Density", "pref.density", "comfortable", listOf("comfortable" to "Comfortable", "compact" to "Compact"))
+    }
+    Section(null) {
+        PrefChoice(app, "Motion", "pref.motion", "full", listOf("full" to "Full", "reduced" to "Reduced"))
+        PrefSwitch(app, "Haptics", "pref.haptics", true)
+    }
+    RegistryGroups(app, Page.APPEARANCE)
+    TextButton(onClick = { confirmReset = true }) { Text("Restore appearance defaults", color = MaterialTheme.colorScheme.error) }
+    if (confirmReset) ConfirmDialog("Restore appearance defaults?", "Theme, colors, text and layout go back to how the app started.", "Restore",
+        onConfirm = {
+            app.prefs.setAppearance(Appearance.DARK)
+            app.prefs.remove(listOf("pref.accent", "pref.background", "pref.density", "pref.motion", "pref.haptics"))
+            app.settings.reset(Settings.on(Page.APPEARANCE))
+        }, onDismiss = { confirmReset = false })
+}
+
+/** The iPad's accent colors, in Android's own tones. */
+val ACCENTS = listOf("green" to Color(0xFF3DDC74), "blue" to Color(0xFF5AA9FF), "teal" to Color(0xFF4FD1C5), "orange" to Color(0xFFFF9F43),
+    "red" to Color(0xFFFF6B5E), "pink" to Color(0xFFFF7EB6), "purple" to Color(0xFFB18CFF), "graphite" to Color(0xFF9AA0A6))
+
+@Composable
+private fun AccentPicker(app: PrintDeckApp) {
+    val changes by app.prefs.changes.collectAsStateWithLifecycle()
+    val cur = remember(changes) { app.prefs.string("pref.accent", "green") }
+    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        ACCENTS.forEach { (name, c) ->
+            Box(Modifier.size(32.dp).background(c, CircleShape).clickable { app.prefs.set("pref.accent", name) }.testTag("accent.$name"), contentAlignment = Alignment.Center) {
+                if (cur == name) Box(Modifier.size(12.dp).background(Color.White, CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.UnitsPage(app: PrintDeckApp) {
+    val f by app.prefs.fahrenheit.collectAsStateWithLifecycle()
+    Section("Temperature", footer = "A 220°C nozzle shows as ${com.printdeck.android.model.Format.temp(220f, f)}. The printer itself always works in Celsius; targets you set are converted.") {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+            SegmentedButton(selected = f, onClick = { app.prefs.setFahrenheit(true) }, shape = SegmentedButtonDefaults.itemShape(0, 2), label = { Text("Fahrenheit") })
+            SegmentedButton(selected = !f, onClick = { app.prefs.setFahrenheit(false) }, shape = SegmentedButtonDefaults.itemShape(1, 2), label = { Text("Celsius") })
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.TabsPage(app: PrintDeckApp) {
+    Section(null, footer = "The screen the app shows when it starts.") {
+        PrefChoice(app, "Open on", "pref.sidebar.start", "PRINTER",
+            listOf("PRINTER" to "Printer", "CONTROLS" to "Controls", "MODELS" to "Models", "PRINTS" to "Prints", "MORE" to "More"))
+    }
+    Note("A phone's bottom bar holds five places, so every one stays. Camera, Device, CAD, Playground and Settings are under More.")
+}
+
+@Composable
+private fun ColumnScope.DashboardPage(app: PrintDeckApp) {
+    Section("Show on the dashboard", footer = "Temperatures, speed, the light and the current job always show.") {
+        PrefSwitch(app, "Fan speeds", "pref.dashboard.fans", true)
+        PrefSwitch(app, "Filament (AMS)", "pref.dashboard.ams", true)
+        PrefSwitch(app, "Camera", "pref.dashboard.camera", true)
+        PrefSwitch(app, "Printer details", "pref.dashboard.details", true)
+    }
+    Section(null, footer = "Stops the phone from locking while the app is open, so you can watch a print. Uses more battery.") {
+        PrefChoice(app, "Keep the screen on", "pref.keepAwake", "never", listOf("never" to "Never", "whilePrinting" to "While printing", "always" to "Always"))
+    }
+}
+
+@Composable
+private fun ColumnScope.StoragePage(app: PrintDeckApp) {
+    val context = LocalContext.current
+    var confirmReset by remember { mutableStateOf(false) }
+    var tick by remember { mutableStateOf(0) }
+    val temp = remember(tick) { context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+    Section(null, footer = "Downloads, shared pictures and pictures from Explore. Your library, queue and printer settings are kept.") {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Temporary files", modifier = Modifier.weight(1f)); Text(com.printdeck.android.model.Format.bytes(temp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }; tick++ }, modifier = Modifier.padding(start = 4.dp)) { Text("Clear temporary files") }
+    }
+    TextButton(onClick = { confirmReset = true }) { Text("Reset all settings", color = MaterialTheme.colorScheme.error) }
+    Note("Puts every option in Settings back to its default. Your printer, library, queue and Explore tokens are kept.")
+    if (confirmReset) ConfirmDialog("Reset all settings?", "Appearance, bottom bar, dashboard, units, print defaults, camera and banner options go back to their defaults.", "Reset all settings",
+        onConfirm = {
+            app.settings.reset(Settings.all)
+            app.settings.remove(listOf(PrintDefaults.useAms, PrintDefaults.bedLeveling, PrintDefaults.flowCalibration, PrintDefaults.vibration, PrintDefaults.timelapse))
+            app.prefs.remove(listOf("pref.accent", "pref.background", "pref.density", "pref.motion", "pref.haptics", "pref.camera.autoStart", "pref.camera.frameRate",
+                "pref.dashboard.fans", "pref.dashboard.ams", "pref.dashboard.camera", "pref.dashboard.details", "pref.keepAwake", "pref.banner.duration", "pref.banner.success",
+                "pref.notify.due", "pref.sidebar.start", "pref.print.confirmExplore", "pref.print.previewExplore", "pref.library.sort"))
+            app.prefs.setAppearance(Appearance.DARK); app.prefs.setFahrenheit(true)
+        }, onDismiss = { confirmReset = false })
+}
+
+@Composable
+private fun ColumnScope.AboutPage() {
+    val context = LocalContext.current
+    val info = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull() }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+        Text("PrintDeck", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Control and print for the Bambu Lab P1S, over your own network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Section(null) {
+        listOf("Version" to (info?.versionName ?: ""), "Build" to "${info?.longVersionCode ?: ""}", "Android" to Build.VERSION.RELEASE).forEachIndexed { i, (t, v) ->
+            if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { Text(t, modifier = Modifier.weight(1f)); Text(v, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** Each loaded roll with what's left, set by hand or refilled. */
+@Composable
+private fun ColumnScope.SpoolList(app: PrintDeckApp) {
+    val spools by app.spools.spools.collectAsStateWithLifecycle()
+    if (spools.isEmpty() || !app.spools.enabled) return
+    Section("Rolls loaded now", footer = "Bambu rolls with a tag report what's left themselves; others start at the new roll weight and are counted down by each print from this app.") {
+        spools.forEach { s ->
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(app.spools.label(s))
+                    Text("About ${s.gramsLeft.toInt()} g of ${s.fullGrams.toInt()} g" + if (s.guessed) " (a guess until set)" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { app.spools.refill(s.tray) }) { Text("This is a new roll") }
+            }
+        }
+    }
+}

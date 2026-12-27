@@ -232,7 +232,7 @@ fun LibraryScreen(app: PrintDeckApp, onOpenFile: (IncomingFile) -> Unit, onImpor
                         DropdownMenuItem(text = { Text(if (m.favorite) "Remove from favorites" else "Add to favorites") }, onClick = { menu = false; lib.toggleFavorite(m) })
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = m })
                         DropdownMenuItem(text = { Text("Select") }, onClick = { menu = false; selecting = true; picked = picked + m.id })
-                        DropdownMenuItem(text = { Text("Remove from library", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; lib.remove(m) })
+                        DropdownMenuItem(text = { Text("Remove from library", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; lib.remove(listOf(m)) })
                     }
                 }
             }

@@ -2,6 +2,7 @@ package com.printdeck.android.ui.more
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Science
@@ -56,6 +60,8 @@ fun MoreScreen(app: PrintDeckApp) {
             BackRow("Printer details") { page = "" }
             SetupScreen(app, firstRun = false, onDone = { page = "" })
         }
+        "camera" -> com.printdeck.android.ui.camera.CameraScreen(app) { page = "" }
+        "settings" -> com.printdeck.android.ui.settings.SettingsScreen(app) { page = "" }
         else -> MoreList(app) { page = it }
     }
 }
@@ -89,6 +95,12 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Text("More", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+
+        // The iPad sidebar's other places.
+        Section(null) {
+            Box(Modifier.testTag("more.camera")) { ReadingRow("Camera", "", icon = Icons.Outlined.Videocam, onClick = { open("camera") }) }
+            Box(Modifier.testTag("more.settings")) { ReadingRow("Settings", "", icon = Icons.Outlined.Settings, divider = false, onClick = { open("settings") }) }
+        }
 
         if (printer.isDemo) {
             Section("Demo printer", footer = "A simulated P1S running on this phone. Fill in your real printer under Printer details to switch to it.") {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import com.printdeck.android.model.Appearance
 
 // PrintDeck's green, from the app icon, on plain dark greys. No gradients,
@@ -66,16 +67,43 @@ private val LightStatus = StatusColors(Color(0xFF138A3E), Color(0xFF9A6B00), Col
 
 val LocalStatusColors = staticCompositionLocalOf { DarkStatus }
 
+/** The look chosen in Settings › Appearance. */
+data class Look(
+    val accent: Color? = null,
+    val trueBlack: Boolean = false,
+    /** Color-blind friendly: blue, orange and purple instead of yellow, orange and red on alert badges. */
+    val safeAlerts: Boolean = false,
+    val textScale: Float = 1f,
+    val tinted: Boolean = false,
+    val tint: Float = 1f,
+)
+
 @Composable
-fun PrintDeckTheme(appearance: Appearance, content: @Composable () -> Unit) {
+fun PrintDeckTheme(appearance: Appearance, look: Look = Look(), content: @Composable () -> Unit) {
     val dark = when (appearance) {
         Appearance.DARK -> true
         Appearance.LIGHT -> false
         Appearance.SYSTEM -> isSystemInDarkTheme()
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalStatusColors provides if (dark) DarkStatus else LightStatus) {
-        MaterialTheme(colorScheme = if (dark) Dark else Light, typography = Typography(), content = content)
+    var scheme = if (dark) Dark else Light
+    look.accent?.let { a -> scheme = scheme.copy(primary = if (dark) a else a.darken(), onPrimary = if (dark) Color(0xFF0B0D0E) else Color.White) }
+    if (dark && look.trueBlack) scheme = scheme.copy(background = Color.Black, surface = Color.Black)
+    if (look.tinted) {
+        val wash = (look.accent ?: scheme.primary).copy(alpha = (0.06f * look.tint).coerceIn(0f, 0.2f))
+        scheme = scheme.copy(background = wash.compositeOver(scheme.background), surface = wash.compositeOver(scheme.surface))
+    }
+    var status = if (dark) DarkStatus else LightStatus
+    if (look.safeAlerts) status = status.copy(yellow = status.blue, red = if (dark) Color(0xFFB18CFF) else Color(0xFF6A3FB5))
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalStatusColors provides status,
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * look.textScale),
+    ) {
+        MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
     }
 }
+
+private fun Color.darken() = Color(red * 0.62f, green * 0.62f, blue * 0.62f, alpha)
+
 
 val Brand = Green
