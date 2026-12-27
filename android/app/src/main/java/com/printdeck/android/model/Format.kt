@@ -66,6 +66,14 @@ object Format {
         return "$day $time"
     }
 
+    /** File sizes as the phone's Files app shows them. */
+    fun bytes(v: Long): String = when {
+        v >= 1_000_000_000 -> "%.1f GB".format(v / 1e9)
+        v >= 1_000_000 -> "%.1f MB".format(v / 1e6)
+        v >= 1_000 -> "%.0f KB".format(v / 1e3)
+        else -> "$v bytes"
+    }
+
     fun percent(value: UByte?): String = if (value == null) "–" else "$value%"
 
     fun speed(speed: PrintSpeed): String = when (speed) {

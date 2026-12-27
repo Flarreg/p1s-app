@@ -68,8 +68,12 @@ class LibraryModel(
 
     var favoritesOnly = false
         set(v) { field = v; reloadModels() }
-    var search = ""
-        set(v) { field = v; reloadModels() }
+    /** Words and filter chips in the search field. */
+    var query = SmartSearchState()
+        set(v) { if (v != field) { field = v; reloadModels() } }
+    private val _searchValues = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    /** Values each search filter can take, for the chips. */
+    val searchValues: StateFlow<Map<String, List<String>>> = _searchValues
     var sort: LibrarySort = runCatching { LibrarySort.valueOf(prefs.getString("pref.library.sort", null) ?: "") }.getOrDefault(LibrarySort.ADDED)
         set(v) { field = v; prefs.edit().putString("pref.library.sort", v.name).apply(); reloadModels() }
 
@@ -95,7 +99,23 @@ class LibraryModel(
     val allModels get() = sort.sorted((library?.models(false, "") ?: emptyList()).filter { it.id !in hidden })
 
     private fun reloadModels() {
-        var all = (library?.models(favoritesOnly, search.trim()) ?: emptyList()).filter { it.id !in hidden }
+        var all = (library?.models(favoritesOnly, "") ?: emptyList()).filter { it.id !in hidden }
+        _searchValues.value = mapOf(
+            "type" to all.map { fileType(it.name) }.toSortedSet().toList(),
+            "site" to all.mapNotNull { it.sourceSite }.toSortedSet().toList(),
+            "date" to listOf("today", "this week", "this month", "this year"),
+        )
+        if (!query.isEmpty) {
+            // Typo-tolerant words and the type, site and date filters; the
+            // order comes from the sort the person picked, not the score.
+            val items = all.map { m ->
+                uniffi.p1s_ffi.SearchItem(m.id, m.name, listOf(m.sourceSite ?: ""), "Library",
+                    listOf(uniffi.p1s_ffi.SearchFilter("type", fileType(m.name).lowercase()), uniffi.p1s_ffi.SearchFilter("site", (m.sourceSite ?: "").lowercase())),
+                    m.addedUnix.toLong())
+            }
+            val hits = uniffi.p1s_ffi.searchItems(query.query(SEARCH_KEYS), items, System.currentTimeMillis() / 1000).map { it.id }.toSet()
+            all = all.filter { it.id in hits }
+        }
         all = sort.sorted(all)
         if (settings.bool(SettingKey.favoritesFirst)) all = all.filter { it.favorite } + all.filter { !it.favorite }
         _models.value = all
@@ -368,6 +388,7 @@ class LibraryModel(
 
     companion object {
         const val REMOVAL_GRACE_MS = 10_000L
+        val SEARCH_KEYS = listOf("type", "site", "date")
 
         fun fileType(name: String): String {
             val l = name.lowercase()

@@ -29,6 +29,10 @@ class PrintDeckApp : Application() {
         private set
     lateinit var library: LibraryModel
         private set
+    lateinit var explore: com.printdeck.android.model.ExploreModel
+        private set
+    /** The app's own browser for model sites; its tabs live as long as the app. */
+    val browser by lazy { com.printdeck.android.ui.explore.SiteBrowser(this) }
     val undo = UndoHistory()
     val incoming = Incoming()
 
@@ -42,6 +46,7 @@ class PrintDeckApp : Application() {
         history = PrintHistory(this, keep = { prefs.keepHistory }, spools = spools)
         alerts = AlertCenter(printer, prefs, settings, spools)
         library = LibraryModel(this, printer, { alerts }, settings, undo)
+        explore = com.printdeck.android.model.ExploreModel(this, printer, library, settings, prefs) { _, _ -> null }
         printer.onStatusChange = { previous, current ->
             history.observe(previous, current)
             spools.sync(current)

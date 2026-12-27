@@ -58,7 +58,7 @@ import java.util.Locale
 
 /** The Prints tab: open a sliced file to print, and the files on the printer's SD card. */
 @Composable
-fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit) {
+fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit, onOpenLibrary: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pickError by remember { mutableStateOf<String?>(null) }
@@ -71,7 +71,7 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit) {
                     pickError = null
                     app.incoming.open(f)
                 } else {
-                    pickError = "${f.name} isn't sliced yet. Slicing STL, STEP and other model files on your slice server comes with the Models tab, in the next build."
+                    pickError = "${f.name} isn't sliced yet. Open it from Explore to slice it on your slice server."
                 }
             } catch (e: Exception) {
                 pickError = e.message ?: "The file couldn't be opened."
@@ -79,6 +79,7 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit) {
         }
     }
 
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -91,7 +92,21 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit) {
             ) { Text("Choose a file") }
             pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) }
         }
-        SdCardSection(app, onStarted)
+        // The iPad's Print queue and History screens, and its SD card screen, as three parts of one tab.
+        androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Queue", "History", "SD card").forEachIndexed { i, t ->
+                androidx.compose.material3.SegmentedButton(
+                    selected = tab == i, onClick = { tab = i },
+                    shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 3),
+                    label = { Text(t) }, modifier = Modifier.testTag("prints.tab.$i"),
+                )
+            }
+        }
+        when (tab) {
+            0 -> com.printdeck.android.ui.prints.QueueSection(app, onOpenLibrary)
+            1 -> com.printdeck.android.ui.prints.HistorySection(app) { picker.launch(arrayOf("*/*")) }
+            else -> SdCardSection(app, onStarted)
+        }
     }
 }
 
@@ -119,6 +134,17 @@ private fun SdCardSection(app: PrintDeckApp, onStarted: () -> Unit) {
         }
         loading = false
     }
+    suspend fun delete(f: SdFile) {
+        try {
+            printer.deleteFile(f.name)
+            printer.show("Deleted ${f.name}", false)
+            reload()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            printer.show(e)
+        }
+    }
     LaunchedEffect(conn is ConnectionState.Connected) { if (conn is ConnectionState.Connected) reload() }
 
     Section("SD card", trailing = {
@@ -132,14 +158,25 @@ private fun SdCardSection(app: PrintDeckApp, onStarted: () -> Unit) {
             error != null -> Text(error ?: "", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
             files.isNullOrEmpty() -> Text("SD card is empty", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> files?.forEach { f ->
-                SdRow(f, busy = working == f.name, onPrint = { toReprint = f }, onDelete = { toDelete = f })
+                SdRow(f, busy = working == f.name, onPrint = { toReprint = f },
+                    onDelete = { if (app.settings.bool(com.printdeck.android.model.SettingKey.confirmDeleteFiles)) toDelete = f else scope.launch { delete(f) } },
+                    onSave = {
+                        scope.launch {
+                            working = f.name
+                            try {
+                                val data = printer.downloadFile(f.name)
+                                app.library.add(data, f.name.removeSuffix(".3mf").removeSuffix(".gcode"))
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { printer.show(e) }
+                            working = null
+                        }
+                    })
             }
         }
     }
 
     toReprint?.let { f ->
         ConfirmDialog(
-            title = "Print ${f.name}?",
+            title = "Print ${f.name} again?",
             message = "Uses the file already on the SD card, with AMS trays matched automatically. Check the build plate is clear first.",
             confirm = "Print again",
             destructive = false,
@@ -162,27 +199,15 @@ private fun SdCardSection(app: PrintDeckApp, onStarted: () -> Unit) {
         ConfirmDialog(
             title = "Delete ${f.name}?",
             message = "This can't be undone.",
-            confirm = "Delete",
-            onConfirm = {
-                scope.launch {
-                    try {
-                        printer.deleteFile(f.name)
-                        printer.show("Deleted ${f.name}", false)
-                        reload()
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        printer.show(e)
-                    }
-                }
-            },
+            confirm = "Delete from SD card",
+            onConfirm = { scope.launch { delete(f) } },
             onDismiss = { toDelete = null },
         )
     }
 }
 
 @Composable
-private fun SdRow(f: SdFile, busy: Boolean, onPrint: () -> Unit, onDelete: () -> Unit) {
+private fun SdRow(f: SdFile, busy: Boolean, onPrint: () -> Unit, onDelete: () -> Unit, onSave: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val printable = !f.isDir && (f.name.endsWith(".3mf", true) || f.name.endsWith(".gcode", true))
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,6 +224,7 @@ private fun SdRow(f: SdFile, busy: Boolean, onPrint: () -> Unit, onDelete: () ->
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Actions for ${f.name}") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (printable) DropdownMenuItem(text = { Text("Print again") }, onClick = { menu = false; onPrint() })
+                if (printable) DropdownMenuItem(text = { Text("Save to library") }, onClick = { menu = false; onSave() })
                 DropdownMenuItem(text = { Text("Delete from SD card", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
             }
         }

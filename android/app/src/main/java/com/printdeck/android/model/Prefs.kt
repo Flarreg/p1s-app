@@ -46,6 +46,16 @@ class Prefs(context: Context, private val settings: Settings) {
         get() = p.getBoolean("pref.history.keep", true)
         set(v) = p.edit().putBoolean("pref.history.keep", v).apply()
 
+    /** Show the model in 3D with a Print button before an Explore print goes (Settings › Print defaults). */
+    var previewBeforePrint: Boolean
+        get() = p.getBoolean("pref.print.previewExplore", true)
+        set(v) = p.edit().putBoolean("pref.print.previewExplore", v).apply()
+
+    /** Ask before downloading and printing from Explore. */
+    var confirmExplorePrint: Boolean
+        get() = p.getBoolean("pref.print.confirmExplore", false)
+        set(v) = p.edit().putBoolean("pref.print.confirmExplore", v).apply()
+
     /** Remind when a print is due to finish, while the app is away. */
     var notifyWhenDue: Boolean
         get() = p.getBoolean("pref.notify.due", false)

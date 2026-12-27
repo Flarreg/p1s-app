@@ -14,6 +14,10 @@ adb shell cmd uimode night yes
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+# A just-booted emulator can raise "Pixel Launcher isn't responding" over the
+# app mid-test; system error dialogs stay hidden for these runs.
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 status=0
 adb logcat -c || true
 run() {

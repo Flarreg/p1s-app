@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -46,6 +47,7 @@ import com.printdeck.android.ui.setup.SetupScreen
 enum class Tab(val title: String, val icon: ImageVector) {
     PRINTER("Printer", Icons.Outlined.Dashboard),
     CONTROLS("Controls", Icons.Outlined.Tune),
+    MODELS("Models", Icons.Outlined.ViewInAr),
     PRINTS("Prints", Icons.Outlined.Print),
     MORE("More", Icons.Outlined.MoreHoriz),
 }
@@ -70,7 +72,10 @@ fun AppRoot(app: PrintDeckApp) {
 
     LaunchedEffect(banner) {
         val b = banner ?: return@LaunchedEffect
-        snackbar.showSnackbar(b.text, duration = if (b.isError) SnackbarDuration.Long else SnackbarDuration.Short)
+        val undo = b.undo
+        val r = snackbar.showSnackbar(b.text, actionLabel = if (undo != null) "Undo" else null,
+            duration = if (b.isError || undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && undo != null) app.undo.undo(undo)
         printer.dismissBanner()
     }
 
@@ -82,6 +87,17 @@ fun AppRoot(app: PrintDeckApp) {
     }
 
     GateHost(app)
+    // What an Explore print can ask, wherever it was started from.
+    var exploreSettings by remember { mutableStateOf(false) }
+    com.printdeck.android.ui.explore.ExploreDialogs(app) { exploreSettings = true }
+    if (exploreSettings) com.printdeck.android.ui.explore.ExploreSettingsDialog(app) { exploreSettings = false }
+    // The app's browser for model sites, over everything while it's open.
+    if (app.browser.presented) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { app.browser.presented = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) { com.printdeck.android.ui.explore.SiteBrowserScreen(app, app.browser) }
+    }
 
     if (isCoverWindow()) {
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
@@ -144,7 +160,8 @@ fun AppRoot(app: PrintDeckApp) {
                         onStartPrint = { tab = Tab.PRINTS },
                     )
                     Tab.CONTROLS -> ControlsScreen(app)
-                    Tab.PRINTS -> PrintsScreen(app, onStarted = { tab = Tab.PRINTER })
+                    Tab.MODELS -> com.printdeck.android.ui.models.ModelsScreen(app)
+                    Tab.PRINTS -> PrintsScreen(app, onStarted = { tab = Tab.PRINTER }, onOpenLibrary = { tab = Tab.MODELS })
                     Tab.MORE -> MoreScreen(app)
                 }
             }

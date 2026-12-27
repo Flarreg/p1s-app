@@ -59,10 +59,10 @@ private val Light = lightColorScheme(
 
 /** Colours that mean something: they stay the same whatever the theme. */
 @Immutable
-data class StatusColors(val green: Color, val yellow: Color, val orange: Color, val red: Color, val blue: Color)
+data class StatusColors(val green: Color, val yellow: Color, val orange: Color, val red: Color, val blue: Color, val gold: Color)
 
-private val DarkStatus = StatusColors(Color(0xFF3DDC74), Color(0xFFF2C94C), Color(0xFFFF9F43), Color(0xFFFF6B5E), Color(0xFF5AA9FF))
-private val LightStatus = StatusColors(Color(0xFF138A3E), Color(0xFF9A6B00), Color(0xFFB85400), Color(0xFFC4281C), Color(0xFF1565C0))
+private val DarkStatus = StatusColors(Color(0xFF3DDC74), Color(0xFFF2C94C), Color(0xFFFF9F43), Color(0xFFFF6B5E), Color(0xFF5AA9FF), Color(0xFFFFD60A))
+private val LightStatus = StatusColors(Color(0xFF138A3E), Color(0xFF9A6B00), Color(0xFFB85400), Color(0xFFC4281C), Color(0xFF1565C0), Color(0xFF9A6700))
 
 val LocalStatusColors = staticCompositionLocalOf { DarkStatus }
 

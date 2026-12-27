@@ -63,8 +63,14 @@ class PrintFlowTest {
     private fun upload() {
         waitTag("print.start", 30_000)
         compose.waitUntil(30_000) { compose.onNodeWithTag("print.start").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled).not() }
-        compose.onNodeWithTag("print.start").performClick()
-        waitText("Upload and print")
+        // A system dialog over the app can swallow a tap: tap again if the question doesn't come.
+        var asked = false
+        for (attempt in 1..3) {
+            compose.onNodeWithTag("print.start").performClick()
+            asked = runCatching { waitText("Upload and print", 10_000) }.isSuccess
+            if (asked) break
+        }
+        assertTrue("Tapping Print should ask before uploading", asked)
         compose.onAllNodesWithText("Upload and print")[0].performClick()
         waitTag("job.pause", 120_000)
     }
