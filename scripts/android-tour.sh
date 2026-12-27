@@ -20,6 +20,25 @@ adb shell settings put global hide_error_dialogs 1 || true
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 status=0
 adb logcat -c || true
+# ONLY=CadTest,LibraryPrintsTest runs just those classes and skips the rest of the tour.
+if [ -n "${ONLY:-}" ]; then
+  IFS=',' read -ra classes <<< "$ONLY"
+  for c in "${classes[@]}"; do
+    adb shell wm size 1224x2992
+    adb shell wm density 480
+    adb shell pm clear com.printdeck.android >/dev/null
+    sleep 2
+    adb shell am instrument -w -e class "com.printdeck.android.$c" \
+      com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-only-$c.log"
+    if ! grep -q "^OK (" "$out/instrument-only-$c.log"; then
+      status=1
+      adb logcat -d -b crash > "$out/crash-only-$c.log"
+      adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL|cadkernel|jna" | tail -120 >> "$out/crash-only-$c.log"
+    fi
+    adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+  done
+  exit $status
+fi
 run() {
   adb logcat -c || true
   local size=$1 res=$2 density=$3

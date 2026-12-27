@@ -10,6 +10,10 @@ on:
         description: Take the emulator picture tour
         type: boolean
         default: true
+      only:
+        description: Run only these test classes (comma-separated, e.g. CadTest); empty runs the whole tour
+        type: string
+        default: ""
   push:
     branches: [main]
     paths:
@@ -89,7 +93,7 @@ jobs:
           profile: pixel_7_pro
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: scripts/android-tour.sh
+          script: ONLY="${{ inputs.only }}" scripts/android-tour.sh
       - name: Publish the pictures to a results branch
         if: always() && (github.event_name == 'push' || inputs.tour)
         env:
