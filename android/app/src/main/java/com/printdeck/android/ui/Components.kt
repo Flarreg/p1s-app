@@ -20,6 +20,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -155,3 +158,27 @@ fun ConfirmDialog(
 }
 
 val ScreenPadding = Arrangement.spacedBy(20.dp)
+
+/** Where a control's last command stands, in a few words under it, as on the iPad. */
+@Composable
+fun CommandStatus(app: com.printdeck.android.PrintDeckApp, key: String, idle: String? = null, modifier: Modifier = Modifier) {
+    val states by app.printer.commandStates.collectAsStateWithLifecycle()
+    val st = states[key]
+    val colors = LocalStatusColors.current
+    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
+    val (text, tint) = when (st) {
+        com.printdeck.android.model.PrinterModel.CommandState.Sending -> "Sending…" to MaterialTheme.colorScheme.onSurfaceVariant
+        is com.printdeck.android.model.PrinterModel.CommandState.Confirmed -> "Printer confirmed at ${time.format(java.util.Date(st.at))}" to MaterialTheme.colorScheme.onSurfaceVariant
+        is com.printdeck.android.model.PrinterModel.CommandState.Unverified -> "Sent, not confirmed by the printer yet" to colors.orange
+        is com.printdeck.android.model.PrinterModel.CommandState.Refused -> "Refused: ${st.reason}" to colors.red
+        null -> (idle ?: return) to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Text(text, style = MaterialTheme.typography.bodySmall, color = tint, modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("status.$key"))
+}
+
+/** Whether a keyed command is on its way, so its button can wait. */
+@Composable
+fun sending(app: com.printdeck.android.PrintDeckApp, key: String): Boolean {
+    val states by app.printer.commandStates.collectAsStateWithLifecycle()
+    return states[key] == com.printdeck.android.model.PrinterModel.CommandState.Sending
+}

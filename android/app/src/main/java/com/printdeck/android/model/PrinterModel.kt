@@ -137,6 +137,8 @@ class PrinterModel(
     fun disconnect() {
         stopCamera()
         _homed.value = false
+        forgetToolhead()
+        _commandStates.value = emptyMap()
         val s = session
         session = null
         if (s != null) scope.launch { runCatching { s.closeSession() } }
@@ -248,37 +250,96 @@ class PrinterModel(
     private val _homed = MutableStateFlow(false)
     val homed: StateFlow<Boolean> = _homed
 
+    /** Where a control's last command stands, by a key such as "nozzle", as on the iPad. */
+    sealed class CommandState {
+        object Sending : CommandState()
+        data class Confirmed(val at: Long) : CommandState()
+        /** Sent, but the printer hasn't acknowledged it yet. */
+        data class Unverified(val at: Long) : CommandState()
+        data class Refused(val reason: String) : CommandState()
+    }
+
+    private val _commandStates = MutableStateFlow<Map<String, CommandState>>(emptyMap())
+    val commandStates: StateFlow<Map<String, CommandState>> = _commandStates
+    private fun setState(key: String, st: CommandState) { _commandStates.value = _commandStates.value + (key to st) }
+
+    /** The app's own count of where the toolhead is; the P1S doesn't report it. */
+    data class Toolhead(val x: Double? = null, val y: Double? = null, val z: Double? = null) {
+        val known get() = x != null || y != null || z != null
+    }
+    private val _toolhead = MutableStateFlow(Toolhead())
+    val toolhead: StateFlow<Toolhead> = _toolhead
+
+    /** After moves the app can't follow exactly. */
+    fun forgetToolhead() { _toolhead.value = Toolhead() }
+
+    /** Note a move the printer accepted. */
+    fun noteMove(dx: Double? = null, dy: Double? = null, dz: Double? = null, x: Double? = null, y: Double? = null, z: Double? = null) {
+        val t = uniffi.p1s_ffi.printerTravel()
+        fun clamp(v: Double, hi: Float) = v.coerceIn(0.0, hi.toDouble())
+        var h = _toolhead.value
+        h = h.copy(
+            x = x?.let { clamp(it, t.xMax) } ?: h.x?.let { clamp(it + (dx ?: 0.0), t.xMax) },
+            y = y?.let { clamp(it, t.yMax) } ?: h.y?.let { clamp(it + (dy ?: 0.0), t.yMax) },
+            z = z?.let { clamp(it, t.zMax) } ?: h.z?.let { clamp(it + (dz ?: 0.0), t.zMax) },
+        )
+        _toolhead.value = h
+    }
+
+    /**
+     * Run a printer command with a banner on failure. With a [key], the
+     * control's own status line shows where it stands, and a second press
+     * while the first is still sending is ignored.
+     */
     fun perform(
         label: String,
         success: String? = null,
+        key: String? = null,
         then: (() -> Unit)? = null,
         op: suspend (PrinterSession) -> CommandResult,
     ) {
         val s = session
         if (s == null) {
             show("Not connected to the printer", true)
+            key?.let { setState(it, CommandState.Refused("Not connected")) }
             return
         }
-        _pending.value = label
+        if (key != null) {
+            if (_commandStates.value[key] == CommandState.Sending) return
+            setState(key, CommandState.Sending)
+        } else {
+            // Keyed commands show their own state; only the others use the shared spinner.
+            _pending.value = label
+        }
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { op(s) }
                 then?.invoke()
                 when (result) {
-                    CommandResult.CONFIRMED -> success?.let { show(it, false) }
-                    CommandResult.SENT -> show("$label: sent, waiting for the printer to report it", false)
+                    CommandResult.CONFIRMED -> {
+                        key?.let { setState(it, CommandState.Confirmed(System.currentTimeMillis())) }
+                        if (key == "home") { _homed.value = true; forgetToolhead() }
+                        if (key == null) success?.let { show(it, false) }
+                    }
+                    CommandResult.SENT -> {
+                        key?.let { setState(it, CommandState.Unverified(System.currentTimeMillis())) }
+                        // The printer often answers a home late; moves are allowed.
+                        if (key == "home") _homed.value = true
+                        if (key == null) show("$label: sent, waiting for the printer to report it", false)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                key?.let { setState(it, CommandState.Refused(describe(e))) }
                 show(e)
             } finally {
-                _pending.value = null
+                if (key == null) _pending.value = null
             }
         }
     }
 
-    fun home() = perform("Home", success = "Homed", then = { _homed.value = true }) { it.home() }
+    fun home() = perform("Home all axes", key = "home") { it.home() }
 
     private val _emergencyRunning = MutableStateFlow(false)
     val emergencyRunning: StateFlow<Boolean> = _emergencyRunning
@@ -550,6 +611,8 @@ class PrinterModel(
                 _status.value = status
                 _statusIsCached.value = false
                 if (previous?.jobActive == true && !status.jobActive) _lastSent.value = null
+                // A print homes and moves on its own, so the app's count and "homed" start again.
+                if (previous != null && previous.jobActive != status.jobActive) { _homed.value = false; forgetToolhead() }
                 onStatusChange?.invoke(previous, status)
                 saveStatusCache()
             }

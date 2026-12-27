@@ -123,7 +123,6 @@ private fun MaintenanceMoves(app: PrintDeckApp) {
     val conn by printer.connection.collectAsStateWithLifecycle()
     val homed by printer.homed.collectAsStateWithLifecycle()
     val s by printer.status.collectAsStateWithLifecycle()
-    val pendingCmd by printer.pending.collectAsStateWithLifecycle()
     val ready = conn is ConnectionState.Connected && homed && s?.jobActive != true
     var pending by remember { mutableStateOf<Move?>(null) }
     val t = remember { uniffi.p1s_ffi.printerTravel() }
@@ -149,15 +148,16 @@ private fun MaintenanceMoves(app: PrintDeckApp) {
         else -> "Home the printer on Controls first."
     }) {
         moves.forEachIndexed { i, m ->
-            Column(Modifier.fillMaxWidth().clickable(enabled = ready && pendingCmd == null) { pending = m }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Column(Modifier.fillMaxWidth().clickable(enabled = ready && !com.printdeck.android.ui.sending(app, "maintenance.move")) { pending = m }.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Text(m.title, color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(m.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (i < moves.lastIndex) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
+        com.printdeck.android.ui.CommandStatus(app, "maintenance.move", modifier = Modifier.padding(bottom = 8.dp))
     }
     pending?.let { m ->
         ConfirmDialog(m.title, m.detail + " Keep hands out while it moves.", "Start", destructive = false,
-            onConfirm = { printer.perform(m.title, op = m.run) }, onDismiss = { pending = null })
+            onConfirm = { printer.perform(m.title, key = "maintenance.move", then = { printer.forgetToolhead() }, op = m.run) }, onDismiss = { pending = null })
     }
 }

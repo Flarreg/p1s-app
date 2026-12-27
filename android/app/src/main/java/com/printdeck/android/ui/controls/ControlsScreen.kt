@@ -64,6 +64,10 @@ fun ControlsScreen(app: PrintDeckApp) {
     val status by app.printer.status.collectAsStateWithLifecycle()
     val cached by app.printer.statusIsCached.collectAsStateWithLifecycle()
     val f by app.prefs.fahrenheit.collectAsStateWithLifecycle()
+    var pad by rememberSaveable { mutableStateOf(false) }
+    var helpers by rememberSaveable { mutableStateOf(false) }
+    if (pad) JogPadScreen(app) { pad = false }
+    if (helpers) FilamentHelpersScreen(app) { helpers = false }
     Column(
         Modifier
             .fillMaxSize()
@@ -87,8 +91,9 @@ fun ControlsScreen(app: PrintDeckApp) {
         HeatersPanel(app, s, f)
         FansPanel(app, s)
         SpeedLightPanel(app, s)
-        MotionPanel(app, s)
-        ExtruderPanel(app, s, f)
+        MotionPanel(app, s, openPad = { pad = true })
+        ExtruderPanel(app, s, f, openHelpers = { helpers = true })
+        GcodePanel(app, s)
     }
 }
 
@@ -240,83 +245,3 @@ private fun SpeedLightPanel(app: PrintDeckApp, s: StatusSnapshot) {
     }
 }
 
-@Composable
-private fun MotionPanel(app: PrintDeckApp, s: StatusSnapshot) {
-    val homed by app.printer.homed.collectAsStateWithLifecycle()
-    var step by rememberSaveable { mutableFloatStateOf(10f) }
-    var askHome by remember { mutableStateOf(false) }
-    val locked = s.jobActive
-    val footer = when {
-        locked -> "Moves are off while a print is loaded."
-        !homed -> "Home first, so the printer knows where the toolhead is."
-        step > 10f -> "Z still moves 10 mm per tap at this step, so the bed can't hit the nozzle hard. Z+ lowers the bed."
-        else -> "Y+ moves the toolhead to the back. Z+ lowers the bed."
-    }
-    Section("Motion", footer = footer) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            FilledTonalButton(onClick = { askHome = true }, enabled = !locked, modifier = Modifier.testTag("controls.home")) {
-                Icon(Icons.Outlined.Home, null); Spacer(Modifier.width(8.dp)); Text("Home all axes")
-            }
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                val steps = listOf(0.1f, 1f, 10f, 50f)
-                steps.forEachIndexed { i, v ->
-                    SegmentedButton(
-                        selected = step == v,
-                        onClick = { step = v },
-                        shape = SegmentedButtonDefaults.itemShape(i, steps.size),
-                        label = { Text(if (v < 1f) "0.1 mm" else "${v.toInt()} mm") },
-                    )
-                }
-            }
-            val can = !locked && homed
-            fun move(x: Float, y: Float, z: Float, label: String) =
-                app.printer.perform(label) { it.jog(x, y, z) }
-            val zStep = minOf(step, 10f)
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("XY", style = MaterialTheme.typography.labelLarge)
-                    FilledTonalIconButton(onClick = { move(0f, step, 0f, "Move Y") }, enabled = can) { Icon(Icons.Outlined.ArrowUpward, "Move Y+ ${step} mm") }
-                    Row {
-                        FilledTonalIconButton(onClick = { move(-step, 0f, 0f, "Move X") }, enabled = can) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Move X− ${step} mm") }
-                        Spacer(Modifier.size(48.dp))
-                        FilledTonalIconButton(onClick = { move(step, 0f, 0f, "Move X") }, enabled = can) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Move X+ ${step} mm") }
-                    }
-                    FilledTonalIconButton(onClick = { move(0f, -step, 0f, "Move Y") }, enabled = can) { Icon(Icons.Outlined.ArrowDownward, "Move Y− ${step} mm") }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Z", style = MaterialTheme.typography.labelLarge)
-                    FilledTonalIconButton(onClick = { move(0f, 0f, -zStep, "Move Z") }, enabled = can) { Icon(Icons.Outlined.ArrowUpward, "Raise the bed ${zStep} mm") }
-                    Spacer(Modifier.size(48.dp))
-                    FilledTonalIconButton(onClick = { move(0f, 0f, zStep, "Move Z") }, enabled = can) { Icon(Icons.Outlined.ArrowDownward, "Lower the bed ${zStep} mm") }
-                }
-            }
-        }
-    }
-    if (askHome) {
-        ConfirmDialog(
-            title = "Home all axes?",
-            message = "The toolhead goes to the back corner and the bed rises to touch the nozzle. Clear anything off the plate first.",
-            confirm = "Home all axes",
-            destructive = false,
-            onConfirm = { app.printer.home() },
-            onDismiss = { askHome = false },
-        )
-    }
-}
-
-@Composable
-private fun ExtruderPanel(app: PrintDeckApp, s: StatusSnapshot, f: Boolean) {
-    val hot = (s.nozzleTemp ?: 0f) >= EXTRUDE_MIN_C
-    val footer = if (hot) null
-    else "Heat the nozzle to at least ${Format.temp(EXTRUDE_MIN_C, f)} first. It reads ${Format.temp(s.nozzleTemp, f)}."
-    Section("Extruder", footer = footer) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { app.printer.perform("Retract 10 mm") { it.extrude(-10f) } }, enabled = hot && !s.jobActive) {
-                Icon(Icons.Outlined.ArrowUpward, null); Spacer(Modifier.width(6.dp)); Text("Retract 10 mm")
-            }
-            OutlinedButton(onClick = { app.printer.perform("Feed 10 mm") { it.extrude(10f) } }, enabled = hot && !s.jobActive) {
-                Icon(Icons.Outlined.ArrowDownward, null); Spacer(Modifier.width(6.dp)); Text("Feed 10 mm")
-            }
-        }
-    }
-}

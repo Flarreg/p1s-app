@@ -164,6 +164,7 @@ private fun AmsSections(app: PrintDeckApp, s: StatusSnapshot?, enabled: Boolean,
                     Box(Modifier.weight(1f)) { Slot(app, t, inUse = s?.activeTray == t.index, busy = busy || !enabled, f = f, edit = edit) }
                 }
             }
+            com.printdeck.android.ui.CommandStatus(app, "ams.load")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             AmsOptions(app, unit.index, s, enabled)
         }
@@ -200,7 +201,7 @@ private fun detail(t: Tray, f: Boolean): String {
 
 private fun load(app: PrintDeckApp, t: Tray) {
     val temp = t.nozzleTempMax ?: 220u.toUShort()
-    app.printer.perform("Load slot ${slotNumber(t)}", success = "Loading ${t.material ?: "filament"}") { it.changeFilament(t.index, temp) }
+    app.printer.perform("Load slot ${slotNumber(t)}", key = "ams.load") { it.changeFilament(t.index, temp) }
 }
 
 /** One AMS slot: the spool's colour, what the printer says is in it, and whether it's feeding now. Tap for Load and Set filament. */
@@ -314,7 +315,7 @@ private fun PrintOptionsSection(app: PrintDeckApp, enabled: Boolean) {
 private fun PrinterChecksSection(app: PrintDeckApp, s: StatusSnapshot?, enabled: Boolean) {
     val printer = app.printer
     fun spaghetti(on: Boolean, pause: Boolean? = null, sens: DetectionSensitivity? = null) =
-        printer.perform(if (on) "Spaghetti check on" else "Spaghetti check off") { it.setSpaghettiDetection(on, pause, sens) }
+        printer.perform(if (on) "Spaghetti check on" else "Spaghetti check off", key = "xcam") { it.setSpaghettiDetection(on, pause, sens) }
     Section("Printer checks and camera", footer = "These run on the printer. Higher sensitivity catches problems sooner but pauses more often by mistake.") {
         ToggleRow("Spaghetti check", s?.spaghettiDetection, enabled, tag = "device.spaghetti") { spaghetti(it) }
         if (s?.spaghettiDetection == true) {
@@ -331,12 +332,14 @@ private fun PrinterChecksSection(app: PrintDeckApp, s: StatusSnapshot?, enabled:
                 }
             }
         }
+        com.printdeck.android.ui.CommandStatus(app, "xcam")
         ToggleRow("Record timelapses", s?.timelapse, enabled) { on ->
-            printer.perform(if (on) "Timelapse on" else "Timelapse off") { it.setCameraTimelapse(on) }
+            printer.perform(if (on) "Timelapse on" else "Timelapse off", key = "camera") { it.setCameraTimelapse(on) }
         }
         ToggleRow("Camera recording", s?.cameraRecording, enabled) { on ->
-            printer.perform(if (on) "Camera recording on" else "Camera recording off") { it.setCameraRecording(on) }
+            printer.perform(if (on) "Camera recording on" else "Camera recording off", key = "camera") { it.setCameraRecording(on) }
         }
+        com.printdeck.android.ui.CommandStatus(app, "camera", modifier = Modifier.padding(bottom = 8.dp))
     }
 }
 
@@ -352,7 +355,6 @@ private fun NozzleSection(app: PrintDeckApp, s: StatusSnapshot?, enabled: Boolea
     var d by remember { mutableStateOf(0.4f) }
     var m by remember { mutableStateOf(NozzleMaterial.STAINLESS_STEEL) }
     var confirm by remember { mutableStateOf(false) }
-    val pending by app.printer.pending.collectAsStateWithLifecycle()
     LaunchedEffect(reportedD, reportedM) {
         reportedD?.let { r -> d = SIZES.minBy { kotlin.math.abs(it - r) } }
         reportedM?.let { m = it }
@@ -377,14 +379,15 @@ private fun NozzleSection(app: PrintDeckApp, s: StatusSnapshot?, enabled: Boolea
                 }
             }
         }
-        TextButton(onClick = { confirm = true }, enabled = enabled && !busy && changed && pending == null,
+        TextButton(onClick = { confirm = true }, enabled = enabled && !busy && changed && !com.printdeck.android.ui.sending(app, "nozzle.set"),
             modifier = Modifier.padding(horizontal = 8.dp).testTag("device.nozzle.set")) { Text("Tell the printer") }
+        com.printdeck.android.ui.CommandStatus(app, "nozzle.set", modifier = Modifier.padding(bottom = 8.dp))
     }
     if (confirm) ConfirmDialog(
         "Tell the printer a %.1f mm %s nozzle is fitted?".format(d, name(m)),
         "Only do this if that's the nozzle on the printer. Files sliced for another size won't print right, and the printer may refuse them.",
         "Set %.1f mm nozzle".format(d), destructive = false,
-        onConfirm = { val dd = d; val mm = m; app.printer.perform("Nozzle setting", success = "Nozzle set") { it.setNozzle(dd, mm) } },
+        onConfirm = { val dd = d; val mm = m; app.printer.perform("Nozzle setting", key = "nozzle.set") { it.setNozzle(dd, mm) } },
         onDismiss = { confirm = false },
     )
 }
@@ -403,11 +406,12 @@ private fun CalibrationSection(app: PrintDeckApp, s: StatusSnapshot?, enabled: B
         ToggleRow("Bed leveling", bed, true, "Probes the plate at many points so the first layer is the same thickness everywhere. Run it after moving the printer or changing the plate.") { bed = it }
         ToggleRow("Vibration compensation", vib, true, "Shakes each axis to measure its resonance, so fast moves don't leave ripples on walls. Run it after moving the printer to a new surface.") { vib = it }
         ToggleRow("Motor noise cancellation", motor, true, "Tunes the motor drivers to run more quietly. Only needed once, or if the printer gets louder.") { motor = it }
-        FilledTonalButton(onClick = { confirm = true }, enabled = enabled && !busy && (bed || vib || motor),
+        FilledTonalButton(onClick = { confirm = true }, enabled = enabled && !busy && (bed || vib || motor) && !com.printdeck.android.ui.sending(app, "calibrate"),
             modifier = Modifier.padding(16.dp).testTag("device.calibrate")) { Text("Calibrate") }
+        com.printdeck.android.ui.CommandStatus(app, "calibrate", modifier = Modifier.padding(bottom = 8.dp))
     }
     if (confirm) ConfirmDialog("Start calibration?", "The printer homes and moves on its own. Keep hands out of it.", "Calibrate", destructive = false,
-        onConfirm = { val b = bed; val v = vib; val mo = motor; app.printer.perform("Calibration", success = "Calibrating") { it.calibrate(b, v, mo) } },
+        onConfirm = { val b = bed; val v = vib; val mo = motor; app.printer.perform("Calibration", key = "calibrate") { it.calibrate(b, v, mo) } },
         onDismiss = { confirm = false })
 }
 

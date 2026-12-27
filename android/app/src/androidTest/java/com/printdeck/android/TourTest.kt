@@ -77,6 +77,7 @@ class TourTest {
 
         // The Prints tab and the printer's SD card.
         compose.onNodeWithTag("tab.prints").performClick()
+        compose.onNodeWithTag("prints.tab.2").performClick()
         waitText(".3mf", 60_000)
         shot("prints")
 
