@@ -92,7 +92,7 @@ Controls
 - [~] Purge and cold pull helpers (FilamentHelpersView)
 - [~] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console
 - [~] Macros: Save as macro, Run macro (asks first), Delete
-- [~] Playground… entry
+- [x] Playground… entry (ScreensTest, PlaygroundCameraTest)
 - [~] Not connected state
 
 Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
@@ -140,7 +140,7 @@ Explore
 - [~] Explore settings: Thingiverse token, slice server (set up, Test connection)
 
 Camera
-- [~] Start camera, live frames, error and Try again
+- [~] Start camera, live frames (ScreensTest passes), error and Try again (no test yet)
 - [~] Camera page with chamber light, Full screen, share a picture
 - [~] Camera settings: start when opening, frame rate
 
@@ -155,7 +155,7 @@ Device
 - [~] Printer checks (temperature limits steppers)
 - [~] Nozzle size: Set and Tell the printer
 - [x] Calibration (asks first)
-- [~] Firmware page
+- [x] Firmware page (ScreensTest)
 - [~] Maintenance: tasks, Mark as done, Mark all done, due levels
 - [x] Timelapses entry
 
@@ -188,17 +188,17 @@ Settings
 Playground
 - [~] Draw on the bed, Trace it, Undo, Clear, home first, off while printing
 - [~] Tunes (MIDI or tune list), Longest tune
-- [~] Image print, lithophane, drawing print, photo in grey; Open in Print
+- [~] Image print, lithophane, drawing print, photo in grey; Open in Print (drawing print made and opened in Print: ScreensTest; every tool screen opens: PlaygroundCameraTest)
 - [~] Rattle finder (speed sweep), dials move the toolhead
 
 CAD
-- [~] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer
+- [x] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer (CadTest: the kernel loads on the emulator; extrude 327 ms)
 - [~] Designs: new, open, rename, duplicate, delete
 - [~] Sketch on a plane; sketch editor: lines, arcs, circles, polygons, constraints, dimensions, construction, patterns, Finish sketch
 - [~] Features: extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, mirror, patterns, split, move, sheet metal, flat pattern DXF
 - [~] History: edit, roll back, reorder, flip side
 - [~] Bodies, colors, construction planes, Check interference
-- [~] Parameters
+- [x] Parameters (CadTest)
 - [~] Import STEP; export STL, 3MF, STEP; send to Print
 - [~] Drawings: sheet, standard views, dimensions, notes, title block, export PDF and DXF
 - [~] Viewport: turn, zoom, view angle, reset, section cut, edges, grid
@@ -226,6 +226,7 @@ Android log
 - Dec 27: printing start to finish passes on the emulator (PrintFlowTest: cost, save, queue, upload, skip a part, stop, a finished print in history, filament counted off the roll). The tour found the emergency stop button filling the whole critical warning screen (fixed, 4d6b408) and double status bar space on every page inside the bottom bar (fixed, 53b39bc).
 - Dec 27: OpenCascade 7.9.3 and the CAD kernel built for arm64-v8a and x86_64 by occt-android.yml (release occt-android). CAD tab ported: model, rebuild, sketch solver through Rust, sketch editor, feature panel, history, bodies, parameters, interference, measure, section, drawings with PDF and DXF. Checked to compile here against Compose; CadTest on the emulator runs on branch android-cad.
 - Dec 27: firmware update note on the Printer tab and the Battery Saver camera setting, the last two pieces the iPad had that Android didn't.
+- Dec 27: CadTest passes on the emulator with the real kernel: sketch a rectangle, extrude, fillet the top edges (checked after OK, as the iPad test does), parameters, a drawing with four views and overall dimensions. ScreensTest and PlaygroundCameraTest pass. CAD merged into main. New tests: Controls extras and every Settings page, library/queue/history, heaters/fans/speed/nozzle/maintenance.
 ## Log
 - Dec 23: fake printer can now fill its SD card and cut an upload part way (`set_sd_capacity`, `cut_next_upload_after`), keeping the partial file like the real FTP server.
 - Dec 23: fixed: a command sent just as the link dropped could be sent on the next connection seconds later (bambu-mqtt `discard_queued`, test). `send` can no longer hang waiting for room in the request queue.
