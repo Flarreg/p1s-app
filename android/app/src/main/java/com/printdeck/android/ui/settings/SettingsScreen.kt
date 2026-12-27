@@ -82,6 +82,7 @@ enum class SettingsPage(val title: String, val keywords: String) {
     PRINTING("Print defaults", "ams timelapse bed leveling flow calibration vibration ask confirm explore preview"),
     FILAMENT("Filament and cost", "spool roll grams left remaining cost price money electricity purge flush waste multicolor"),
     EXPLORE("Explore and slicer", "thingiverse token slicer orca bambu studio server"),
+    PC_SERVER("PC server", "pc computer arch linux server pair qr code offload slicing detection"),
     HISTORY("Print history", "past prints log finished failed canceled success rate keep clear"),
     APPEARANCE("Appearance", "theme dark light accent color text size font black density motion haptics"),
     UNITS("Units", "celsius fahrenheit temperature degrees"),
@@ -99,7 +100,7 @@ private enum class Group(val title: String, val sections: List<Pair<String?, Lis
     PRINTER("Printer", listOf(null to listOf(SettingsPage.PRINTER, SettingsPage.PRINTERS, SettingsPage.DEMO),
         "On the printer" to listOf(SettingsPage.CONTROLS, SettingsPage.CAMERA, SettingsPage.DETECTION, SettingsPage.SAFETY, SettingsPage.ALERTS))),
     PRINTING("Printing and filament", listOf(null to listOf(SettingsPage.PRINTING, SettingsPage.FILAMENT),
-        "Models and slicing" to listOf(SettingsPage.EXPLORE), "Records" to listOf(SettingsPage.HISTORY))),
+        "Models and slicing" to listOf(SettingsPage.EXPLORE, SettingsPage.PC_SERVER), "Records" to listOf(SettingsPage.HISTORY))),
     APPEARANCE("Appearance and layout", listOf(null to listOf(SettingsPage.APPEARANCE, SettingsPage.UNITS),
         "Screens" to listOf(SettingsPage.TABS, SettingsPage.DASHBOARD, SettingsPage.LIBRARY, SettingsPage.CAD))),
     ADVANCED("Advanced", listOf(null to listOf(SettingsPage.PERFORMANCE), "Data" to listOf(SettingsPage.STORAGE, SettingsPage.DIAGNOSTICS))),
@@ -191,6 +192,7 @@ private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) {
                 SettingsPage.PRINTERS -> PrintersPage(app)
                 SettingsPage.CAMERA -> CameraPage(app)
                 SettingsPage.DETECTION -> DetectionPage(app)
+                SettingsPage.PC_SERVER -> PcServerPage(app)
                 SettingsPage.ALERTS -> AlertsPage(app)
                 SettingsPage.PRINTING -> PrintingPage(app)
                 SettingsPage.FILAMENT -> RegistryPage(app, Page.FILAMENT) { SpoolList(app) }
@@ -345,6 +347,15 @@ private fun ColumnScope.DetectionPage(app: PrintDeckApp) {
         PrefSwitch(app, "Send a notification", "pref.watch.notify", true) { on ->
             if (on && android.os.Build.VERSION.SDK_INT >= 33 && !com.printdeck.android.model.PrintNotifier.isAllowed(context)) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+    val paired by app.pcServer.pairing.collectAsStateWithLifecycle()
+    Section(null, footer = if (paired == null) "With a PC paired in Settings › PC server, it can do the image work and save the phone's battery."
+        else "Frames go to your PC over the encrypted connection. If it doesn't answer, the phone does the work for a minute and tries again.") {
+        // Off, not a greyed "on", while there's no PC to use.
+        if (paired == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Let the PC measure frames", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
+            Switch(false, null, enabled = false)
+        } else PrefSwitch(app, "Let the PC measure frames", com.printdeck.android.model.PcServer.USE_PC, true)
     }
     Section("What it catches") {
         listOf(

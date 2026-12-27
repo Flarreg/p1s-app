@@ -72,6 +72,8 @@ dependencies {
     implementation("androidx.compose.material3:material3-window-size-class")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Google's QR scanner for pairing with the PC: no camera permission needed.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 

@@ -172,7 +172,7 @@ class ScreensTest {
             }
             tap("playground.start")
             waitText("Start")
-            tapText("Start")
+            compose.onAllNodesWithText("Start")[0].performClick()
             waitTag("playground.stop", 30_000)
             shot("playground-running")
             compose.onNodeWithTag("playground.stop").performClick()
@@ -190,6 +190,19 @@ class ScreensTest {
             waitTag("print.start", 60_000)
             app.incoming.clear()
             waitTag("tab.printer")
+
+            // PC server: the pairing dialog checks the code here before anything is sent.
+            app.openPage.value = "settings:PC_SERVER"
+            waitTag("pc.pair")
+            shot("pc-server")
+            tap("pc.pair")
+            waitTag("pc.pairDialog")
+            compose.onNodeWithTag("pc.code").performTextInput("AAAAA-AAAAA-AAAAA-AAAAA")
+            compose.onNodeWithTag("pc.pairGo").performClick()
+            waitTag("pc.error", 15_000)
+            shot("pc-pair-error")
+            compose.onAllNodesWithText("Cancel")[0].performClick()
+            back()
 
             // Search everything: find a Settings page and open it.
             compose.onNodeWithTag("tab.printer").performClick()

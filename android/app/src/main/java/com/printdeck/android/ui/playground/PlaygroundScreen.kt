@@ -666,7 +666,7 @@ private fun NoteRoll(notes: List<uniffi.p1s_ffi.TuneNote>, modifier: Modifier) {
         val span = maxOf(hi - lo, 1.0)
         var t = 0.0
         notes.forEach { n ->
-            val w = n.durationMs / total * size.width
+            val w = n.durationMs.toDouble() / total * size.width
             if (n.frequencyHz > 0) {
                 val y = (1 - (kotlin.math.log2(n.frequencyHz.toDouble()) - lo) / span) * (size.height - 6)
                 drawRoundRect(accent, Offset(t.toFloat(), y.toFloat()), Size(maxOf(w - 0.5, 1.0).toFloat(), 5f), androidx.compose.ui.geometry.CornerRadius(2f))

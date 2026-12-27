@@ -31,6 +31,7 @@ class PrintDeckApp : Application() {
     lateinit var maintenance: MaintenanceStore
         private set
     lateinit var library: LibraryModel
+    lateinit var pcServer: com.printdeck.android.model.PcServer
         private set
     lateinit var explore: com.printdeck.android.model.ExploreModel
         private set
@@ -62,7 +63,9 @@ class PrintDeckApp : Application() {
         maintenance = MaintenanceStore(this, history)
         alerts = AlertCenter(printer, prefs, settings, spools, maintenance, history)
         library = LibraryModel(this, printer, { alerts }, settings, undo)
-        explore = com.printdeck.android.model.ExploreModel(this, printer, library, settings, prefs) { _, _ -> null }
+        pcServer = com.printdeck.android.model.PcServer(this, prefs)
+        printer.pcServer = pcServer
+        explore = com.printdeck.android.model.ExploreModel(this, printer, library, settings, prefs) { h, port -> pcServer.pinnedFingerprint(h, port) }
         printer.onStatusChange = { previous, current ->
             history.observe(previous, current)
             spools.sync(current)

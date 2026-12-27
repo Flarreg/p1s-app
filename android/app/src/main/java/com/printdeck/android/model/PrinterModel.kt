@@ -578,6 +578,8 @@ class PrinterModel(
     private var streamRetryAt = 0L
     /** The person stopped the camera during this print: detection keeps to the printer's reports until the next print. */
     private var cameraOptOutJob: String? = null
+    /** The paired PC, which can measure camera frames for failure detection. */
+    var pcServer: PcServer? = null
 
     private fun ensureStream() {
         val s = session ?: return
@@ -589,8 +591,9 @@ class PrinterModel(
                 // About one frame every two seconds goes to the failure detector.
                 if (watching && now - lastWatched >= 2000) {
                     lastWatched = now
-                    runCatching { watch.addFrame(jpeg) }
-                    scope.launch { refreshVerdict() }
+                    val pc = pcServer
+                    if (pc != null) pc.analyse(jpeg, watch) { scope.launch { refreshVerdict() } }
+                    else { runCatching { watch.addFrame(jpeg) }; scope.launch { refreshVerdict() } }
                 }
                 if (!cameraWanted || now - lastFrameAt < frameIntervalMs()) return
                 lastFrameAt = now
