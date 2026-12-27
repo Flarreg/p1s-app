@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -155,6 +157,39 @@ class ScreensTest {
             compose.onNodeWithTag("tab.models").performClick()
             compose.onNodeWithTag("models.tab.0").performClick()
             shot("library")
+
+            // Playground: home, trace a spirograph in the air and stop it, then make a drawing print.
+            compose.onNodeWithTag("tab.controls").performClick()
+            waitTag("controls.playground")
+            tap("controls.playground")
+            waitTag("playground.screen")
+            shot("playground")
+            tap("playground.spiro")
+            waitTag("tool.spiro")
+            if (!app.printer.homed.value) {
+                tap("playground.home")
+                compose.waitUntil(60_000) { app.printer.homed.value }
+            }
+            tap("playground.start")
+            waitText("Start")
+            tapText("Start")
+            waitTag("playground.stop", 30_000)
+            shot("playground-running")
+            compose.onNodeWithTag("playground.stop").performClick()
+            compose.waitUntil(15_000) { compose.onAllNodesWithTag("playground.stop").fetchSemanticsNodes().isEmpty() }
+            back()
+            tap("playground.draw_print")
+            waitTag("drawprint.bed")
+            compose.onNodeWithTag("drawprint.bed").performScrollTo().performTouchInput {
+                swipe(Offset(width * 0.2f, height * 0.3f), Offset(width * 0.8f, height * 0.7f), 500)
+            }
+            tap("make.print")
+            waitTag("made.open", 60_000)
+            shot("playground-made")
+            tap("made.open")
+            waitTag("print.start", 60_000)
+            app.incoming.clear()
+            waitTag("tab.printer")
 
             // Search everything: find a Settings page and open it.
             compose.onNodeWithTag("tab.printer").performClick()

@@ -128,6 +128,7 @@ fun AppRoot(app: PrintDeckApp) {
             null, "search" -> {}
             "controls" -> { tab = Tab.CONTROLS; app.openPage.value = null }
             "sdcard", "queue", "history" -> tab = Tab.PRINTS
+            "playground" -> tab = Tab.CONTROLS
             else -> when {
                 openReq!!.startsWith("tab:") -> { tab = runCatching { Tab.valueOf(openReq!!.removePrefix("tab:")) }.getOrDefault(tab); app.openPage.value = null }
                 openReq!!.startsWith("model:") || openReq == "import" || openReq == "explore" -> tab = Tab.MODELS

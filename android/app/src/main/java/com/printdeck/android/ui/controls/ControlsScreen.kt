@@ -68,6 +68,10 @@ fun ControlsScreen(app: PrintDeckApp) {
     var helpers by rememberSaveable { mutableStateOf(false) }
     if (pad) JogPadScreen(app) { pad = false }
     if (helpers) FilamentHelpersScreen(app) { helpers = false }
+    var playground by rememberSaveable { mutableStateOf(false) }
+    if (playground) com.printdeck.android.ui.playground.PlaygroundScreen(app) { playground = false }
+    val openReq by app.openPage.collectAsStateWithLifecycle()
+    LaunchedEffect(openReq) { if (openReq == "playground") { app.openPage.value = null; playground = true } }
     Column(
         Modifier
             .fillMaxSize()
@@ -78,7 +82,10 @@ fun ControlsScreen(app: PrintDeckApp) {
             .padding(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Text("Controls", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Controls", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp).weight(1f))
+            androidx.compose.material3.TextButton(onClick = { playground = true }, modifier = Modifier.testTag("controls.playground")) { Text("Playground") }
+        }
         val s = status
         if (s == null || cached) {
             Text(

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Toys
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
@@ -161,6 +162,7 @@ fun SearchScreen(app: PrintDeckApp, onClose: () -> Unit) {
                 Triple("queue", "Print queue", Icons.Outlined.Queue) to "next waiting",
                 Triple("history", "History", Icons.Outlined.History) to "past prints finished failed",
                 Triple("sdcard", "SD card", Icons.Outlined.SimCard) to "files printer storage",
+                Triple("playground", "Playground", Icons.Outlined.Toys) to "draw trace outline spirograph music tilt lithophane text speed shake",
                 Triple("device", "Device", Icons.Outlined.Print) to "ams filament nozzle calibration spaghetti",
                 Triple("camera", "Camera", Icons.Outlined.Videocam) to "live video picture",
                 Triple("maintenance", "Maintenance", Icons.Outlined.Build) to "oil grease clean rods belts",

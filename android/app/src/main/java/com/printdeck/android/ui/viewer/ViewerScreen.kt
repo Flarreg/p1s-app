@@ -29,7 +29,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.ThreeDRotation
+import androidx.compose.material.icons.outlined._3dRotation
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -136,7 +136,7 @@ fun ViewerScreen(app: PrintDeckApp, name: String, bytes: ByteArray, plate: UInt,
                         IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Done") }
                         Text(name.substringBeforeLast(".gcode").substringBeforeLast('.'), style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.weight(1f))
                         Box {
-                            IconButton(onClick = { angleMenu = true }) { Icon(Icons.Outlined.ThreeDRotation, "View from") }
+                            IconButton(onClick = { angleMenu = true }) { Icon(Icons.Outlined._3dRotation, "View from") }
                             DropdownMenu(angleMenu, { angleMenu = false }) {
                                 DropdownMenuItem({ Text("Reset view") }, onClick = { angleMenu = false; v?.queueEvent { v.r.setAngle(ViewAngle.STANDARD) }; v?.requestRender() })
                                 ViewAngle.entries.forEach { a ->
