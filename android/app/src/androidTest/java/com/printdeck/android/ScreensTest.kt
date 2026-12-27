@@ -151,10 +151,13 @@ class ScreensTest {
             tap("more.settings")
             waitText("Appearance")
             shot("settings")
+            tapText("Appearance and layout")
+            waitText("Units")
             tapText("Appearance")
             waitText("Accent")
             shot("settings-appearance")
-            back(); back()
+            // Page, then the group, then the Settings list.
+            back(); back(); back()
 
             // Prints: queue, history, SD card.
             compose.onNodeWithTag("tab.prints").performClick()
