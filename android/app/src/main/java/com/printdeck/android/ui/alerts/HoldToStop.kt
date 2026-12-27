@@ -82,8 +82,10 @@ fun HoldToStop(disabled: Boolean, onStop: () -> Unit) {
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(Color.Black.copy(alpha = 0.3f)))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+        // matchParentSize, not fillMaxHeight: in a column with room to spare,
+        // fillMaxHeight made the button fill the whole screen.
+        Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(Color.Black.copy(alpha = 0.3f))) }
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
             Icon(Icons.Outlined.StopCircle, contentDescription = null, tint = Color.White)
             Spacer(Modifier.width(8.dp))
             Text(if (holding) "Keep holding…" else "Hold for emergency stop", color = Color.White, fontWeight = FontWeight.SemiBold)

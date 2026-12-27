@@ -3,6 +3,8 @@ package com.printdeck.android
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -89,10 +91,15 @@ class ScreensTest {
                 tap("device.spaghetti")
                 compose.waitUntil(30_000) { app.printer.status.value?.spaghettiDetection == !before }
             }
-            tap("device.calibrate")
-            waitText("Start calibration?")
-            shot("calibrate-confirm")
-            compose.onAllNodesWithText("Cancel")[0].performClick()
+            // Calibration is off while a print is loaded, as on the iPad.
+            compose.onNodeWithTag("device.calibrate").performScrollTo()
+            val canCalibrate = compose.onAllNodes(hasTestTag("device.calibrate") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            if (canCalibrate) {
+                tap("device.calibrate")
+                waitText("Start calibration?")
+                shot("calibrate-confirm")
+                compose.onAllNodesWithText("Cancel")[0].performClick()
+            }
 
             // Timelapses: list, download and play one, then make an MP4 of it.
             tapText("Timelapses")
