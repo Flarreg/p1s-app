@@ -56,8 +56,10 @@ class ScreensTest {
     private fun waitText(text: String, ms: Long = 30_000) =
         compose.waitUntil(ms) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
-    private fun tap(tag: String) { compose.onNodeWithTag(tag).performScrollTo().performClick() }
-    private fun tapText(text: String) { compose.onAllNodesWithText(text)[0].performScrollTo().performClick() }
+    private fun tap(tag: String) { clearNote(); compose.onNodeWithTag(tag).performScrollTo().performClick() }
+    private fun tapText(text: String) { clearNote(); compose.onAllNodesWithText(text)[0].performScrollTo().performClick() }
+    /** The note at the bottom (after Mark as done, a switch, a send) covers the last rows of a page for up to 10 s. */
+    private fun clearNote() { compose.runOnIdle { app.printer.dismissBanner() }; compose.waitForIdle() }
     private fun back() { compose.onAllNodesWithContentDescription("Back")[0].performClick(); compose.waitForIdle() }
 
     @Test
@@ -95,9 +97,7 @@ class ScreensTest {
             compose.onNodeWithTag("device.calibrate").performScrollTo()
             val canCalibrate = compose.onAllNodes(hasTestTag("device.calibrate") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             if (canCalibrate) {
-                // The note about the spaghetti switch sits over the bottom of
-                // the screen for a few seconds; let it go before tapping.
-                Thread.sleep(5_000)
+                clearNote()
                 tap("device.calibrate")
                 waitText("Start calibration?")
                 shot("calibrate-confirm")
