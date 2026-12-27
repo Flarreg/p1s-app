@@ -1,0 +1,52 @@
+name: OpenCascade for Android
+# Builds the CAD kernel with OpenCascade for the phone and the emulator and
+# publishes both as the occt-android release, which the Android app build
+# downloads. Runs only when the build script or the kernel changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/build-occt-android.sh, cad/kernel/cad_kernel.cpp, cad/kernel/cad_kernel.h, .github/workflows/occt-android.yml]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - name: Build
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          scripts/build-occt-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cadkernel-${{ matrix.abi }}
+          path: build/occt-android/${{ matrix.abi }}
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: occt-android
+          pattern: cadkernel-*
+      - name: Publish as the occt-android release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          for d in occt-android/cadkernel-*; do mkdir -p "out/${d#occt-android/cadkernel-}"; cp "$d"/* "out/${d#occt-android/cadkernel-}/"; done
+          ls -laR out
+          tar -C out -czf occt-android.tar.gz .
+          gh release delete occt-android --yes --cleanup-tag 2>/dev/null || true
+          gh release create occt-android occt-android.tar.gz --target "$GITHUB_SHA" \
+            --title "CAD kernel for Android ($(cat out/arm64-v8a/VERSION))" \
+            --notes "OpenCascade and cad/kernel as libcadkernel.so for arm64-v8a and x86_64, built by scripts/build-occt-android.sh." --prerelease
