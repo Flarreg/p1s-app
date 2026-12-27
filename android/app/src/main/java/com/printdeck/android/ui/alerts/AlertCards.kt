@@ -75,7 +75,7 @@ private fun AlertCard(app: PrintDeckApp, a: IssueAlert, here: AlertPlace?, onOpe
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = tint.copy(alpha = 0.12f),
-        modifier = Modifier.fillMaxWidth().animateContentSize().testTag("alert.${a.id}"),
+        modifier = Modifier.fillMaxWidth().then(if (com.printdeck.android.ui.theme.LocalLook.current.reducedMotion) Modifier else Modifier.animateContentSize()).testTag("alert.${a.id}"),
     ) {
         Column(Modifier.clickable { open = !open }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

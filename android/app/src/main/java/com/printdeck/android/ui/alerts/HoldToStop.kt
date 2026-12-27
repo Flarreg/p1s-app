@@ -52,6 +52,7 @@ fun HoldToStop(disabled: Boolean, onStop: () -> Unit) {
     var holding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val hapticsOn = com.printdeck.android.ui.theme.LocalLook.current.haptics
     Box(
         Modifier
             .fillMaxWidth()
@@ -64,11 +65,11 @@ fun HoldToStop(disabled: Boolean, onStop: () -> Unit) {
                 contentDescription = "Emergency stop. Turns both heaters off, runs every fan at full and turns the light on. A running print is stopped for good. Press and hold for one second."
                 onClick { if (!disabled) onStop(); true }
             }
-            .pointerInput(disabled) {
+            .pointerInput(disabled, hapticsOn) {
                 if (disabled) return@pointerInput
                 detectTapGestures(onPress = {
                     holding = true
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (hapticsOn) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     val run = scope.launch {
                         progress.snapTo(0f)
                         progress.animateTo(1f, tween(1000, easing = LinearEasing))

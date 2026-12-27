@@ -76,7 +76,16 @@ data class Look(
     val textScale: Float = 1f,
     val tinted: Boolean = false,
     val tint: Float = 1f,
+    /** Settings › Appearance › Density: tighter rows and gaps. */
+    val compact: Boolean = false,
+    /** Settings › Appearance › Motion: Reduced, or the system's Remove animations. */
+    val reducedMotion: Boolean = false,
+    /** Settings › Appearance › Haptics. */
+    val haptics: Boolean = true,
 )
+
+/** The look in force, for rows, gaps, animations and haptics. */
+val LocalLook = staticCompositionLocalOf { Look() }
 
 @Composable
 fun PrintDeckTheme(appearance: Appearance, look: Look = Look(), content: @Composable () -> Unit) {
@@ -97,6 +106,7 @@ fun PrintDeckTheme(appearance: Appearance, look: Look = Look(), content: @Compos
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(
         LocalStatusColors provides status,
+        LocalLook provides look,
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * look.textScale),
     ) {
         MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)

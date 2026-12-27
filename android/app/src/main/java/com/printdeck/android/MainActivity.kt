@@ -50,6 +50,10 @@ class MainActivity : ComponentActivity() {
                     textScale = when (app.settings.string(com.printdeck.android.model.SettingKey.textSize)) { "small" -> 0.9f; "large" -> 1.15f; "xlarge" -> 1.3f; else -> 1f },
                     tinted = app.prefs.string("pref.background", "plain") == "tinted",
                     tint = app.settings.double(com.printdeck.android.model.SettingKey.tintStrength).toFloat(),
+                    compact = app.prefs.string("pref.density", "comfortable") == "compact",
+                    reducedMotion = app.prefs.string("pref.motion", "full") == "reduced" ||
+                        android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f,
+                    haptics = app.prefs.bool("pref.haptics", true),
                 )
             }
             PrintDeckTheme(appearance, look) {

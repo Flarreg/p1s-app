@@ -91,8 +91,8 @@ fun ReadingRow(
             Modifier
                 .fillMaxWidth()
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .heightIn(min = if (com.printdeck.android.ui.theme.LocalLook.current.compact) 44.dp else 52.dp)
+                .padding(horizontal = 16.dp, vertical = if (com.printdeck.android.ui.theme.LocalLook.current.compact) 6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {

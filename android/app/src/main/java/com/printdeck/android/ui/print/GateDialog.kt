@@ -109,8 +109,12 @@ private fun SeriousGate(alerts: List<IssueAlert>, answer: (Boolean) -> Unit) {
 private fun CriticalGate(alerts: List<IssueAlert>, answer: (Boolean) -> Unit) {
     var step by remember { mutableIntStateOf(1) }
     var secondsLeft by remember { mutableIntStateOf(0) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val hapticsOn = com.printdeck.android.ui.theme.LocalLook.current.haptics
     LaunchedEffect(step) {
         if (step == 1) { secondsLeft = 0; return@LaunchedEffect }
+        // As on the iPad: a warning buzz at each step past the first.
+        if (hapticsOn) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         secondsLeft = WAIT_SECONDS
         while (secondsLeft > 0) { delay(1000); secondsLeft -= 1 }
     }

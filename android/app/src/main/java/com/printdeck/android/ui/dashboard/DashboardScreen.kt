@@ -103,6 +103,12 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
     val cached by printer.statusIsCached.collectAsStateWithLifecycle()
     val f by app.prefs.fahrenheit.collectAsStateWithLifecycle()
     val wide = LocalConfiguration.current.screenWidthDp >= 600
+    // Settings › Dashboard: which panels show, as on the iPad.
+    val prefChanges by app.prefs.changes.collectAsStateWithLifecycle()
+    val showCamera = remember(prefChanges) { app.prefs.bool("pref.dashboard.camera", true) }
+    val showAms = remember(prefChanges) { app.prefs.bool("pref.dashboard.ams", true) }
+    val showFans = remember(prefChanges) { app.prefs.bool("pref.dashboard.fans", true) }
+    val showDetails = remember(prefChanges) { app.prefs.bool("pref.dashboard.details", true) }
 
     Column(
         Modifier
@@ -112,7 +118,7 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
             .padding(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (com.printdeck.android.ui.theme.LocalLook.current.compact) 14.dp else 20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -144,20 +150,20 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
         AlertCards(app, onOpenControls)
         JobHeader(app, s, f, onStartPrint)
         com.printdeck.android.ui.alerts.WatchPanel(app)
-        if (wide) {
+        if (wide && (showCamera || showAms)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    CameraCard(app)
-                    FilamentCard(s)
-                    PrinterCard(app, s)
+                    if (showCamera) CameraCard(app)
+                    if (showAms) FilamentCard(s)
+                    if (showDetails) PrinterCard(app, s)
                 }
-                Column(Modifier.weight(1f)) { ConditionsCard(app, s, f, onOpenControls) }
+                Column(Modifier.weight(1f)) { ConditionsCard(app, s, f, showFans, onOpenControls) }
             }
         } else {
-            CameraCard(app)
-            FilamentCard(s)
-            ConditionsCard(app, s, f, onOpenControls)
-            PrinterCard(app, s)
+            if (showCamera) CameraCard(app)
+            if (showAms) FilamentCard(s)
+            ConditionsCard(app, s, f, showFans, onOpenControls)
+            if (showDetails) PrinterCard(app, s)
         }
     }
 }
@@ -445,7 +451,7 @@ private fun TraySlot(tray: Tray?, active: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun ConditionsCard(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onOpenControls: () -> Unit) {
+private fun ConditionsCard(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, showFans: Boolean, onOpenControls: () -> Unit) {
     val printer = app.printer
     var ask by remember { mutableStateOf<HeatRequest?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
@@ -471,9 +477,11 @@ private fun ConditionsCard(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onO
             }
         }
         s.chamberTemp?.let { ReadingRow("Chamber", Format.temp(it, f), icon = Icons.Outlined.Thermostat) }
-        ReadingRow("Part fan", Format.percent(s.partFanPercent), icon = Icons.Outlined.Air, onClick = onOpenControls)
-        ReadingRow("Aux fan", Format.percent(s.auxFanPercent), icon = Icons.Outlined.Air, onClick = onOpenControls)
-        ReadingRow("Chamber fan", Format.percent(s.chamberFanPercent), icon = Icons.Outlined.Air, onClick = onOpenControls)
+        if (showFans) {
+            ReadingRow("Part fan", Format.percent(s.partFanPercent), icon = Icons.Outlined.Air, onClick = onOpenControls)
+            ReadingRow("Aux fan", Format.percent(s.auxFanPercent), icon = Icons.Outlined.Air, onClick = onOpenControls)
+            ReadingRow("Chamber fan", Format.percent(s.chamberFanPercent), icon = Icons.Outlined.Air, onClick = onOpenControls)
+        }
         Box {
             ReadingRow(
                 "Speed", s.speed?.let { Format.speed(it) } ?: "–", icon = Icons.Outlined.Speed,
