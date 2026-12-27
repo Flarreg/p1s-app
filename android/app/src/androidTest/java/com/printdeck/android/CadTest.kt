@@ -94,7 +94,15 @@ class CadTest {
             val top = body.faces.indexOfFirst { it.planar && it.normal.z > 0.9 } + 1
             assertTrue("top face", top > 0)
             compose.runOnIdle { app.cad.apply(com.printdeck.android.model.cad.CadPick.Face(0, top), null) }
-            compose.waitUntil(30_000) { !app.cad.building.value && (app.cad.scene.value.bodies.firstOrNull()?.properties?.volume ?: volume) < volume }
+            try {
+                compose.waitUntil(30_000) { !app.cad.building.value && (app.cad.scene.value.bodies.firstOrNull()?.properties?.volume ?: volume) < volume }
+            } catch (t: Throwable) {
+                shot("fillet-failed")
+                val e = app.cad.edit.value
+                throw AssertionError("fillet: field=${e?.field} kind=${e?.feature?.kind} boundary=${app.cad.faceBoundary(0, top).size} " +
+                    "faces=${body.faces.size} edges=${body.edges.size} errors=${app.cad.scene.value.errors} message=${app.cad.message.value} " +
+                    "volume=${app.cad.scene.value.bodies.firstOrNull()?.properties?.volume} before=$volume", t)
+            }
             shot("fillet")
             tap("cad.inspector.ok")
             compose.waitUntil(20_000) { app.cad.edit.value == null }
