@@ -139,6 +139,18 @@ if ! grep -q "^OK (" "$out/instrument-print2.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# The SD card: save to library, print again, delete.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.SdCardTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-sdcard.log"
+if ! grep -q "^OK (" "$out/instrument-sdcard.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-sdcard.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-sdcard.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Library, queue and history.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
