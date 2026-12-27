@@ -327,6 +327,8 @@ private fun ModelDetail(app: PrintDeckApp, m: SavedModel, onClose: () -> Unit, o
     var bedLeveling by remember { mutableStateOf(start.bedLeveling) }
     var timelapse by remember { mutableStateOf(start.timelapse) }
     val thumb = rememberThumb(app, m, 900)
+    var view3d by remember { mutableStateOf<ByteArray?>(null) }
+    view3d?.let { data -> com.printdeck.android.ui.viewer.ViewerScreen(app, m.name + ".3mf", data, plate) { view3d = null } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().testTag("model.detail")) {
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Done") }
@@ -337,6 +339,7 @@ private fun ModelDetail(app: PrintDeckApp, m: SavedModel, onClose: () -> Unit, o
                 if (thumb != null) Image(thumb, "Picture of ${m.name}", Modifier.fillMaxSize().padding(16.dp))
                 else Icon(Icons.Outlined.ViewInAr, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(48.dp))
             }
+            OutlinedButton(onClick = { scope.launch { view3d = app.library.data(m) } }, modifier = Modifier.testTag("detail.view3d")) { Text("View in 3D") }
             Section(null) {
                 Info("File size", Format.bytes(m.fileSize.toLong()))
                 m.plates.firstOrNull { it.index == plate }?.printMinutes?.let { Info("Print time", Format.duration(it)) }

@@ -53,6 +53,7 @@ class PrintDeckApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.printdeck.android.model.Diagnostics.start(this)
         settings = Settings(this)
         prefs = Prefs(this, settings)
         printer = PrinterModel(this, prefs, SettingsStore(this))

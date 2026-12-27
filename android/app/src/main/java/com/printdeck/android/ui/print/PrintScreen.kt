@@ -92,6 +92,7 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
     var preview by remember(file.id) { mutableStateOf<PrintPreview?>(null) }
     var error by remember(file.id) { mutableStateOf<String?>(null) }
     var plate by remember(file.id) { mutableStateOf(1u) }
+    var view3d by remember { mutableStateOf(false) }
     val trayChoice = remember(file.id) { mutableStateMapOf<UInt, Int>() }
     val start = remember(file.id) { preferredRequest(app, 1u) }
     var useAms by remember(file.id) { mutableStateOf(start.useAms) }
@@ -250,8 +251,10 @@ fun PrintScreen(app: PrintDeckApp, file: IncomingFile, onClose: () -> Unit, onSt
                     info?.objects?.takeIf { it.isNotEmpty() }?.let { o ->
                         Text(o.take(4).joinToString(", ") + if (o.size > 4) " +${o.size - 4}" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     }
+                    TextButton(onClick = { view3d = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.testTag("print.view3d")) { Text("View in 3D") }
                 }
             }
+            if (view3d) com.printdeck.android.ui.viewer.ViewerScreen(app, file.name, file.bytes, plate) { view3d = false }
 
             val sliced = p.plates.filter { it.sliced }
             if (sliced.size > 1) {

@@ -317,7 +317,9 @@ private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onStartP
             }
         }
         if (s.jobActive) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Wraps on a narrow phone: Pause, Skip parts, Follow in 3D and Stop don't fit one line.
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (s.state == JobState.PAUSED) {
                     FilledTonalButton(
                         onClick = { printer.perform("Resume", success = "Resumed") { it.resume() } },
@@ -337,6 +339,15 @@ private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onStartP
                 }
                 OutlinedButton(onClick = { showSkip = true }, modifier = Modifier.testTag("job.skip")) {
                     Text("Skip parts")
+                }
+                // Follow in 3D: the print path of the job this phone sent, at the layer printing now.
+                val sent by printer.lastSent.collectAsStateWithLifecycle()
+                val job = sent
+                val data = job?.bytes
+                if (job != null && data != null) {
+                    var follow by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { follow = true }, modifier = Modifier.testTag("job.follow3d")) { Text("Follow in 3D") }
+                    if (follow) com.printdeck.android.ui.viewer.ViewerScreen(app, job.name, data, job.plate, startLayers = true, live = true) { follow = false }
                 }
                 OutlinedButton(
                     onClick = { if (confirmStop) askStop = true else printer.perform("Stop", success = "Print stopped") { it.stop() } },

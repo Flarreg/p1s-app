@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +72,7 @@ import com.printdeck.android.ui.setup.SetupScreen
 /** A settings page: its title, the words search finds it by, and the group it sits in. */
 enum class SettingsPage(val title: String, val keywords: String) {
     PRINTER("Printer connection", "ip address host serial access code lan certificate ports"),
+    PRINTERS("Saved printers", "switch add another second printer forget"),
     DEMO("Demo printer", "demo simulated pretend fake test try without printer runout fault offline pace"),
     CONTROLS("Controls", "jog move nozzle toolhead speed step heater temperature warn extrude gcode console keyboard arrows"),
     CAMERA("Camera", "video live stream start automatically frame rate fps battery"),
@@ -89,17 +91,18 @@ enum class SettingsPage(val title: String, val keywords: String) {
     CAD("CAD", "history tree sketch dimensions edges lines width"),
     PERFORMANCE("Performance", "battery saver speed smooth frame rate search typos"),
     STORAGE("Storage", "cache thumbnails temporary files clear reset"),
+    DIAGNOSTICS("Diagnostics", "crash report log bug stopped memory"),
     ABOUT("About", "version build android"),
 }
 
 private enum class Group(val title: String, val sections: List<Pair<String?, List<SettingsPage>>>) {
-    PRINTER("Printer", listOf(null to listOf(SettingsPage.PRINTER, SettingsPage.DEMO),
+    PRINTER("Printer", listOf(null to listOf(SettingsPage.PRINTER, SettingsPage.PRINTERS, SettingsPage.DEMO),
         "On the printer" to listOf(SettingsPage.CONTROLS, SettingsPage.CAMERA, SettingsPage.DETECTION, SettingsPage.SAFETY, SettingsPage.ALERTS))),
     PRINTING("Printing and filament", listOf(null to listOf(SettingsPage.PRINTING, SettingsPage.FILAMENT),
         "Models and slicing" to listOf(SettingsPage.EXPLORE), "Records" to listOf(SettingsPage.HISTORY))),
     APPEARANCE("Appearance and layout", listOf(null to listOf(SettingsPage.APPEARANCE, SettingsPage.UNITS),
         "Screens" to listOf(SettingsPage.TABS, SettingsPage.DASHBOARD, SettingsPage.LIBRARY, SettingsPage.CAD))),
-    ADVANCED("Advanced", listOf(null to listOf(SettingsPage.PERFORMANCE), "Data" to listOf(SettingsPage.STORAGE))),
+    ADVANCED("Advanced", listOf(null to listOf(SettingsPage.PERFORMANCE), "Data" to listOf(SettingsPage.STORAGE, SettingsPage.DIAGNOSTICS))),
 }
 
 private fun registryPage(p: SettingsPage): Page? = when (p) {
@@ -185,6 +188,7 @@ private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) {
         else -> Scaffoldish(p.title, onBack) {
             when (p) {
                 SettingsPage.DEMO -> DemoPage(app)
+                SettingsPage.PRINTERS -> PrintersPage(app)
                 SettingsPage.CAMERA -> CameraPage(app)
                 SettingsPage.DETECTION -> DetectionPage(app)
                 SettingsPage.ALERTS -> AlertsPage(app)
@@ -196,11 +200,118 @@ private fun PageScreen(app: PrintDeckApp, p: SettingsPage, onBack: () -> Unit) {
                 SettingsPage.TABS -> TabsPage(app)
                 SettingsPage.DASHBOARD -> DashboardPage(app)
                 SettingsPage.STORAGE -> StoragePage(app)
+                SettingsPage.DIAGNOSTICS -> DiagnosticsPage()
                 SettingsPage.ABOUT -> AboutPage()
                 else -> registryPage(p)?.let { RegistryPage(app, it) }
             }
         }
     }
+}
+
+/** Settings › Saved printers: switch between printers, forget one, add another. */
+@Composable
+private fun ColumnScope.PrintersPage(app: PrintDeckApp) {
+    val printer = app.printer
+    var printers by remember { mutableStateOf(printer.savedPrinters()) }
+    var switching by remember { mutableStateOf<uniffi.p1s_ffi.PrinterSettings?>(null) }
+    var forgetting by remember { mutableStateOf<uniffi.p1s_ffi.PrinterSettings?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val current = if (printer.isDemo) null else printer.settings.value?.serial
+    if (adding) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { adding = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { adding = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                        Text("Add a printer", style = MaterialTheme.typography.titleLarge)
+                    }
+                    com.printdeck.android.ui.setup.SetupScreen(app, firstRun = false, addingNew = true, onDone = { adding = false; printers = printer.savedPrinters() })
+                }
+            }
+        }
+    }
+    if (printers.isEmpty()) {
+        Section(null) {
+            Text("No printers saved yet", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
+            Text("A printer is saved here when you connect to it, with its access code, so you can switch between printers later.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+        }
+    } else {
+        Section(null, footer = "Tap one to switch to it. Touch and hold to forget a printer you don't use; the one connected now can be removed from Printer connection.") {
+            printers.forEach { p ->
+                Box {
+                    var menu by remember { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth().combinedClickableCompat(onClick = { if (p.serial != current) switching = p }, onLongClick = { if (p.serial != current) menu = true })
+                        .padding(horizontal = 16.dp, vertical = 10.dp).testTag("printer.${p.serial}"), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name.ifEmpty { "P1S" })
+                            Text("${p.host} · ${p.serial}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (p.serial == current) Text("Connected now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                        androidx.compose.material3.DropdownMenuItem({ Text("Forget", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; forgetting = p })
+                    }
+                }
+            }
+        }
+    }
+    TextButton(onClick = { adding = true }) { Text("Add a printer") }
+    switching?.let { p ->
+        com.printdeck.android.ui.ConfirmDialog("Switch to ${p.name.ifEmpty { "this printer" }}?",
+            if (printer.status.value?.jobActive == true) "The print on the current printer carries on; the app just stops watching it."
+            else "The app disconnects from the current printer and connects to this one.",
+            "Switch", destructive = false, onConfirm = { printer.switchPrinter(p); printers = printer.savedPrinters() }, onDismiss = { switching = null })
+    }
+    forgetting?.let { p ->
+        com.printdeck.android.ui.ConfirmDialog("Forget ${p.name.ifEmpty { "this printer" }}?", "Its access code is deleted from this phone. You can add it again any time.",
+            "Forget", onConfirm = { printer.forgetPrinter(p.serial); printers = printer.savedPrinters() }, onDismiss = { forgetting = null })
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: () -> Unit) =
+    this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+
+/** Settings › Diagnostics: crash reports kept on the phone and this session's log. */
+@Composable
+private fun ColumnScope.DiagnosticsPage() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var reports by remember { mutableStateOf(com.printdeck.android.model.Diagnostics.reports) }
+    var reading by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    Section("Reports", footer = "Android tells the app why it last closed the next time it opens. A report also appears when the app stopped while open without closing, which is how running out of memory looks. Nothing is sent anywhere unless you share it.") {
+        if (reports.isEmpty()) Text("No crashes recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+        reports.forEach { r ->
+            Column(Modifier.fillMaxWidth().clickable { reading = r.title to r.file.readText() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(r.title, maxLines = 2)
+                Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM).format(java.util.Date(r.date)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    Section(null, footer = "What the app has done since it opened: screens, commands, files opened. File contents and passwords are never logged.") {
+        com.printdeck.android.ui.ReadingRow("This session's log", "", divider = false, onClick = { reading = "This session's log" to com.printdeck.android.model.Diagnostics.currentLog })
+    }
+    if (reports.isNotEmpty()) TextButton(onClick = { confirmDelete = true }) { Text("Delete all reports", color = MaterialTheme.colorScheme.error) }
+    reading?.let { (title, text) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { reading = null },
+            title = { Text(title, maxLines = 2) },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(text.ifEmpty { "Nothing logged yet." }, style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                    modifier = Modifier.verticalScroll(rememberScrollState()))
+            } },
+            confirmButton = { TextButton(onClick = {
+                context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "PrintDeck: $title").putExtra(android.content.Intent.EXTRA_TEXT, text), "Share"))
+            }) { Text("Share") } },
+            dismissButton = { TextButton(onClick = { reading = null }) { Text("Close") } },
+        )
+    }
+    if (confirmDelete) com.printdeck.android.ui.ConfirmDialog("Delete all crash reports?", "This can't be undone.", "Delete ${reports.size} reports",
+        onConfirm = { com.printdeck.android.model.Diagnostics.deleteAll(); reports = emptyList() }, onDismiss = { confirmDelete = false })
 }
 
 /** Settings › Failure detection, as on the iPad. */
@@ -223,7 +334,7 @@ private fun ColumnScope.DetectionPage(app: PrintDeckApp) {
     }) {
         androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
             listOf("low" to "Low", "normal" to "Medium", "high" to "High").forEachIndexed { i, (v, t) ->
-                androidx.compose.material3.SegmentedButton(sens == v, { app.prefs.set("pref.watch.sensitivity", v); app.printer.setWatchSensitivity() },
+                SegmentedButton(sens == v, { app.prefs.set("pref.watch.sensitivity", v); app.printer.setWatchSensitivity() },
                     androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 3), label = { Text(t) })
             }
         }

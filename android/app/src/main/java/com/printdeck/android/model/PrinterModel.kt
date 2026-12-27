@@ -160,6 +160,22 @@ class PrinterModel(
         connect(fresh)
     }
 
+    /** Every printer saved on this phone. */
+    fun savedPrinters(): List<PrinterSettings> = store.savedPrinters()
+
+    /** Forget a printer that isn't in use, with its access code. */
+    fun forgetPrinter(serial: String) = store.forget(serial)
+
+    /** Switch to another saved printer, as on the iPad. */
+    fun switchPrinter(to: PrinterSettings) {
+        store.save(to)
+        if (prefs.demoActive) {
+            prefs.demoActive = false
+            uniffi.p1s_ffi.stopDemoPrinter()
+        }
+        connect(to)
+    }
+
     fun removePrinter() {
         disconnect()
         store.clear()
@@ -316,6 +332,7 @@ class PrinterModel(
             key?.let { setState(it, CommandState.Refused("Not connected")) }
             return
         }
+        Diagnostics.note("Command: $label")
         if (key != null) {
             if (_commandStates.value[key] == CommandState.Sending) return
             setState(key, CommandState.Sending)

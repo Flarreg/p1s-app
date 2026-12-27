@@ -58,6 +58,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        com.printdeck.android.model.Diagnostics.setForeground(true)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         takeIntent(intent)
@@ -90,6 +95,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        com.printdeck.android.model.Diagnostics.setForeground(false)
         app.printer.saveStatusCache(force = true)
         app.library.commitPendingRemovals()
         com.printdeck.android.model.PrintNotifier.scheduleIfPrinting(this, app.printer.status.value, app.prefs.notifyWhenDue)

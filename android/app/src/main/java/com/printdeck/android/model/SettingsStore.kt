@@ -20,37 +20,63 @@ import javax.crypto.spec.GCMParameterSpec
 class SettingsStore(context: Context) {
     private val p = context.getSharedPreferences("printer", Context.MODE_PRIVATE)
 
-    fun load(): PrinterSettings? {
-        val raw = p.getString(KEY, null) ?: return null
-        return runCatching {
-            val o = JSONObject(raw)
-            PrinterSettings(
-                name = o.optString("name"),
-                host = o.getString("host"),
-                serial = o.getString("serial"),
-                accessCode = decrypt(o.getString("code")),
-                certFingerprint = o.optString("cert").ifEmpty { null },
-                mqttPort = o.optInt("mqtt", 0).takeIf { it > 0 }?.toUShort(),
-                ftpsPort = o.optInt("ftps", 0).takeIf { it > 0 }?.toUShort(),
-                cameraPort = o.optInt("camera", 0).takeIf { it > 0 }?.toUShort(),
-            )
-        }.getOrNull()
+    /** The printer in use. */
+    fun load(): PrinterSettings? = p.getString(KEY, null)?.let(::parse)
+
+    /** Every printer saved on this phone, the one in use first, as on the iPad. */
+    fun savedPrinters(): List<PrinterSettings> {
+        val current = load()
+        val others = list().filter { it.serial != current?.serial }
+        return listOfNotNull(current) + others
     }
 
     fun save(s: PrinterSettings) {
-        val o = JSONObject()
-            .put("name", s.name)
-            .put("host", s.host)
-            .put("serial", s.serial)
-            .put("code", encrypt(s.accessCode))
-            .put("cert", s.certFingerprint ?: "")
-            .put("mqtt", s.mqttPort?.toInt() ?: 0)
-            .put("ftps", s.ftpsPort?.toInt() ?: 0)
-            .put("camera", s.cameraPort?.toInt() ?: 0)
-        p.edit().putString(KEY, o.toString()).apply()
+        val o = toJson(s).toString()
+        p.edit().putString(KEY, o).apply()
+        // Keep it in the list too, so switching away and back keeps its access code.
+        val rest = rawList().filter { runCatching { JSONObject(it).getString("serial") }.getOrNull() != s.serial }
+        p.edit().putStringSet(LIST, (rest + o).toSet()).apply()
     }
 
-    fun clear() = p.edit().remove(KEY).apply()
+    /** Forget a printer that isn't in use, with its access code. */
+    fun forget(serial: String) {
+        val rest = rawList().filter { runCatching { JSONObject(it).getString("serial") }.getOrNull() != serial }
+        p.edit().putStringSet(LIST, rest.toSet()).apply()
+    }
+
+    /** Stops using the current printer; it stays in the saved list only if [keep]. */
+    fun clear(keep: Boolean = false) {
+        val serial = load()?.serial
+        p.edit().remove(KEY).apply()
+        if (!keep && serial != null) forget(serial)
+    }
+
+    private fun rawList(): List<String> = p.getStringSet(LIST, emptySet()).orEmpty().toList()
+    private fun list(): List<PrinterSettings> = rawList().mapNotNull(::parse).sortedBy { it.name.ifEmpty { it.serial } }
+
+    private fun parse(raw: String): PrinterSettings? = runCatching {
+        val o = JSONObject(raw)
+        PrinterSettings(
+            name = o.optString("name"),
+            host = o.getString("host"),
+            serial = o.getString("serial"),
+            accessCode = decrypt(o.getString("code")),
+            certFingerprint = o.optString("cert").ifEmpty { null },
+            mqttPort = o.optInt("mqtt", 0).takeIf { it > 0 }?.toUShort(),
+            ftpsPort = o.optInt("ftps", 0).takeIf { it > 0 }?.toUShort(),
+            cameraPort = o.optInt("camera", 0).takeIf { it > 0 }?.toUShort(),
+        )
+    }.getOrNull()
+
+    private fun toJson(s: PrinterSettings) = JSONObject()
+        .put("name", s.name)
+        .put("host", s.host)
+        .put("serial", s.serial)
+        .put("code", encrypt(s.accessCode))
+        .put("cert", s.certFingerprint ?: "")
+        .put("mqtt", s.mqttPort?.toInt() ?: 0)
+        .put("ftps", s.ftpsPort?.toInt() ?: 0)
+        .put("camera", s.cameraPort?.toInt() ?: 0)
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -80,6 +106,7 @@ class SettingsStore(context: Context) {
     }
 
     private companion object {
+        const val LIST = "printers"
         const val KEY = "printer"
         const val ALIAS = "printdeck.accessCode"
     }

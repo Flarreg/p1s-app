@@ -52,9 +52,9 @@ import uniffi.p1s_ffi.PrinterSettings
 
 /** First-run setup, and the printer's details later. */
 @Composable
-fun SetupScreen(app: PrintDeckApp, firstRun: Boolean, onDone: () -> Unit) {
+fun SetupScreen(app: PrintDeckApp, firstRun: Boolean, addingNew: Boolean = false, onDone: () -> Unit) {
     val printer = app.printer
-    val saved = if (firstRun) null else printer.savedPrinter
+    val saved = if (firstRun || addingNew) null else printer.savedPrinter
     var name by rememberSaveable { mutableStateOf(saved?.name ?: "") }
     var host by rememberSaveable { mutableStateOf(saved?.host ?: "") }
     var serial by rememberSaveable { mutableStateOf(saved?.serial ?: "") }
