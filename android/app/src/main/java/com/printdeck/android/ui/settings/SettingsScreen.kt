@@ -142,7 +142,11 @@ fun SettingsScreen(app: PrintDeckApp, onBack: () -> Unit, startPage: SettingsPag
                 val q = search.text.trim().lowercase()
                 val pages = SettingsPage.entries.filter { "${it.title} ${it.keywords}".lowercase().contains(q) }
                 val items = Settings.all.map { d -> uniffi.p1s_ffi.SearchItem(d.key, d.title, d.keywords + d.info, d.page.title, emptyList(), 0) }
+                // Settings › Performance › Allow typos in search: off keeps only settings whose words hold every term typed.
+                val strict = !app.settings.bool(com.printdeck.android.model.SettingKey.typoTolerance)
+                val terms = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
                 val hits = if (q.isEmpty()) emptyList() else uniffi.p1s_ffi.searchItems(search.query(emptyList()), items, 0).mapNotNull { h -> Settings.def(h.id) }
+                    .filter { d -> !strict || "${d.title} ${d.info} ${d.page.title} ${d.keywords.joinToString(" ")}".lowercase().let { t -> terms.all { it in t } } }
                 if (pages.isEmpty() && hits.isEmpty()) Text("No settings match.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (pages.isNotEmpty()) Section("Pages") { pages.forEach { PageRow(it) { page = it.name } } }
                 val version by app.settings.version.collectAsStateWithLifecycle()

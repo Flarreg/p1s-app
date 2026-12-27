@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
                     reducedMotion = app.prefs.string("pref.motion", "full") == "reduced" ||
                         android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f,
                     haptics = app.prefs.bool("pref.haptics", true),
+                    rounded = app.settings.string(com.printdeck.android.model.SettingKey.fontStyle) == "rounded",
                 )
             }
             PrintDeckTheme(appearance, look) {

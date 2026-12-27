@@ -140,6 +140,39 @@ fun AppRoot(app: PrintDeckApp) {
     if (openReq == "search") com.printdeck.android.ui.search.SearchScreen(app) { if (app.openPage.value == "search") app.openPage.value = null }
 
     val wide = LocalConfiguration.current.screenWidthDp >= 600
+    // Settings › Appearance › Badges in the bottom bar, as on the iPad's
+    // sidebar: print progress on Printer, waiting prints on Prints, and the
+    // alert count (coloured by the worst) on More, where Device lives.
+    val settingsVersion by app.settings.version.collectAsStateWithLifecycle()
+    val showBadges = androidx.compose.runtime.remember(settingsVersion) { app.settings.bool(com.printdeck.android.model.SettingKey.sidebarBadges) }
+    val barStatus by app.printer.status.collectAsStateWithLifecycle()
+    val barQueue by app.library.queue.collectAsStateWithLifecycle()
+    val barAlerts by app.alerts.current.collectAsStateWithLifecycle()
+    val statusColors = com.printdeck.android.ui.theme.LocalStatusColors.current
+    val tabIcon: @Composable (Tab) -> Unit = { t ->
+        val badge: Pair<String, androidx.compose.ui.graphics.Color?>? = if (!showBadges) null else when (t) {
+            Tab.PRINTER -> barStatus?.takeIf { it.jobActive }?.percent?.let { "$it%" to null }
+            Tab.PRINTS -> barQueue.count { it.state is uniffi.p1s_ffi.QueueState.Waiting }.takeIf { it > 0 }?.let { "$it" to null }
+            Tab.MORE -> barAlerts.takeIf { it.isNotEmpty() }?.let { list ->
+                val worst = when {
+                    list.any { it.level == uniffi.p1s_ffi.AlertLevel.CRITICAL } -> statusColors.red
+                    list.any { it.level == uniffi.p1s_ffi.AlertLevel.SERIOUS } -> statusColors.orange
+                    else -> statusColors.yellow
+                }
+                "${list.size}" to worst
+            }
+            else -> null
+        }
+        if (badge == null) Icon(t.icon, contentDescription = null)
+        else androidx.compose.material3.BadgedBox(badge = {
+            androidx.compose.material3.Badge(
+                containerColor = badge.second ?: MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = if (badge.second == statusColors.yellow) androidx.compose.ui.graphics.Color.Black
+                    else if (badge.second != null) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.testTag("badge.${t.name.lowercase()}"),
+            ) { Text(badge.first) }
+        }) { Icon(t.icon, contentDescription = null) }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -150,7 +183,7 @@ fun AppRoot(app: PrintDeckApp) {
                         NavigationBarItem(
                             selected = tab == t,
                             onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = null) },
+                            icon = { tabIcon(t) },
                             label = { Text(t.title) },
                             modifier = Modifier.testTag("tab.${t.name.lowercase()}"),
                         )
@@ -168,7 +201,7 @@ fun AppRoot(app: PrintDeckApp) {
                         NavigationRailItem(
                             selected = tab == t,
                             onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = null) },
+                            icon = { tabIcon(t) },
                             label = { Text(t.title) },
                             modifier = Modifier.testTag("tab.${t.name.lowercase()}"),
                         )

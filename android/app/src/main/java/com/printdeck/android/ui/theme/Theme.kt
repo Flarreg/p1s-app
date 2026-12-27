@@ -82,6 +82,24 @@ data class Look(
     val reducedMotion: Boolean = false,
     /** Settings › Appearance › Haptics. */
     val haptics: Boolean = true,
+    /** Settings › Appearance › Font: Rounded. Android has no system rounded face, so Nunito (SIL OFL) is bundled. */
+    val rounded: Boolean = false,
+)
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val Rounded = androidx.compose.ui.text.font.FontFamily(
+    listOf(400, 500, 600, 700).map { w ->
+        androidx.compose.ui.text.font.Font(com.printdeck.android.R.font.nunito, androidx.compose.ui.text.font.FontWeight(w),
+            variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)))
+    }
+)
+
+private fun Typography.withFamily(f: androidx.compose.ui.text.font.FontFamily) = Typography(
+    displayLarge = displayLarge.copy(fontFamily = f), displayMedium = displayMedium.copy(fontFamily = f), displaySmall = displaySmall.copy(fontFamily = f),
+    headlineLarge = headlineLarge.copy(fontFamily = f), headlineMedium = headlineMedium.copy(fontFamily = f), headlineSmall = headlineSmall.copy(fontFamily = f),
+    titleLarge = titleLarge.copy(fontFamily = f), titleMedium = titleMedium.copy(fontFamily = f), titleSmall = titleSmall.copy(fontFamily = f),
+    bodyLarge = bodyLarge.copy(fontFamily = f), bodyMedium = bodyMedium.copy(fontFamily = f), bodySmall = bodySmall.copy(fontFamily = f),
+    labelLarge = labelLarge.copy(fontFamily = f), labelMedium = labelMedium.copy(fontFamily = f), labelSmall = labelSmall.copy(fontFamily = f),
 )
 
 /** The look in force, for rows, gaps, animations and haptics. */
@@ -109,7 +127,7 @@ fun PrintDeckTheme(appearance: Appearance, look: Look = Look(), content: @Compos
         LocalLook provides look,
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * look.textScale),
     ) {
-        MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
+        MaterialTheme(colorScheme = scheme, typography = if (look.rounded) Typography().withFamily(Rounded) else Typography(), content = content)
     }
 }
 

@@ -105,7 +105,8 @@ fun CadScreen(app: PrintDeckApp, onBack: () -> Unit) {
     var showInterference by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
     var openDrawing by remember { mutableStateOf<String?>(null) }
-    var showHistory by remember { mutableStateOf(true) }
+    // Settings › CAD › Show the feature history; hiding or showing it here changes that setting, as on the iPad.
+    var showHistory by remember { mutableStateOf(app.settings.bool(com.printdeck.android.model.SettingKey.cadShowHistory)) }
     var angle by remember { mutableStateOf<Pair<CadAngle, Int>?>(null) }
 
     BackHandler(enabled = edit != null || measuring) { if (measuring) measuring = false else store.cancelEdit() }
@@ -198,7 +199,7 @@ fun CadScreen(app: PrintDeckApp, onBack: () -> Unit) {
             onMeasure = { measuring = !measuring }, onSection = { looks.sectionOn = !looks.sectionOn }, onFind = { finding = true })
         // The 3D view and what floats over it.
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Viewport(store, scene, if (measuring) measurePicks else selection,
+            Viewport(app, store, scene, if (measuring) measurePicks else selection,
                 if (measuring) PickFilter.FACES or PickFilter.EDGES else store.pickFilter, looks, angle) { pick, at ->
                 if (measuring) {
                     if (pick == null) { measurePicks = emptyList(); measureLines = emptyList() }
@@ -239,7 +240,7 @@ fun CadScreen(app: PrintDeckApp, onBack: () -> Unit) {
             CadInspector(store, Modifier.heightIn(max = maxPanel).navigationBarsPadding())
         } else if (doc.features.isNotEmpty()) {
             if (edit != null) CadInspector(store, Modifier.heightIn(max = maxPanel * 0.5f))
-            HistoryPanel(store, doc, scene, selection, edit, showHistory || edit != null, maxPanel, onToggle = { showHistory = !showHistory },
+            HistoryPanel(store, doc, scene, selection, edit, showHistory || edit != null, maxPanel, onToggle = { showHistory = !showHistory; app.settings.set(com.printdeck.android.model.SettingKey.cadShowHistory, showHistory) },
                 renameFeature = { renamingFeature = it }, renameBody = { renamingBody = it })
         } else Spacer(Modifier.navigationBarsPadding())
     }
@@ -266,6 +267,31 @@ fun CadScreen(app: PrintDeckApp, onBack: () -> Unit) {
 }
 
 /** How the 3D view looks, kept while the CAD tab is closed and opened again. */
+/** The viewport's line colours and widths from Settings, as on the iPad. */
+class CadLineLook(val sketch: FloatArray, val edge: FloatArray, val select: FloatArray, val edgeWidth: Float, val sketchWidth: Float) {
+    companion object {
+        private fun rgba(c: androidx.compose.ui.graphics.Color, alpha: Float = 1f) = floatArrayOf(c.red, c.green, c.blue, alpha)
+        fun from(app: PrintDeckApp, accent: androidx.compose.ui.graphics.Color): CadLineLook {
+            val st = app.settings
+            val sketch = when (st.string(com.printdeck.android.model.SettingKey.cadSketchColor)) {
+                "accent" -> rgba(accent); "purple" -> floatArrayOf(0.69f, 0.32f, 0.87f, 1f); "teal" -> floatArrayOf(0.19f, 0.69f, 0.78f, 1f)
+                else -> floatArrayOf(0.04f, 0.52f, 1f, 1f)
+            }
+            val edge = when (st.string(com.printdeck.android.model.SettingKey.cadEdgeColor)) {
+                "light" -> floatArrayOf(0.92f, 0.92f, 0.92f, 0.95f); "accent" -> rgba(accent)
+                else -> floatArrayOf(0.12f, 0.12f, 0.12f, 0.9f)
+            }
+            val select = when (st.string(com.printdeck.android.model.SettingKey.cadSelectionColor)) {
+                "accent" -> rgba(accent); "green" -> floatArrayOf(0.2f, 0.78f, 0.35f, 1f); "pink" -> floatArrayOf(1f, 0.18f, 0.33f, 1f)
+                else -> floatArrayOf(1f, 0.58f, 0f, 1f)
+            }
+            return CadLineLook(sketch, edge, select,
+                st.double(com.printdeck.android.model.SettingKey.cadEdgeWidth).toFloat(),
+                st.double(com.printdeck.android.model.SettingKey.cadSketchWidth).toFloat())
+        }
+    }
+}
+
 class CadLooks {
     var showEdges by mutableStateOf(true)
     var showGrid by mutableStateOf(true)
@@ -291,10 +317,12 @@ private fun Pill(modifier: Modifier = Modifier, content: @Composable RowScope.()
 }
 
 @Composable
-private fun Viewport(store: CadStore, scene: CadScene, selection: List<CadPick>, filter: Int, looks: CadLooks, angle: Pair<CadAngle, Int>?, onPick: (CadPick?, V3?) -> Unit) {
+private fun Viewport(app: PrintDeckApp, store: CadStore, scene: CadScene, selection: List<CadPick>, filter: Int, looks: CadLooks, angle: Pair<CadAngle, Int>?, onPick: (CadPick?, V3?) -> Unit) {
     val bg = MaterialTheme.colorScheme.surfaceContainerLowest
     val accent = MaterialTheme.colorScheme.primary
     val pick by rememberUpdatedState(onPick)
+    val settingsVersion by app.settings.version.collectAsState()
+    val lines = remember(settingsVersion, accent) { CadLineLook.from(app, accent) }
     val section = if (looks.sectionOn) {
         val n = doubleArrayOf(0.0, 0.0, 0.0).also { it[looks.sectionAxis] = if (looks.sectionFlip) -1.0 else 1.0 }
         val p = doubleArrayOf(0.0, 0.0, 0.0).also { it[looks.sectionAxis] = looks.sectionOffset }
@@ -307,6 +335,9 @@ private fun Viewport(store: CadStore, scene: CadScene, selection: List<CadPick>,
             val c = bg.toArgb(); val a = accent.toArgb()
             v.r.background = floatArrayOf(((c shr 16) and 255) / 255f, ((c shr 8) and 255) / 255f, (c and 255) / 255f, 1f)
             v.r.accent = floatArrayOf(((a shr 16) and 255) / 255f, ((a shr 8) and 255) / 255f, (a and 255) / 255f, 1f)
+            v.r.setColors(lines.sketch, lines.edge, lines.select)
+            v.r.edgeWidthPx = lines.edgeWidth * v.resources.displayMetrics.density
+            v.r.sketchWidthPx = lines.sketchWidth * v.resources.displayMetrics.density
             if (v.r.scene !== scene) v.r.setScene(scene, keepView = true)
             v.r.selection = selection
             v.filter = filter

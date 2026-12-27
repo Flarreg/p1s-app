@@ -85,6 +85,8 @@ class ViewerRenderer : GLSurfaceView.Renderer {
     @Volatile var background = floatArrayOf(0.063f, 0.071f, 0.078f, 1f)
     @Volatile var plateColor = floatArrayOf(0.55f, 0.58f, 0.62f, 0.45f)
     @Volatile var meshColor = floatArrayOf(0.62f, 0.66f, 0.70f, 1f)
+    /** Settings › Appearance › Grid on the plate; off draws only the plate's edge. */
+    @Volatile var plateGrid = true
 
     private var pendingShape: ModelShape? = null
     private var pendingPath: PrintPath? = null
@@ -219,7 +221,8 @@ class ViewerRenderer : GLSurfaceView.Renderer {
         GLES30.glDisableVertexAttribArray(1)
         val pc = plateColor
         GLES30.glVertexAttrib4f(1, pc[0], pc[1], pc[2], pc[3])
-        GLES30.glDrawArrays(GLES30.GL_LINES, 0, plateCount)
+        if (plateGrid) GLES30.glDrawArrays(GLES30.GL_LINES, 0, plateCount)
+        else { GLES30.glDrawArrays(GLES30.GL_LINES, 0, 4); GLES30.glDrawArrays(GLES30.GL_LINES, plateCount - 4, 4) }
 
         if (showPath && hasPath) {
             val f = filtered

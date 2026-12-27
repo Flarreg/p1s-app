@@ -206,6 +206,18 @@ class CadRenderer : GLSurfaceView.Renderer {
     @Volatile var section: SectionPlane? = null
     @Volatile var background = floatArrayOf(0.063f, 0.071f, 0.078f, 1f)
     @Volatile var accent = floatArrayOf(0.35f, 0.66f, 1f, 1f)
+    // Settings › Appearance › CAD colours and Settings › CAD › Edge and sketch line widths.
+    private var sketchColor = floatArrayOf(0.04f, 0.52f, 1f, 1f)
+    private var edgeColor = floatArrayOf(0.12f, 0.12f, 0.12f, 0.9f)
+    private var selectColor = floatArrayOf(1f, 0.58f, 0f, 1f)
+    @Volatile var edgeWidthPx = 3f
+    @Volatile var sketchWidthPx = 5f
+
+    /** New colours rebuild the line buffers; the same ones change nothing. */
+    fun setColors(sketch: FloatArray, edge: FloatArray, select: FloatArray) {
+        if (sketch.contentEquals(sketchColor) && edge.contentEquals(edgeColor) && select.contentEquals(selectColor)) return
+        sketchColor = sketch; edgeColor = edge; selectColor = select; dirty = true
+    }
     var datumSize = 60.0; private set
     private var dirty = true
     private var lastGeneration = -1
@@ -325,7 +337,7 @@ class CadRenderer : GLSurfaceView.Renderer {
         }
         // Highlights: selected faces and edges.
         val ls = mutableListOf<LineGl>(); val fs = mutableListOf<FillGl>()
-        val hl = floatArrayOf(accent[0], accent[1], accent[2], 0.55f)
+        val hl = floatArrayOf(selectColor[0], selectColor[1], selectColor[2], 0.55f)
         for (p in picked) when (p) {
             is CadPick.Face -> s.bodies.getOrNull(p.body)?.let { b ->
                 val m = b.mesh
@@ -337,7 +349,7 @@ class CadRenderer : GLSurfaceView.Renderer {
                 val m = b.mesh; val e = p.edge - 1
                 if (e in 0 until m.edgeCount) {
                     val pts = (m.edgeStarts[e] until m.edgeStarts[e + 1]).flatMap { k -> (0..2).map { m.edgePoints[k * 3 + it] } }.toFloatArray()
-                    ls += LineGl(buf(GLES30.GL_ARRAY_BUFFER, floats(pts), pts.size * 4), pts.size / 3, GLES30.GL_LINE_STRIP, accent)
+                    ls += LineGl(buf(GLES30.GL_ARRAY_BUFFER, floats(pts), pts.size * 4), pts.size / 3, GLES30.GL_LINE_STRIP, selectColor)
                 }
             }
             else -> {}
@@ -347,13 +359,13 @@ class CadRenderer : GLSurfaceView.Renderer {
             for (rg in sk.regions) {
                 if (rg.triangles.isEmpty()) continue
                 val sel = picked.any { it is CadPick.Region && it.sketch == sk.id && rg.region.contains(it.point) }
-                val col = if (sel) floatArrayOf(accent[0], accent[1], accent[2], 0.45f) else floatArrayOf(accent[0], accent[1], accent[2], 0.12f)
+                val col = if (sel) floatArrayOf(selectColor[0], selectColor[1], selectColor[2], 0.45f) else floatArrayOf(sketchColor[0], sketchColor[1], sketchColor[2], 0.12f)
                 fs += FillGl(buf(GLES30.GL_ARRAY_BUFFER, floats(rg.triangles), rg.triangles.size * 4), rg.triangles.size / 3, col)
             }
             for (c in sk.curves) {
                 val sel = picked.any { it is CadPick.SketchLine && it.sketch == sk.id && it.entity == c.entity }
                 val pts = c.points.flatMap { listOf(it.x.toFloat(), it.y.toFloat(), it.z.toFloat()) }.toFloatArray()
-                val col = if (sel) accent else if (c.construction) floatArrayOf(0.75f, 0.6f, 0.3f, 0.9f) else floatArrayOf(0.85f, 0.88f, 0.92f, 1f)
+                val col = if (sel) selectColor else if (c.construction) floatArrayOf(0.75f, 0.6f, 0.3f, 0.9f) else sketchColor
                 ls += LineGl(buf(GLES30.GL_ARRAY_BUFFER, floats(pts), pts.size * 4), c.points.size, GLES30.GL_LINE_STRIP, col)
             }
         }
@@ -420,7 +432,7 @@ class CadRenderer : GLSurfaceView.Renderer {
         for (b in bodies) {
             if (b.hidden || b.count == 0) continue
             val selected = selection.any { it is CadPick.Body && it.index == b.id }
-            val c = if (selected) floatArrayOf(b.color[0] * 0.5f + accent[0] * 0.5f, b.color[1] * 0.5f + accent[1] * 0.5f, b.color[2] * 0.5f + accent[2] * 0.5f, 1f) else b.color
+            val c = if (selected) floatArrayOf(b.color[0] * 0.5f + selectColor[0] * 0.5f, b.color[1] * 0.5f + selectColor[1] * 0.5f, b.color[2] * 0.5f + selectColor[2] * 0.5f, 1f) else b.color
             GLES30.glUniform4fv(colorLoc, 1, c, 0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, b.vbo)
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, 0)
@@ -443,13 +455,17 @@ class CadRenderer : GLSurfaceView.Renderer {
             GLES30.glEnableVertexAttribArray(0); GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 12, 0)
             GLES30.glDrawArrays(mode, 0, count)
         }
-        if (showEdges) for (b in bodies) if (!b.hidden && b.edgeCount > 0) draw(b.edgeVbo, b.edgeCount, GLES30.GL_LINES, floatArrayOf(0.05f, 0.06f, 0.07f, 0.85f))
+        GLES30.glLineWidth(edgeWidthPx)
+        if (showEdges) for (b in bodies) if (!b.hidden && b.edgeCount > 0) draw(b.edgeVbo, b.edgeCount, GLES30.GL_LINES, edgeColor)
+        GLES30.glLineWidth(1f)
         if (showGrid) { gridLines?.let { draw(it.vbo, it.count, it.mode, it.color) }; axes.forEach { draw(it.vbo, it.count, it.mode, it.color) } }
         GLES30.glDepthMask(false)
         for (f in fills) draw(f.vbo, f.count, GLES30.GL_TRIANGLES, f.color)
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glLineWidth(sketchWidthPx)
         for (l in lines) draw(l.vbo, l.count, l.mode, l.color)
+        GLES30.glLineWidth(1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 

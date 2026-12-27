@@ -83,6 +83,7 @@ data class EditSession(
 @Serializable data class CadDocSummary(val id: String, val name: String, val modified: Long)
 
 class CadStore(context: Context) {
+    private val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val folder = File(context.filesDir, "CAD").apply { mkdirs() }
     private val indexFile = File(folder, "index.json")
@@ -545,7 +546,9 @@ class CadStore(context: Context) {
         scope.launch {
             val frame = runCatching { Kernel.run { builder.resolvePlane(plane, builder.build(base)) } }.getOrDefault(CadFrame.XY)
             val name = index?.let { _doc.value.features[it].name } ?: _doc.value.nextName(FeatureKind.Sketch(plane, data))
-            val editor = SketchEditorModel(index, plane, frame, data, name)
+            // Settings › CAD › Size new shapes.
+            val sizeNew = (appContext as? com.printdeck.android.PrintDeckApp)?.settings?.bool(com.printdeck.android.model.SettingKey.cadAutoDimensions) ?: true
+            val editor = SketchEditorModel(index, plane, frame, data, name, sizeNew)
             editor.reference = projectedEdges(_scene.value, frame)
             editor.variables = parameterValues.values
             _sketch.value = editor

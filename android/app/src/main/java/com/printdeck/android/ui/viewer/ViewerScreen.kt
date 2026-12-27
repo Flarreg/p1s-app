@@ -61,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -107,9 +108,14 @@ fun ViewerScreen(app: PrintDeckApp, name: String, bytes: ByteArray, plate: UInt,
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = app.printer.describe(e) }
         loading = false
     }
-    val bg = MaterialTheme.colorScheme.background
-    val surface = MaterialTheme.colorScheme.onSurface
+    val themeBg = MaterialTheme.colorScheme.background
     val accent = MaterialTheme.colorScheme.primary
+    // Settings › Appearance › 3D view background, Grid on the plate and Model color, as on the iPad.
+    val look = remember { Triple(app.settings.string(com.printdeck.android.model.SettingKey.viewerBackground),
+        app.settings.bool(com.printdeck.android.model.SettingKey.viewerGrid), app.settings.string(com.printdeck.android.model.SettingKey.modelColor)) }
+    val bg = when (look.first) { "dark" -> Color(0xFF171717); "light" -> Color(0xFFEDEDED); else -> themeBg }
+    val surface = if (bg.luminance() > 0.5f) Color(0xFF202020) else Color(0xFFE8E8E8)
+    val grey = if (bg.luminance() > 0.5f) Color(0xFFC7C7C7) else Color(0xFFB8B8B8)
     var viewer by remember { mutableStateOf<GlViewer?>(null) }
     var angleMenu by remember { mutableStateOf(false) }
 
@@ -119,6 +125,7 @@ fun ViewerScreen(app: PrintDeckApp, name: String, bytes: ByteArray, plate: UInt,
                 AndroidView(factory = { ctx -> GlViewer(ctx).also { v ->
                     v.r.background = floatArrayOf(bg.red, bg.green, bg.blue, 1f)
                     v.r.plateColor = floatArrayOf(surface.red, surface.green, surface.blue, 0.22f)
+                    v.r.plateGrid = look.second
                     viewer = v
                 } }, modifier = Modifier.fillMaxSize())
                 DisposableEffect(Unit) { onDispose { viewer = null } }
@@ -127,7 +134,12 @@ fun ViewerScreen(app: PrintDeckApp, name: String, bytes: ByteArray, plate: UInt,
                 LaunchedEffect(v, path) { v?.queueEvent { v.r.setPath(path) }; v?.requestRender() }
                 LaunchedEffect(v, layers) { v?.queueEvent { v.r.showPath = layers }; v?.requestRender() }
                 LaunchedEffect(v, shape) {
-                    shape?.colorHex?.let { Format.color(it) }?.let { c -> val col = Color(c); v?.queueEvent { v.r.meshColor = floatArrayOf(col.red, col.green, col.blue, 1f) } }
+                    val col = when (look.third) {
+                        "grey" -> grey
+                        "accent" -> accent
+                        else -> shape?.colorHex?.let { Format.color(it) }?.let { Color(it) } ?: grey
+                    }
+                    v?.queueEvent { v.r.meshColor = floatArrayOf(col.red, col.green, col.blue, 1f) }
                     v?.requestRender()
                 }
 
