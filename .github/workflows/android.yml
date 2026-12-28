@@ -33,7 +33,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 340
     env:
       PRINTDECK_VERSION_CODE: ${{ github.run_number }}
       PRINTDECK_VERSION_NAME: 0.1.${{ github.run_number }}
