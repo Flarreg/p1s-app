@@ -71,13 +71,13 @@ Dashboard
 - [x] Job header: name, state badge, layer, stage, progress, time left, finish time; Start a print when idle
 - [x] Pause, Resume, Stop with "Stop this print?" (TourTest stop-confirm)
 - [x] Saved status note (shown from cache while reconnecting) (ConnectionTest; found it was replaced at once by the session's empty first report, fixed)
-- [~] Firmware update in progress note with percentage
+- [x] Firmware update in progress note with percentage (StatusExtrasTest, laid on the demo printer's status, which can't make one)
 - [x] Waiting view while connecting, Check printer details after 20 s (PrinterSetupTest; it also shows until the first full report, as on the iPad)
 - [x] Follow in 3D (live print path at the current layer) (DashboardTest)
 - [x] Skip parts (during a print)
 - [x] Conditions: nozzle, bed, fans, speed with Heat to menus, More in Controls, heat warning (DashboardTest, ControlsDeviceTest)
 - [x] Speed picker (DashboardTest)
-- [~] Filament panel: AMS trays, humidity (DashboardTest passes), external spool (the demo printer reports none)
+- [x] Filament panel: AMS trays, humidity (DashboardTest), external spool on the panel and the Device page (StatusExtrasTest)
 - [x] Camera panel: Start, live frame, Live badge (DashboardTest)
 - [x] Printer panel: model, firmware, Wi-Fi, connection (DashboardTest)
 - [x] Needs attention on the Printer tab (Android way: alert cards with fix steps); a job's printer error code with its words, opening Device (was missing on Android, added) (AttentionTest)
@@ -121,7 +121,7 @@ Print queue and History (PrintsView)
 
 SD card (FilesView)
 - [x] List files, Read again (TourTest prints)
-- [~] Print again (with the gate), Delete from SD card (asks first) (SdCardTest passes), empty and error states (no test yet)
+- [x] Print again (with the gate), Delete from SD card (asks first) (SdCardTest), empty state, error with Try again (added, as the iPad has) (SdStatesTest)
 - [x] Save to library from the SD card (SdCardTest)
 - [x] Timelapses list and playback (Android way: the phone's video player)
 
@@ -140,7 +140,7 @@ Explore
 - [~] Explore settings: Thingiverse token, slice server (set up, Test connection) (ExploreTest opens them; Test connection would contact a computer, so not run)
 
 Camera
-- [~] Start camera, live frames (ScreensTest), a camera that can't be reached shows why with Start camera (CameraTest); Try again while the first picture is slow (no test yet)
+- [x] Start camera, live frames (ScreensTest), a camera that can't be reached shows why with Start camera (CameraTest), slow first picture says why with Try again (CameraSlowTest)
 - [x] Camera page with chamber light, Full screen, share a picture (CameraTest, PlaygroundCameraTest)
 - [x] Camera settings: start when opening, frame rate (CameraTest)
 
@@ -161,7 +161,7 @@ Device
 
 Failure detection (DetectionSettings, WatchViews)
 - [~] Watch prints for failures, sensitivity, pause on alert, send a notification
-- [~] PC server pairing (QR or typed), Check again, Unpair (Android way: QR through the phone camera)
+- [x] PC server pairing (Android way: QR through the phone camera, or typed): a wrong code refused, pair with a real p1s-server, Check again, Unpair (PcPairingTest, against p1s-server on the CI machine)
 - [~] Failure warning screen with camera picture: Stop print, Ignore, Settings
 
 Settings
@@ -182,7 +182,7 @@ Settings
 - [x] Diagnostics: crash reports, delete (SettingsActionsTest)
 - [x] About (SettingsActionsTest)
 - [~] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings
-- [~] Haptics, Confirmations toggles
+- [x] Haptics (HapticsTest; Android buzzed only on the stop button before, now where the iPad does), Confirmations (AlertsTest)
 - [x] Demo printer page: pace (SettingsPagesTest), Try the alerts with a condition and a maintenance level, Clear everything, event rows (DemoPageTest)
 - [ ] Keyboard shortcuts page (Android way: not shown on a phone with no keyboard; listed below)
 
@@ -197,13 +197,13 @@ CAD
 - [x] Designs: new, open, rename, duplicate, delete (CadDesignsTest)
 - [~] Sketch on a plane; sketch editor: lines, arcs, circles, polygons, constraints, dimensions, construction, patterns, Finish sketch
 - [~] Features: extrude, fillet (CadTest), chamfer, shell, hole, mirror, pattern (CadFeaturesTest); revolve, sweep, loft, split, move, sheet metal, flat pattern DXF (no test yet)
-- [~] History: roll back, suppress, undo (CadDesignsTest passes); edit, reorder, flip side (no test yet)
-- [~] Bodies, colors, construction planes, Check interference
+- [x] History: roll back, suppress, undo (CadDesignsTest); rename, reorder, edit with Flip side (CadBodiesTest)
+- [~] Bodies: color, hide and show, Check interference (CadBodiesTest); construction planes (no test yet)
 - [x] Parameters (CadTest)
-- [~] Import STEP (no test yet); export STL, 3MF, STEP; send to Print (CadDesignsTest)
-- [~] Drawings: sheet, standard views, dimensions, notes, title block, export PDF and DXF
-- [~] Viewport: turn, zoom, view angle, reset, section cut, edges, grid
-- [~] Find tool, More tools
+- [x] Import STEP (CadBodiesTest, the part's own STEP export brought back); export STL, 3MF, STEP; send to Print (CadDesignsTest)
+- [x] Drawings: sheet, standard views, dimensions (CadTest), title block, export PDF and DXF (CadDrawingTest); notes (no test yet)
+- [x] Viewport: view angle, reset, edges, grid, section view (CadBodiesTest); turn and zoom (CadTest pictures)
+- [x] Find tool (CadBodiesTest: typing finds Cylinder and starts it), More tools menu
 
 Can't be the same on Android (for the user to decide)
 - Keyboard shortcuts page and the Printer menu bar commands: a phone has no menu bar or keyboard. The same actions stay reachable by buttons and search.
