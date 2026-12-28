@@ -116,6 +116,16 @@ class SavedPrintersTest {
             waitText("192.0.2.10", 10_000)
             waitText(a, 5_000)
             shot("details")
+            compose.onAllNodesWithContentDescription("Back")[0].performClick()
+
+            // Try the demo printer, then Stop using it: back to the saved printer.
+            compose.runOnIdle { app.printer.useDemoPrinter() }
+            compose.waitUntil(60_000) { app.printer.isDemo && app.printer.status.value?.hasData == true }
+            compose.onNodeWithTag("tab.more").performClick()
+            waitText("Stop using the demo printer", 20_000)
+            tapText("Stop using the demo printer")
+            compose.waitUntil(20_000) { !app.printer.isDemo && app.printer.settings.value?.serial == a }
+            waitText("192.0.2.10", 10_000)
         }
     }
 }

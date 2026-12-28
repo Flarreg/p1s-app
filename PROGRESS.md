@@ -53,7 +53,7 @@ Made from the iPad source at fe45616 (ios/P1S, every screen, sheet, menu, settin
 
 App shell (RootView, P1SApp)
 - [x] Setup: address, serial, access code, Developer Mode help steps, custom ports, Try the demo printer (FreshInstallTest)
-- [~] Setup: Trust the printer's certificate again, Remove this printer, Stop using the demo printer
+- [~] Setup: Trust the printer's certificate again, Remove this printer (PrinterSetupTest passes), Stop using the demo printer (in SavedPrintersTest, next run)
 - [~] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting (Check now), closed (Connect)
 - [x] Critical alert full-screen warning with fix steps, controls above the steps, hold-to-stop (TourTest critical)
 - [x] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice (AlertsTest)
@@ -63,8 +63,8 @@ App shell (RootView, P1SApp)
 - [~] Command palette (Android way: the same search box; no hardware keyboard needed)
 - [x] Text size choice (small, default, large, extra large) (SettingsActionsTest)
 - [x] Keep the screen on (never, always, while printing) (SettingsActionsTest: Always sets the window flag, Never clears it)
-- [~] Notification when a print is due to finish (PrintNotifier)
-- [~] Notification when failure detection sees a problem (FailureNotifier)
+- [x] Notification when a print is due to finish (PrintNotifier) (NotificationsTest: set on leaving mid-print, cancelled on return, shown when it goes off)
+- [x] Notification when failure detection sees a problem (FailureNotifier) (NotificationsTest)
 - [x] Cover screen page (Android only, no iPad equivalent): job, progress, temps, camera, Pause/Stop, Light (TourTest cover)
 
 Dashboard
@@ -72,7 +72,7 @@ Dashboard
 - [x] Pause, Resume, Stop with "Stop this print?" (TourTest stop-confirm)
 - [~] Saved status note (shown from cache while reconnecting)
 - [~] Firmware update in progress note with percentage
-- [~] Waiting view while connecting, Check printer details after 20 s
+- [x] Waiting view while connecting, Check printer details after 20 s (PrinterSetupTest; it also shows until the first full report, as on the iPad)
 - [x] Follow in 3D (live print path at the current layer) (DashboardTest)
 - [x] Skip parts (during a print)
 - [x] Conditions: nozzle, bed, fans, speed with Heat to menus, More in Controls, heat warning (DashboardTest, ControlsDeviceTest)
@@ -165,8 +165,8 @@ Failure detection (DetectionSettings, WatchViews)
 - [~] Failure warning screen with camera picture: Stop print, Ignore, Settings
 
 Settings
-- [~] Saved printers: Switch, Forget, demo printer (More tab has part of this)
-- [~] Printer details page
+- [~] Saved printers: Switch, Forget (SavedPrintersTest passes), demo printer (next run)
+- [x] Printer details page (SavedPrintersTest)
 - [x] Appearance: theme (dark default), °F/°C (SettingsActionsTest: Celsius shows °C on the Printer tab)
 - [~] Appearance: accent, background, surfaces, density, motion, pure black, alert colors, background tint, preview, Restore defaults
 - [x] Sidebar settings (Android way: which tabs show in the bottom bar and their order; hidden tabs open from More) (SettingsActionsTest)
@@ -174,7 +174,7 @@ Settings
 - [x] Units page (SettingsActionsTest)
 - [~] Print defaults: AMS, bed leveling, flow, vibration, timelapse, sliced files open on, show the 3D model before printing, Reset print defaults
 - [~] Camera settings
-- [~] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission
+- [x] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission (AlertsTest, NotificationsTest; the permission is granted before the test, so the system prompt itself is not shown)
 - [~] Performance: lighter effects, typo search
 - [~] Print history: keep, clear
 - [~] Storage: clear model pictures, temporary files, everything
