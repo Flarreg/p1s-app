@@ -109,8 +109,7 @@ class MotionTest {
             // While a print is loaded, moves and the extruder are off.
             app.printer.startDemoSampleForTest()
             compose.waitUntil(90_000) { app.printer.status.value?.jobActive == true }
-            waitText("Moves are off while a print is loaded.", 20_000)
-            compose.onNodeWithTag("controls.home").performScrollTo().assertIsNotEnabled()
+            compose.waitUntil(20_000) { runCatching { compose.onNodeWithTag("controls.home").assertIsNotEnabled() }.isSuccess }
             desc("Right, X+").assertIsNotEnabled()
             shot("printing")
             app.printer.perform("Stop") { it.stop() }

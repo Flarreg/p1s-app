@@ -88,7 +88,7 @@ class MaintenanceTest {
             // A new critical problem pops up full screen first, as on the iPad.
             waitTag("critical.close", 20_000)
             shot("critical-popup")
-            compose.onNodeWithTag("critical.close").performScrollTo().performClick()
+            compose.onNodeWithTag("critical.close").also { runCatching { it.performScrollTo() } }.performClick()
             compose.waitUntil(10_000) { !has("critical.close") }
             val ask = CoroutineScope(Dispatchers.Main).async { app.alerts.clearToPrint() }
             waitTag("gate.critical", 20_000)

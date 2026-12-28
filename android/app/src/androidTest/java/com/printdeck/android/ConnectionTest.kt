@@ -66,9 +66,15 @@ class ConnectionTest {
             compose.waitUntil(10_000) { cache.exists() && cache.length() > 0 }
 
             // Wrong access code: the saved report, the strip says why and offers to change it.
+            val saved = uniffi.p1s_ffi.statusFromCache(cache.readBytes())
+            assertTrue("the saved report reads back with data: $saved", saved?.hasData == true)
             compose.runOnIdle { app.printer.connect(good.copy(accessCode = "99999999")) }
+            assertTrue("the saved report shows at once: cached=${app.printer.statusIsCached.value} data=${app.printer.status.value?.hasData}",
+                app.printer.statusIsCached.value && app.printer.status.value?.hasData == true)
             compose.waitUntil(30_000) { conn() is ConnectionState.WrongAccessCode }
             waitText("Wrong access code", 10_000)
+            assertTrue("still the saved report: cached=${app.printer.statusIsCached.value} data=${app.printer.status.value?.hasData}",
+                app.printer.statusIsCached.value && app.printer.status.value?.hasData == true)
             waitText("Change the access code", 10_000)
             assertTrue(hasText("Showing the last report saved on this phone"))
             shot("wrong-code")

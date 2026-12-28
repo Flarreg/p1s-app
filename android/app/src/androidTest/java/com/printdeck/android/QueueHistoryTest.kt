@@ -81,10 +81,10 @@ class QueueHistoryTest {
             compose.onNodeWithTag("prints.tab.1").performClick()
             compose.waitUntil(10_000) { rows() == 3 }
             shot("history")
-            tapText("Failed"); compose.waitUntil(5_000) { rows() == 1 }
+            tap("history.show.FAILED"); compose.waitUntil(5_000) { rows() == 1 }
             assertTrue(hasText("Failed bracket"))
-            tapText("Finished"); compose.waitUntil(5_000) { rows() == 1 && hasText("Finished cube") }
-            tapText("All"); compose.waitUntil(5_000) { rows() == 3 }
+            tap("history.show.FINISHED"); compose.waitUntil(5_000) { rows() == 1 && hasText("Finished cube") }
+            tap("history.show.ALL"); compose.waitUntil(5_000) { rows() == 3 }
 
             // Delete one from its menu.
             clearNote()

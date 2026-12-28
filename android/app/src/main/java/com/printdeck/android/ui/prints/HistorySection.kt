@@ -107,7 +107,7 @@ fun HistorySection(app: PrintDeckApp, onStartPrint: () -> Unit) {
     SmartSearchField(query, { query = it }, "Search prints", VALUES)
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         Show.entries.forEachIndexed { i, s ->
-            SegmentedButton(selected = show == s, onClick = { show = s }, shape = SegmentedButtonDefaults.itemShape(i, Show.entries.size),
+            SegmentedButton(selected = show == s, onClick = { show = s }, shape = SegmentedButtonDefaults.itemShape(i, Show.entries.size), modifier = Modifier.testTag("history.show.${s.name}"),
                 label = { Text(s.title, maxLines = 1) })
         }
     }
