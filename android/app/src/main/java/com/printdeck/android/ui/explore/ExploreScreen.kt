@@ -85,15 +85,22 @@ import uniffi.p1s_ffi.RemoteModel
 import java.net.HttpURLConnection
 import java.net.URL
 
-private object RemoteThumbs {
-    val map = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
+/** Model pictures from Explore, kept in memory while the app runs; Settings › Storage can clear them. */
+object RemoteThumbs {
+    internal val map = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 120
     }
+    /** Bytes the kept pictures take. */
+    val bytes: Long get() = synchronized(map) { map.values.sumOf { it.width.toLong() * it.height * 4 } }
+    val count: Int get() = synchronized(map) { map.size }
+    fun clear() = synchronized(map) { map.clear() }
+    /** For the emulator tests: a picture kept as if Explore had shown it. */
+    fun putForTest(url: String, image: ImageBitmap) = synchronized(map) { map[url] = image }
 }
 
 @Composable
 private fun remoteImage(url: String?): Pair<ImageBitmap?, Boolean> {
-    val state by produceState<Pair<ImageBitmap?, Boolean>>(RemoteThumbs.map[url ?: ""] to false, url) {
+    val state by produceState<Pair<ImageBitmap?, Boolean>>(synchronized(RemoteThumbs.map) { RemoteThumbs.map[url ?: ""] } to false, url) {
         if (url == null || value.first != null) return@produceState
         val img = withContext(Dispatchers.IO) {
             runCatching {
@@ -108,7 +115,7 @@ private fun remoteImage(url: String?): Pair<ImageBitmap?, Boolean> {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
             }.getOrNull()
         }
-        img?.let { RemoteThumbs.map[url] = it }
+        img?.let { synchronized(RemoteThumbs.map) { RemoteThumbs.map[url] = it } }
         value = img to (img == null)
     }
     return state

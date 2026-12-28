@@ -94,7 +94,8 @@ fun ViewerScreen(app: PrintDeckApp, name: String, bytes: ByteArray, plate: UInt,
     var path by remember { mutableStateOf<PrintPath?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var layers by rememberSaveable { mutableStateOf(startLayers) }
+    // Settings › Print defaults › Sliced files open on; a file with no model always opens on its path.
+    var layers by rememberSaveable { mutableStateOf(startLayers || app.prefs.string("pref.viewer.startMode", "model") == "layers") }
     LaunchedEffect(name, plate) {
         loading = true
         try {
@@ -222,9 +223,13 @@ private fun LayerBar(app: PrintDeckApp, path: PrintPath, v: GlViewer?, live: Boo
     var layer by rememberSaveable { mutableIntStateOf(last) }
     var progress by remember { mutableFloatStateOf(1f) }
     var playing by remember { mutableStateOf(false) }
-    var single by rememberSaveable { mutableStateOf(false) }
+    // The starting choices from Settings › Print defaults › 3D preview, which also reach a preview already open.
+    val prefChanges by app.prefs.changes.collectAsStateWithLifecycle()
+    var single by rememberSaveable(prefChanges) { mutableStateOf(app.prefs.bool("pref.viewer.singleLayer", false)) }
     var showKey by rememberSaveable { mutableStateOf(false) }
-    var coloring by rememberSaveable { mutableStateOf(PathColoring.FEATURES) }
+    var coloring by rememberSaveable(prefChanges) { mutableStateOf(when (app.prefs.string("pref.viewer.pathColoring", "features")) {
+        "filaments" -> PathColoring.FILAMENTS; "speed" -> PathColoring.SPEED; else -> PathColoring.FEATURES }) }
+    val perSecond = remember(prefChanges) { app.prefs.string("pref.viewer.playSpeed", "12").toIntOrNull()?.coerceIn(1, 60) ?: 12 }
     var hidden by remember { mutableStateOf(setOf<Int>()) }
     var following by remember { mutableStateOf(live) }
     val status by app.printer.status.collectAsStateWithLifecycle()
@@ -234,7 +239,7 @@ private fun LayerBar(app: PrintDeckApp, path: PrintPath, v: GlViewer?, live: Boo
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
         if (layer >= last) layer = 0
-        while (playing && layer < last) { delay(120); layer++ }
+        while (playing && layer < last) { delay(1000L / perSecond); layer++ }
         playing = false
     }
     LaunchedEffect(hidden) { v?.queueEvent { v.r.setHidden(hidden) }; v?.requestRender() }

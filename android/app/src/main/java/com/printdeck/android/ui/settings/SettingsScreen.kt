@@ -587,6 +587,12 @@ private fun ColumnScope.PrintingPage(app: PrintDeckApp) {
         PrefSwitch(app, "Ask before downloading from Explore", "pref.print.confirmExplore", false)
         PrefSwitch(app, "Show the model before printing", "pref.print.previewExplore", true)
     }
+    Section("3D preview", footer = "The print path is what the nozzle will do, layer by layer, read from the file's G-code. Files with only print instructions always open on it. Changes here also apply to a preview that's already open.") {
+        PrefChoice(app, "Sliced files open on", "pref.viewer.startMode", "model", listOf("model" to "The model", "layers" to "The print path"))
+        PrefChoice(app, "Color the print path by", "pref.viewer.pathColoring", "features", listOf("features" to "Line type", "filaments" to "Filament", "speed" to "Speed"))
+        PrefSwitch(app, "Show only the current layer", "pref.viewer.singleLayer", false)
+        PrefChoice(app, "Play speed", "pref.viewer.playSpeed", "12", listOf("6" to "Slow (6 layers a second)", "12" to "Normal (12 layers a second)", "30" to "Fast (30 layers a second)"))
+    }
     TextButton(onClick = { confirmReset = true }) { Text("Reset print defaults", color = MaterialTheme.colorScheme.error) }
     if (confirmReset) ConfirmDialog("Reset print defaults?", "Every print starts with the app's own choices again.", "Reset",
         onConfirm = { app.settings.remove(listOf(PrintDefaults.useAms, PrintDefaults.bedLeveling, PrintDefaults.flowCalibration, PrintDefaults.vibration, PrintDefaults.timelapse)) },
@@ -742,11 +748,18 @@ private fun ColumnScope.StoragePage(app: PrintDeckApp) {
     var confirmReset by remember { mutableStateOf(false) }
     var tick by remember { mutableStateOf(0) }
     val temp = remember(tick) { context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
-    Section(null, footer = "Downloads, shared pictures and pictures from Explore. Your library, queue and printer settings are kept.") {
+    val pictures = remember(tick) { com.printdeck.android.ui.explore.RemoteThumbs.bytes }
+    Section(null, footer = "Thumbnails from Explore. They download again when shown.") {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Model pictures", modifier = Modifier.weight(1f)); Text(com.printdeck.android.model.Format.bytes(pictures), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = { com.printdeck.android.ui.explore.RemoteThumbs.clear(); tick++ }, modifier = Modifier.padding(start = 4.dp).testTag("storage.pictures")) { Text("Clear model pictures") }
+    }
+    Section(null, footer = "Downloads and slices left over from earlier prints, and shared pictures. Your library, queue and printer settings are kept.") {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text("Temporary files", modifier = Modifier.weight(1f)); Text(com.printdeck.android.model.Format.bytes(temp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }; tick++ }, modifier = Modifier.padding(start = 4.dp)) { Text("Clear temporary files") }
+        TextButton(onClick = { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }; tick++ }, modifier = Modifier.padding(start = 4.dp).testTag("storage.temp")) { Text("Clear temporary files") }
     }
     TextButton(onClick = { confirmReset = true }) { Text("Reset all settings", color = MaterialTheme.colorScheme.error) }
     Note("Puts every option in Settings back to its default. Your printer, library, queue and Explore tokens are kept.")
@@ -756,7 +769,7 @@ private fun ColumnScope.StoragePage(app: PrintDeckApp) {
             app.settings.remove(listOf(PrintDefaults.useAms, PrintDefaults.bedLeveling, PrintDefaults.flowCalibration, PrintDefaults.vibration, PrintDefaults.timelapse))
             app.prefs.remove(listOf("pref.accent", "pref.background", "pref.surface", "pref.density", "pref.motion", "pref.haptics", "pref.camera.autoStart", "pref.camera.frameRate",
                 "pref.dashboard.fans", "pref.dashboard.ams", "pref.dashboard.camera", "pref.dashboard.details", "pref.keepAwake", "pref.banner.duration", "pref.banner.success",
-                "pref.notify.due", "pref.sidebar.start", "pref.tabs.order", "pref.tabs.hidden", "pref.print.confirmExplore", "pref.print.previewExplore", "pref.library.sort"))
+                "pref.notify.due", "pref.viewer.startMode", "pref.viewer.pathColoring", "pref.viewer.singleLayer", "pref.viewer.playSpeed", "pref.sidebar.start", "pref.tabs.order", "pref.tabs.hidden", "pref.print.confirmExplore", "pref.print.previewExplore", "pref.library.sort"))
             app.prefs.setAppearance(Appearance.DARK); app.prefs.setFahrenheit(true)
         }, onDismiss = { confirmReset = false })
 }
