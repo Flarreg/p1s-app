@@ -1,6 +1,8 @@
 package com.printdeck.android
 
 import android.content.Intent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -65,13 +67,14 @@ class RegistrySettingsTest {
                     val before = value(def.key, def.kind)
                     when (val k = def.kind) {
                         is Kind.Toggle -> {
-                            compose.onNodeWithTag(tag).performScrollTo().performClick()
+                            // The right end of the row, where the switch is: the middle can be the (i) button.
+                            compose.onNodeWithTag(tag).performScrollTo().performTouchInput { click(Offset(width - 60f, height / 2f)) }
                             compose.waitForIdle()
                             val ask = "Change ${def.title.lowercase()}"
                             if (compose.onAllNodesWithText(ask).fetchSemanticsNodes().isNotEmpty()) lastText(ask).performClick()
                         }
                         is Kind.Choice -> {
-                            compose.onNodeWithTag(tag).performScrollTo().performClick()
+                            compose.onNodeWithTag(tag).performScrollTo().performTouchInput { click(Offset(width - 60f, height / 2f)) }
                             compose.waitForIdle()
                             val other = k.options.first { it.first != before }.second
                             lastText(other).performClick()

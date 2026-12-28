@@ -54,7 +54,10 @@ class FilamentRollsTest {
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
             compose.runOnIdle { app.settings.set(SettingKey.spoolTracking, true) }
             compose.waitUntil(30_000) { app.spools.spools.value.isNotEmpty() }
-            val roll = app.spools.spools.value.first()
+            // A roll without a Bambu tag: the phone keeps its count, so the editor's numbers stand.
+            val untagged = app.printer.status.value?.ams?.flatMap { it.trays }?.filter { it.loaded && it.remainingPercent == null }?.map { it.index }.orEmpty()
+            compose.waitUntil(30_000) { app.spools.spools.value.any { it.tray in untagged } }
+            val roll = app.spools.spools.value.first { it.tray in untagged }
 
             // The roll editor: 100 g more on the roll weight, then This is a new roll, Save.
             compose.onNodeWithTag("tab.more").performClick()

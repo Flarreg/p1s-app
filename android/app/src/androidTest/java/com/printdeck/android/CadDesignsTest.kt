@@ -152,7 +152,8 @@ class CadDesignsTest {
             waitText("This file needs slicing", 60_000)
             shot("needs-slicing")
             lastText("Set up slice server").performClick()
-            compose.waitUntil(20_000) { has("settings.open.EXPLORE") || hasText("Slice server") }
+            compose.waitUntil(20_000) { has("settings.open.EXPLORE") || hasText("Explore and slicer") }
+            if (hasText("Cancel")) lastText("Cancel").performClick()
             assertEquals(bracket, store.doc.value.id)
         }
     }

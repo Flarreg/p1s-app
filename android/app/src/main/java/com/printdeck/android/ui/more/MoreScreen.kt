@@ -90,6 +90,9 @@ private fun BackRow(title: String, onBack: () -> Unit) {
 private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
     val printer = app.printer
     val settings by printer.settings.collectAsStateWithLifecycle()
+    val startingDemo by printer.startingDemo.collectAsStateWithLifecycle()
+    // Read from the two flows, so the demo section shows as soon as the demo printer starts.
+    val isDemo = settings?.let { uniffi.p1s_ffi.isDemoPrinter(it.serial) } ?: startingDemo
     val f by app.prefs.fahrenheit.collectAsStateWithLifecycle()
     val appearance by app.prefs.appearance.collectAsStateWithLifecycle()
     val confirmStop by app.prefs.confirmStop.collectAsStateWithLifecycle()
@@ -123,7 +126,7 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
             Box(Modifier.testTag("more.settings")) { ReadingRow("Settings", "", icon = Icons.Outlined.Settings, divider = false, onClick = { open("settings") }) }
         }
 
-        if (printer.isDemo) {
+        if (isDemo) {
             Section("Demo printer", footer = "A simulated P1S running on this phone. Fill in your real printer under Printer details to switch to it.") {
                 ReadingRow("Demo P1S", "In use", icon = Icons.Outlined.Science)
                 TextButton(onClick = { printer.leaveDemoPrinter() }, modifier = Modifier.padding(start = 4.dp)) {
@@ -135,11 +138,11 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
         Section("Printer") {
             ReadingRow(
                 "Printer details",
-                if (printer.isDemo) "Not set" else settings?.host ?: "Not set",
+                if (isDemo) "Not set" else settings?.host ?: "Not set",
                 icon = Icons.Outlined.Print,
                 onClick = { open("printer") },
             )
-            if (!printer.isDemo && settings != null) {
+            if (!isDemo && settings != null) {
                 ReadingRow(
                     "Certificate",
                     settings?.certFingerprint?.let { it.take(16) + "…" } ?: "Not yet trusted",
@@ -149,7 +152,7 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
                 TextButton(onClick = { askRemove = true }, modifier = Modifier.padding(start = 4.dp)) {
                     Text("Remove this printer", color = MaterialTheme.colorScheme.error)
                 }
-            } else if (!printer.isDemo) {
+            } else if (!isDemo) {
                 TextButton(onClick = { printer.useDemoPrinter() }, modifier = Modifier.padding(start = 4.dp)) { Text("Try the demo printer") }
             }
         }
