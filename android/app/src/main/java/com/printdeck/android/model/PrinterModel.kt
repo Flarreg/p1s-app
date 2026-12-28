@@ -496,7 +496,13 @@ class PrinterModel(
     // Rust's async calls are awaited on the IO dispatcher, so their result
     // never comes back inside Rust's own callback on a screen's thread. In the
     // emulator tour, awaiting listFiles from a screen crashed the app in Rust.
-    suspend fun listFiles(): List<uniffi.p1s_ffi.SdFile> = withContext(Dispatchers.IO) { need().listFiles() }
+    suspend fun listFiles(): List<uniffi.p1s_ffi.SdFile> = withContext(Dispatchers.IO) {
+        sdErrorForTest?.takeIf { isDemo }?.let { throw java.io.IOException(it) }
+        need().listFiles()
+    }
+
+    /** For tests on the demo printer, whose SD card always reads: the error a listing fails with. */
+    @Volatile var sdErrorForTest: String? = null
     suspend fun downloadFile(name: String): ByteArray = withContext(Dispatchers.IO) { need().downloadFile(name) }
     suspend fun deleteFile(name: String) = withContext(Dispatchers.IO) { need().deleteFile(name) }
 

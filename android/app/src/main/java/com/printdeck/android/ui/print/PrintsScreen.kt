@@ -164,8 +164,11 @@ private fun SdCardSection(app: PrintDeckApp, onStarted: () -> Unit) {
             loading && files == null -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text("  Reading the SD card…")
             }
-            error != null -> Text(error ?: "", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
-            files.isNullOrEmpty() -> Text("SD card is empty", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            error != null -> Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).testTag("sd.error"), verticalAlignment = Alignment.CenterVertically) {
+                Text(error ?: "", Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { scope.launch { reload() } }, enabled = !loading, modifier = Modifier.testTag("sd.retry")) { Text("Try again") }
+            }
+            files.isNullOrEmpty() -> Text("SD card is empty", modifier = Modifier.padding(16.dp).testTag("sd.empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> files?.forEach { f ->
                 SdRow(f, busy = working == f.name, onPrint = { toReprint = f },
                     onDelete = { if (app.settings.bool(com.printdeck.android.model.SettingKey.confirmDeleteFiles)) toDelete = f else scope.launch { delete(f) } },
