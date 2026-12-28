@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import com.printdeck.android.model.cad.CadPick
 import com.printdeck.android.model.cad.Kernel
 import com.printdeck.android.model.cad.NewFeature
@@ -119,6 +121,15 @@ class CadDrawingTest {
             tap("drawing.add")
             compose.onAllNodesWithText("Overall dimensions")[0].performClick()
             compose.waitUntil(20_000) { (store.doc.value.drawingList.firstOrNull()?.dimensions?.size ?: 0) >= 6 }
+
+            // A note: the Note tool, a tap on the sheet, then its words.
+            compose.onAllNodesWithText("Note")[0].performClick()
+            compose.onNodeWithTag("drawing.sheet").performTouchInput { click(Offset(width * 0.85f, height * 0.15f)) }
+            waitTag("drawing.note.text", 10_000)
+            compose.onNodeWithTag("drawing.note.text").performTextClearance()
+            compose.onNodeWithTag("drawing.note.text").performTextInput("Break sharp edges")
+            compose.onAllNodesWithText("Done").let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
+            compose.waitUntil(10_000) { store.doc.value.drawingList.firstOrNull()?.notes?.any { it.text == "Break sharp edges" } == true }
 
             // The title block.
             compose.onAllNodesWithContentDescription("Sheet")[0].performClick()
