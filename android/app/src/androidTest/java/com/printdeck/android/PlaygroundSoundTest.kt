@@ -5,7 +5,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -128,6 +130,27 @@ class PlaygroundSoundTest {
                 if (!app.printer.homed.value) { tap("playground.home"); compose.waitUntil(90_000) { app.printer.homed.value } }
                 startAndConfirm()
                 stop()
+
+                // Two-dial sketch: off until switched on, then a turn of a dial moves the toolhead.
+                tap("playground.etch")
+                waitTag("tool.etch")
+                if (!app.printer.homed.value) { tap("playground.home"); compose.waitUntil(90_000) { app.printer.homed.value } }
+                tap("etch.arm")
+                val movedAt = (app.printer.commandStates.value["move"] as? com.printdeck.android.model.PrinterModel.CommandState.Confirmed)?.at ?: 0L
+                compose.onNodeWithTag("etch.dial.x").performTouchInput {
+                    // A quarter turn clockwise around the dial's middle: about 9 mm.
+                    val c = center; val r = width * 0.35f
+                    down(Offset(c.x, c.y - r))
+                    for (i in 1..18) {
+                        val a = Math.toRadians(-90.0 + i * 5.0)
+                        moveTo(Offset(c.x + r * Math.cos(a).toFloat(), c.y + r * Math.sin(a).toFloat()))
+                    }
+                    up()
+                }
+                compose.waitUntil(30_000) {
+                    ((app.printer.commandStates.value["move"] as? com.printdeck.android.model.PrinterModel.CommandState.Confirmed)?.at ?: 0L) > movedAt
+                }
+                shot("dials")
 
                 // The speed run.
                 tap("playground.speed")

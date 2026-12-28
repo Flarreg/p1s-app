@@ -431,24 +431,24 @@ private fun EtchTool(app: PrintDeckApp) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Dials move the toolhead", Modifier.weight(1f))
-        Switch(armed, { armed = it }, enabled = app.ready)
+        Switch(armed, { armed = it }, enabled = app.ready, modifier = Modifier.testTag("etch.arm"))
     }
     Note("Turn this on, then turn the dials: left for left and right, right for front and back. 10° is 1 mm. Turn it off and the dials do nothing.")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        Dial("Left · Right", armed && app.ready) { nudge(it / 10, 0.0) }
-        Dial("Front · Back", armed && app.ready) { nudge(0.0, it / 10) }
+        Dial("Left · Right", armed && app.ready, "etch.dial.x") { nudge(it / 10, 0.0) }
+        Dial("Front · Back", armed && app.ready, "etch.dial.y") { nudge(0.0, it / 10) }
     }
     CommandStatus(app, "move", idle = app.blocker() ?: if (armed) "Turn a dial to move the toolhead." else "Turn on Dials move the toolhead first.")
 }
 
 @Composable
-private fun Dial(title: String, enabled: Boolean, turned: (Double) -> Unit) {
+private fun Dial(title: String, enabled: Boolean, tag: String, turned: (Double) -> Unit) {
     var angle by remember { mutableFloatStateOf(0f) }
     var last by remember { mutableStateOf<Double?>(null) }
     val accent = MaterialTheme.colorScheme.primary
     val faint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(140.dp).pointerInput(enabled) {
+        Canvas(Modifier.size(140.dp).testTag(tag).pointerInput(enabled) {
             if (!enabled) return@pointerInput
             detectDragGestures(onDragEnd = { last = null }, onDragCancel = { last = null }) { change, _ ->
                 val c = Offset(size.width / 2f, size.height / 2f)
