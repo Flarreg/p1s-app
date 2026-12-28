@@ -54,6 +54,8 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           scripts/build-android-rust.sh
+      - name: p1s-server for the pairing test (runs on this machine; the emulator reaches it at 10.0.2.2)
+        run: cargo build --release -p p1s-slicer --bin p1s-server
       - name: The CAD kernel (OpenCascade, built by the OpenCascade for Android workflow)
         env:
           GH_TOKEN: ${{ github.token }}

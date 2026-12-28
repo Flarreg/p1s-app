@@ -20,6 +20,21 @@ adb shell settings put global hide_error_dialogs 1 || true
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 status=0
 adb logcat -c || true
+# A p1s-server on this machine for the pairing test, as on the user's PC. The
+# emulator reaches the host at 10.0.2.2; nothing leaves the machine.
+pcs_bin="target/release/p1s-server"
+pcs_data="$(mktemp -d)"
+if [ -x "$pcs_bin" ]; then
+  nohup "$pcs_bin" serve --no-slicer --data "$pcs_data" --listen 0.0.0.0:8766 > "$out/pc-server.log" 2>&1 &
+  sleep 3
+fi
+# A fresh pairing code (it works once, for 10 minutes) as instrumentation arguments.
+pc_args() {
+  [ -x "$pcs_bin" ] || return 0
+  local code
+  code=$("$pcs_bin" pair --data "$pcs_data" 2>/dev/null | awk '$1 == "Code" {print $2}')
+  [ -n "$code" ] && echo "-e pcCode $code -e pcAddress 10.0.2.2:8766"
+}
 # ONLY=CadTest,LibraryPrintsTest runs just those classes and skips the rest of the tour.
 if [ -n "${ONLY:-}" ]; then
   IFS=',' read -ra classes <<< "$ONLY"
@@ -28,7 +43,10 @@ if [ -n "${ONLY:-}" ]; then
     adb shell wm density 480
     adb shell pm clear com.printdeck.android >/dev/null
     sleep 2
-    adb shell am instrument -w -e class "com.printdeck.android.$c" \
+    extra=""
+    [ "$c" = "PcPairingTest" ] && extra="$(pc_args)"
+    # shellcheck disable=SC2086
+    adb shell am instrument -w -e class "com.printdeck.android.$c" $extra \
       com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-only-$c.log"
     if ! grep -q "^OK (" "$out/instrument-only-$c.log"; then
       status=1
@@ -543,6 +561,19 @@ if ! grep -q "^OK (" "$out/instrument-tiles.log"; then
   status=1
   adb logcat -d -b crash > "$out/crash-tiles.log"
   adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-tiles.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
+# Pairing with a PC running p1s-server: a wrong code, then pair, Check again, Unpair.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+# shellcheck disable=SC2046
+adb shell am instrument -w -e class com.printdeck.android.PcPairingTest $(pc_args) \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-pcpair.log"
+if ! grep -q "^OK (" "$out/instrument-pcpair.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-pcpair.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-pcpair.log"
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
