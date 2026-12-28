@@ -53,14 +53,14 @@ Made from the iPad source at fe45616 (ios/P1S, every screen, sheet, menu, settin
 
 App shell (RootView, P1SApp)
 - [x] Setup: address, serial, access code, Developer Mode help steps, custom ports, Try the demo printer (FreshInstallTest)
-- [~] Setup: Trust the printer's certificate again, Remove this printer (PrinterSetupTest passes), Stop using the demo printer (in SavedPrintersTest, next run)
+- [x] Setup: Trust the printer's certificate again, Remove this printer (PrinterSetupTest), Stop using the demo printer (SavedPrintersTest)
 - [x] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting, closed (Try again) (ConnectionTest, against the demo printer on this phone); Check now shows after 20 s with no report
 - [x] Critical alert full-screen warning with fix steps, controls above the steps, hold-to-stop (TourTest critical)
 - [x] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice (AlertsTest)
 - [x] Undo banner (UndoHistory: undo a delete or clear) (LibraryPrintsTest: remove a model, then Undo)
-- [~] Open a model file / files shared from other apps (Android way: file picker and Share sheet; iPad: drop to print) (ShareInTest passes for the Share sheet; the file picker needs a person to pick)
-- [~] Search everything (SmartSearch: screens, settings, library, history, HMS codes, typo-tolerant)
-- [~] Command palette (Android way: the same search box; no hardware keyboard needed)
+- [x] Open a model file / files shared from other apps (Android way: file picker and Share sheet; iPad: drop to print) (ShareInTest, FilePickerTest picks the file in the system picker)
+- [x] Search everything: actions, screens, settings, library (SearchTest); the list search finds a print with a typo (SearchTest)
+- [x] Command palette (Android way: the same search box; SearchTest)
 - [x] Text size choice (small, default, large, extra large) (SettingsActionsTest)
 - [x] Keep the screen on (never, always, while printing) (SettingsActionsTest: Always sets the window flag, Never clears it)
 - [x] Notification when a print is due to finish (PrintNotifier) (NotificationsTest: set on leaving mid-print, cancelled on return, shown when it goes off)
@@ -104,12 +104,12 @@ Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Upload and print confirm, upload progress, printer starts (TourTest print-confirm, printing)
 - [x] Print gate: serious "Print anyway?", critical three steps with wait, typed "print anyway" and hold (TourTest gate)
 - [x] Hold printing when maintenance is overdue (gate input) (MaintenanceTest: three steps, Don't print backs out)
-- [~] Choose another, Done
+- [x] Choose another (FilePickerTest), Done (PrintFlowTest)
 - [x] Save to library
 - [x] Add to print queue
 - [x] View in 3D (PrintScreenTest)
 - [~] Ready to print sheet for a file shared in (plate, Not now)
-- [~] Unsliced file: "This file needs slicing" path to the slice server
+- [x] Unsliced file: "This file needs slicing" path to the slice server (CadDesignsTest: a CAD part's Print opens it, then the slice server setup)
 - [~] Print taken but not started after 90 s message
 - [x] Wrong nozzle size or other-printer file refused before upload (check shows on Android) (PrintScreenTest: 0.6 mm set, 0.4 mm file refused before upload)
 
@@ -128,7 +128,7 @@ SD card (FilesView)
 Library
 - [~] Grid of saved models, tile size (LibraryLayoutTest passes), file type badge, times printed (no test yet)
 - [x] Sort by, Favorites only (LibraryPrintsTest), Favorites first (LibraryLayoutTest)
-- [~] Add a file, Import (the file picker needs a person to pick), Rename, Remove, Select many (LibraryPrintsTest passes)
+- [x] Add a file, Import (FilePickerTest), Rename, Remove, Select many (LibraryPrintsTest)
 - [x] Model detail: plate, copies, options, Print, Add to queue (LibraryPrintsTest)
 - [x] Empty state (LibraryPrintsTest)
 
@@ -150,7 +150,7 @@ Camera
 
 Device
 - [~] Attention section with alert rows
-- [~] AMS: trays, Set filament (material, color, filament), Load, Unload, I loaded a new roll, roll weight, AMS options (switch to matching spool, remember)
+- [x] AMS: trays, Set filament (ScreensTest), Load, AMS options (DeviceOptionsTest), Unload (ControlsDeviceTest), I loaded a new roll, roll weight (FilamentRollsTest, with the roll editor added)
 - [x] Print options: pause on triggers, recover from step loss, sensitivity (DeviceOptionsTest)
 - [~] Printer checks (temperature limits steppers)
 - [x] Nozzle size: Set and Tell the printer (ControlsDeviceTest: 0.6 then 0.4, asks first)
@@ -165,10 +165,10 @@ Failure detection (DetectionSettings, WatchViews)
 - [~] Failure warning screen with camera picture: Stop print, Ignore, Settings
 
 Settings
-- [~] Saved printers: Switch, Forget (SavedPrintersTest passes), demo printer (next run)
+- [x] Saved printers: Switch, Forget, demo printer (SavedPrintersTest; found More didn't show the demo section when the demo started, fixed)
 - [x] Printer details page (SavedPrintersTest)
 - [x] Appearance: theme (dark default), °F/°C (SettingsActionsTest: Celsius shows °C on the Printer tab)
-- [~] Appearance: accent, background, surfaces, density, motion, pure black, alert colors, background tint, preview, Restore defaults
+- [x] Appearance: accent, background, surfaces (added), density, motion, pure black, alert colors, background tint, preview (added), Restore defaults (AppearanceTest, RegistrySettingsTest)
 - [x] Sidebar settings (Android way: which tabs show in the bottom bar and their order; hidden tabs open from More) (SettingsActionsTest)
 - [~] Dashboard settings: what shows (SettingsActionsTest passes: camera and fans hidden and shown again; found not wired and fixed), open on (no test yet)
 - [x] Units page (SettingsActionsTest)
@@ -194,13 +194,13 @@ Playground
 
 CAD
 - [x] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer (CadTest: the kernel loads on the emulator; extrude 327 ms)
-- [~] Designs: new, open, rename, duplicate, delete
+- [x] Designs: new, open, rename, duplicate, delete (CadDesignsTest)
 - [~] Sketch on a plane; sketch editor: lines, arcs, circles, polygons, constraints, dimensions, construction, patterns, Finish sketch
 - [~] Features: extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, mirror, patterns, split, move, sheet metal, flat pattern DXF
-- [~] History: edit, roll back, reorder, flip side
+- [~] History: roll back, suppress, undo (CadDesignsTest passes); edit, reorder, flip side (no test yet)
 - [~] Bodies, colors, construction planes, Check interference
 - [x] Parameters (CadTest)
-- [~] Import STEP; export STL, 3MF, STEP; send to Print
+- [~] Import STEP (no test yet); export STL, 3MF, STEP; send to Print (CadDesignsTest)
 - [~] Drawings: sheet, standard views, dimensions, notes, title block, export PDF and DXF
 - [~] Viewport: turn, zoom, view angle, reset, section cut, edges, grid
 - [~] Find tool, More tools
