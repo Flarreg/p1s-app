@@ -673,6 +673,18 @@ if ! grep -q "^OK (" "$out/instrument-camslow.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# Reports the demo can't make: a firmware update, an external spool.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.StatusExtrasTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-extras.log"
+if ! grep -q "^OK (" "$out/instrument-extras.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-extras.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-extras.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Controls beyond the basics and every Settings page.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
