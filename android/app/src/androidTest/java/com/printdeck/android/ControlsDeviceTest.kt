@@ -113,7 +113,8 @@ class ControlsDeviceTest {
             tap("device.nozzle.set")
             tapText("Set 0.4 mm nozzle")
             compose.waitUntil(30_000) { s?.nozzleDiameter?.toFloatOrNull()?.let { kotlin.math.abs(it - 0.4f) < 0.01f } == true }
-            tap("device.unload")
+            // Unload shows only while a spool is loaded in the toolhead.
+            if (compose.onAllNodesWithTag("device.unload").fetchSemanticsNodes().isNotEmpty()) tap("device.unload")
 
             tapText("Maintenance")
             waitTag("maintenance.screen")

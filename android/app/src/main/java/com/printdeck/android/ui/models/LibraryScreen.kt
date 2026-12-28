@@ -252,10 +252,10 @@ fun LibraryScreen(app: PrintDeckApp, onOpenFile: (IncomingFile) -> Unit, onImpor
                 color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(when (chosen.size) { 0 -> "Select models"; 1 -> "1 selected"; else -> "${chosen.size} selected" },
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { lib.setFavorite(chosen, !allFav) }, enabled = chosen.isNotEmpty()) { Text(if (allFav) "Unfavorite" else "Favorite") }
-                    TextButton(onClick = { lib.enqueue(chosen); selecting = false; picked = emptySet() }, enabled = chosen.isNotEmpty()) { Text("Add to queue") }
-                    TextButton(onClick = { lib.remove(chosen); selecting = false; picked = emptySet() }, enabled = chosen.isNotEmpty()) {
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { lib.setFavorite(chosen, !allFav) }, enabled = chosen.isNotEmpty(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text(if (allFav) "Unfavorite" else "Favorite") }
+                    TextButton(onClick = { lib.enqueue(chosen); selecting = false; picked = emptySet() }, enabled = chosen.isNotEmpty(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("Add to queue") }
+                    TextButton(onClick = { lib.remove(chosen); selecting = false; picked = emptySet() }, enabled = chosen.isNotEmpty(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
                         Text("Remove", color = if (chosen.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
                     }
                 }
