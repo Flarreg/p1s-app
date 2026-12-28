@@ -522,6 +522,18 @@ if ! grep -q "^OK (" "$out/instrument-haptics.log"; then
   adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-haptics.log"
 fi
 
+# The demo printer page: Try the alerts and an event row.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.DemoPageTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-demopage.log"
+if ! grep -q "^OK (" "$out/instrument-demopage.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-demopage.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-demopage.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Controls beyond the basics and every Settings page.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
