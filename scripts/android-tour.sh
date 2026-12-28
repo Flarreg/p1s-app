@@ -199,6 +199,18 @@ if ! grep -q "^OK (" "$out/instrument-setup2.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# Banners and a serious alert with its fix steps.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.AlertsTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-alerts.log"
+if ! grep -q "^OK (" "$out/instrument-alerts.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-alerts.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-alerts.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Library, queue and history.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
