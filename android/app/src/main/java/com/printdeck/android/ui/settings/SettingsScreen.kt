@@ -757,7 +757,7 @@ private fun ColumnScope.SpoolList(app: PrintDeckApp) {
     val spools by app.spools.spools.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<com.printdeck.android.model.SpoolStore.Spool?>(null) }
     if (spools.isEmpty() || !app.spools.enabled) return
-    val low = app.settings.double(SettingKey.spoolLowGrams)
+    val low = app.settings.double(com.printdeck.android.model.SettingKey.spoolLowGrams)
     val orange = com.printdeck.android.ui.theme.LocalStatusColors.current.orange
     Section("Rolls loaded now", footer = "Bambu rolls with a tag report what's left themselves; others start at the new roll weight and are counted down by each print from this app. Tap a roll to set what's left.") {
         spools.forEach { s ->
