@@ -102,7 +102,7 @@ class ViewerTest {
             compose.waitUntil(5_000) { layerLine().let { it.startsWith("Layer ") && it.substringAfter("Layer ").substringBefore(" of") == it.substringAfter(" of ").substringBefore(" ·") } }
             lastText("First layer").performClick()
             compose.waitUntil(5_000) { layerLine().startsWith("Layer 1 of") }
-            compose.onNodeWithTag("viewer.layer").performTouchInput { swipe(Offset(width * 0.1f, height / 2), Offset(width * 0.5f, height / 2), 300) }
+            compose.onNodeWithTag("viewer.layer").performTouchInput { swipe(Offset(width * 0.1f, height / 2f), Offset(width * 0.5f, height / 2f), 300) }
             compose.waitUntil(5_000) { !layerLine().startsWith("Layer 1 of") }
             shot("layers")
             desc("Show the color key").performClick()
