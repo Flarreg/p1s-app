@@ -84,6 +84,8 @@ data class Look(
     val haptics: Boolean = true,
     /** Settings › Appearance › Font: Rounded. Android has no system rounded face, so Nunito (SIL OFL) is bundled. */
     val rounded: Boolean = false,
+    /** Settings › Appearance › Surfaces: Glass lets the background tint show in the panels, Solid keeps them plain. */
+    val glass: Boolean = true,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -118,6 +120,12 @@ fun PrintDeckTheme(appearance: Appearance, look: Look = Look(), content: @Compos
     if (look.tinted) {
         val wash = (look.accent ?: scheme.primary).copy(alpha = (0.06f * look.tint).coerceIn(0f, 0.2f))
         scheme = scheme.copy(background = wash.compositeOver(scheme.background), surface = wash.compositeOver(scheme.surface))
+        if (look.glass) scheme = scheme.copy(
+            surfaceContainerLow = wash.compositeOver(scheme.surfaceContainerLow),
+            surfaceContainer = wash.compositeOver(scheme.surfaceContainer),
+            surfaceContainerHigh = wash.compositeOver(scheme.surfaceContainerHigh),
+            surfaceContainerHighest = wash.compositeOver(scheme.surfaceContainerHighest),
+        )
     }
     var status = if (dark) DarkStatus else LightStatus
     if (look.safeAlerts) status = status.copy(yellow = status.blue, red = if (dark) Color(0xFFB18CFF) else Color(0xFF6A3FB5))

@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
                     safeAlerts = app.settings.string(com.printdeck.android.model.SettingKey.alertColors) == "safe",
                     textScale = when (app.settings.string(com.printdeck.android.model.SettingKey.textSize)) { "small" -> 0.9f; "large" -> 1.15f; "xlarge" -> 1.3f; else -> 1f },
                     tinted = app.prefs.string("pref.background", "plain") == "tinted",
+                    glass = app.prefs.string("pref.surface", "glass") == "glass",
                     tint = app.settings.double(com.printdeck.android.model.SettingKey.tintStrength).toFloat(),
                     compact = app.prefs.string("pref.density", "comfortable") == "compact",
                     reducedMotion = app.prefs.string("pref.motion", "full") == "reduced" ||

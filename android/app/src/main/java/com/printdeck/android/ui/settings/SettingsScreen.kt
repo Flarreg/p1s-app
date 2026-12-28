@@ -8,6 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.LaunchedEffect
@@ -607,6 +611,8 @@ private fun ColumnScope.HistoryPage(app: PrintDeckApp) {
 private fun ColumnScope.AppearancePage(app: PrintDeckApp) {
     val appearance by app.prefs.appearance.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
+    // A sample of the look as it stands, as on the iPad; its controls are only pictures.
+    AppearancePreview(app)
     Section("Theme") {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
             val options = listOf(Appearance.SYSTEM to "Automatic", Appearance.LIGHT to "Light", Appearance.DARK to "Dark")
@@ -618,8 +624,9 @@ private fun ColumnScope.AppearancePage(app: PrintDeckApp) {
     Section("Accent color", footer = "Used for buttons, progress, the bottom bar selection and the background tint.") {
         AccentPicker(app)
     }
-    Section("Layout") {
+    Section("Layout", footer = "Glass lets the background tint show through the panels; Solid keeps them plain.") {
         PrefChoice(app, "Background", "pref.background", "plain", listOf("plain" to "System", "tinted" to "Tinted"))
+        PrefChoice(app, "Surfaces", "pref.surface", "glass", listOf("glass" to "Glass", "solid" to "Solid"))
         PrefChoice(app, "Density", "pref.density", "comfortable", listOf("comfortable" to "Comfortable", "compact" to "Compact"))
     }
     Section(null) {
@@ -631,9 +638,28 @@ private fun ColumnScope.AppearancePage(app: PrintDeckApp) {
     if (confirmReset) ConfirmDialog("Restore appearance defaults?", "Theme, colors, text and layout go back to how the app started.", "Restore",
         onConfirm = {
             app.prefs.setAppearance(Appearance.DARK)
-            app.prefs.remove(listOf("pref.accent", "pref.background", "pref.density", "pref.motion", "pref.haptics"))
+            app.prefs.remove(listOf("pref.accent", "pref.background", "pref.surface", "pref.density", "pref.motion", "pref.haptics"))
             app.settings.reset(Settings.on(Page.APPEARANCE))
         }, onDismiss = { confirmReset = false })
+}
+
+@Composable
+private fun AppearancePreview(app: PrintDeckApp) {
+    val f by app.prefs.fahrenheit.collectAsStateWithLifecycle()
+    Text("Preview", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.background).padding(12.dp).testTag("appearance.preview")
+        .semantics(mergeDescendants = true) { contentDescription = "Preview of the current appearance" },
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Section(null) {
+            com.printdeck.android.ui.ReadingRow("Nozzle", com.printdeck.android.model.Format.temp(220f, f))
+            com.printdeck.android.ui.ReadingRow("Bed", com.printdeck.android.model.Format.temp(55f, f), divider = false)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.printdeck.android.ui.StatusBadge("Printing", MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.weight(1f))
+            androidx.compose.material3.FilledTonalButton(onClick = {}, enabled = true, modifier = Modifier.clearAndSetSemantics {}) { Text("Pause") }
+        }
+    }
 }
 
 /** The iPad's accent colors, in Android's own tones. */
@@ -728,7 +754,7 @@ private fun ColumnScope.StoragePage(app: PrintDeckApp) {
         onConfirm = {
             app.settings.reset(Settings.all)
             app.settings.remove(listOf(PrintDefaults.useAms, PrintDefaults.bedLeveling, PrintDefaults.flowCalibration, PrintDefaults.vibration, PrintDefaults.timelapse))
-            app.prefs.remove(listOf("pref.accent", "pref.background", "pref.density", "pref.motion", "pref.haptics", "pref.camera.autoStart", "pref.camera.frameRate",
+            app.prefs.remove(listOf("pref.accent", "pref.background", "pref.surface", "pref.density", "pref.motion", "pref.haptics", "pref.camera.autoStart", "pref.camera.frameRate",
                 "pref.dashboard.fans", "pref.dashboard.ams", "pref.dashboard.camera", "pref.dashboard.details", "pref.keepAwake", "pref.banner.duration", "pref.banner.success",
                 "pref.notify.due", "pref.sidebar.start", "pref.tabs.order", "pref.tabs.hidden", "pref.print.confirmExplore", "pref.print.previewExplore", "pref.library.sort"))
             app.prefs.setAppearance(Appearance.DARK); app.prefs.setFahrenheit(true)
