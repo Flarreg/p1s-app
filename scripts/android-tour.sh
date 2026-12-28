@@ -391,6 +391,18 @@ if ! grep -q "^OK (" "$out/instrument-picker.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# 3D model and layer views, and Follow in 3D while printing.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.ViewerTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-viewer.log"
+if ! grep -q "^OK (" "$out/instrument-viewer.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-viewer.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-viewer.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Controls beyond the basics and every Settings page.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
