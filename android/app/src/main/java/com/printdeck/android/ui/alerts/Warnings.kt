@@ -313,7 +313,7 @@ fun WatchPanel(app: PrintDeckApp) {
         v.mode == WatchMode.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> c.yellow
     }
-    Section("Failure detection", trailing = { TextButton(onClick = { app.openPage.value = "settings:DETECTION" }) { Text("Settings") } }) {
+    Section("Failure detection", trailing = { TextButton(onClick = { app.openPage.value = "settings:DETECTION" }, modifier = Modifier.testTag("watch.settings")) { Text("Settings") } }) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).testTag("watch.panel"), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
             Spacer(Modifier.width(10.dp))
