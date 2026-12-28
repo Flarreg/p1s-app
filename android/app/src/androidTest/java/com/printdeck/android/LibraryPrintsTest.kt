@@ -122,7 +122,7 @@ class LibraryPrintsTest {
             shot("model-detail")
             tap("detail.queue")
             compose.waitUntil(10_000) { lib.queue.value.size == before + samples + 1 }
-            compose.onAllNodesWithContentDescription("Done")[0].performClick()
+            // Add to queue closes the sheet, as on the iPad.
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("model.detail").fetchSemanticsNodes().isEmpty() }
 
             // Remove, then Undo from the note.

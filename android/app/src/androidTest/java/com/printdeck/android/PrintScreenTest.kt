@@ -100,7 +100,15 @@ class PrintScreenTest {
             compose.onAllNodesWithContentDescription("Done")[0].performClick()
             compose.waitUntil(10_000) { !has("viewer.screen") }
 
-            // Different material: every slot says PETG, the file wants PLA.
+            // A real sliced file for the rest: it lists its filaments.
+            val (cubes, cubesBytes) = sdFile("four-test-cubes")
+            app.incoming.open(IncomingFile(cubes, cubesBytes))
+            waitText("four-test-cubes")
+            compose.waitUntil(30_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasTestTag("print.start") and androidx.compose.ui.test.isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Different material: once matched, the slots change to PETG and the file wants PLA.
             val trays = app.printer.status.value?.ams?.flatMap { it.trays }.orEmpty().filter { it.loaded }
             if (trays.isNotEmpty()) {
                 trays.forEach { t -> app.printer.perform("Filament") { it.setTrayFilament(TrayFilamentSetting(t.index, "GFG99", "PETG", t.colorHex ?: "FFFFFF", 230.toUShort(), 260.toUShort())) } }
@@ -114,7 +122,6 @@ class PrintScreenTest {
             // Wrong nozzle: the printer has 0.6 mm, the file was sliced for 0.4 mm. Refused, nothing uploaded.
             app.printer.perform("Nozzle setting") { it.setNozzle(0.6f, NozzleMaterial.HARDENED_STEEL) }
             compose.waitUntil(30_000) { app.printer.status.value?.nozzleDiameter?.toFloatOrNull()?.let { kotlin.math.abs(it - 0.6f) < 0.01f } == true }
-            tapText("Plate 1")
             compose.onNodeWithTag("print.start").performScrollTo().performClick()
             waitText("Print plate 1")
             tapText("Upload and print")
