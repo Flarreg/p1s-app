@@ -94,6 +94,8 @@ class PrintHistory(context: Context, private val keep: () -> Boolean, private va
         save()
     }
 
+    /** For the emulator tests: put finished entries in without a real print. */
+    fun addForTest(list: List<Entry>) { _entries.value = (list + _entries.value).sortedByDescending { it.ended }; save() }
     fun delete(ids: Set<String>) { _entries.value = _entries.value.filter { it.id !in ids }; save() }
     fun clear() { _entries.value = emptyList(); active = null; save() }
 

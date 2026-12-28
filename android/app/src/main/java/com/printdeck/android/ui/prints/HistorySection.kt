@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.text.format.DateUtils
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +77,9 @@ fun HistorySection(app: PrintDeckApp, onStartPrint: () -> Unit) {
     var show by rememberSaveable { mutableStateOf(Show.ALL) }
     var query by remember { mutableStateOf(SmartSearchState()) }
     var confirmClear by remember { mutableStateOf(false) }
+    // Select many, as the iPad's history table: a long press starts it.
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var selecting by remember { mutableStateOf(false) }
 
     if (entries.isEmpty()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -111,9 +116,30 @@ fun HistorySection(app: PrintDeckApp, onStartPrint: () -> Unit) {
     if (shown.isEmpty()) {
         Text("No prints match.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
     }
-    groupByDay(shown).forEach { (day, list) ->
-        Section(dayTitle(day)) { list.forEach { HistoryRow(app, it) } }
+    if (selecting) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("history.selectBar"), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (selected.size == 1) "1 selected" else "${selected.size} selected", modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1)
+            TextButton(onClick = { selected = if (selected.size == shown.size) emptySet() else shown.map { it.id }.toSet() }) {
+                Text(if (selected.size == shown.size) "Select none" else "Select all")
+            }
+            TextButton(enabled = selected.isNotEmpty(), onClick = { history.delete(selected); selected = emptySet(); selecting = false },
+                modifier = Modifier.testTag("history.deleteSelected")) {
+                Text(if (selected.size == 1) "Delete 1 print" else "Delete ${selected.size} prints", color = MaterialTheme.colorScheme.error)
+            }
+            TextButton(onClick = { selected = emptySet(); selecting = false }) { Text("Done") }
+        }
     }
+    groupByDay(shown).forEach { (day, list) ->
+        Section(dayTitle(day)) {
+            list.forEach { e ->
+                HistoryRow(app, e, selecting, e.id in selected) {
+                    if (!selecting) selecting = true
+                    selected = if (e.id in selected) selected - e.id else selected + e.id
+                }
+            }
+        }
+    }
+    if (!selecting && shown.size > 1) TextButton(onClick = { selecting = true }, modifier = Modifier.testTag("history.select")) { Text("Select") }
     TextButton(onClick = {
         if (app.settings.bool(SettingKey.confirmClearHistory)) confirmClear = true else history.clear()
     }, modifier = Modifier.testTag("history.clear")) { Text("Clear history", color = MaterialTheme.colorScheme.error) }
@@ -152,16 +178,20 @@ private fun androidx.compose.foundation.layout.RowScope.Metric(title: String, va
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HistoryRow(app: PrintDeckApp, e: PrintHistory.Entry) {
+private fun HistoryRow(app: PrintDeckApp, e: PrintHistory.Entry, selecting: Boolean, isSelected: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = LocalStatusColors.current
     var menu by remember { mutableStateOf(false) }
     val time = DateFormat.getTimeInstance(DateFormat.SHORT)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).testTag("history.row"),
+    Row(Modifier.fillMaxWidth()
+        .combinedClickable(onClick = { if (selecting) onToggle() }, onLongClick = onToggle, onLongClickLabel = "Select")
+        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).testTag("history.row"),
         verticalAlignment = Alignment.CenterVertically) {
-        when (e.outcome) {
+        if (selecting) androidx.compose.material3.Checkbox(checked = isSelected, onCheckedChange = { onToggle() }, modifier = Modifier.testTag("history.check"))
+        else when (e.outcome) {
             PrintHistory.Outcome.FINISHED -> Icon(Icons.Outlined.CheckCircle, null, tint = colors.green)
             PrintHistory.Outcome.FAILED -> Icon(Icons.Outlined.Cancel, null, tint = colors.red)
             PrintHistory.Outcome.CANCELLED -> Icon(Icons.Outlined.StopCircle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
