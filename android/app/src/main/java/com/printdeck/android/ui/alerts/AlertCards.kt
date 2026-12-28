@@ -68,6 +68,31 @@ fun AlertCards(app: PrintDeckApp, onOpenControls: () -> Unit, here: AlertPlace? 
     }
 }
 
+/**
+ * A job that failed with a printer error code: the printer's own words for it
+ * in plain language, with the code after them for looking up or support. As on
+ * the iPad's Needs attention panel, it opens the Device page.
+ */
+@Composable
+fun PrinterErrorCard(app: PrintDeckApp, s: uniffi.p1s_ffi.StatusSnapshot) {
+    val code = s.errorCode ?: return
+    val shown = code.replace('_', '-')
+    val detail = s.errorText?.let { "$it Printer code $shown." }
+        ?: "The printer reports error $shown. Check the printer's screen for what it says."
+    val tint = levelColor(AlertLevel.CRITICAL)
+    Surface(shape = RoundedCornerShape(20.dp), color = tint.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth().testTag("alert.printerError")) {
+        Column(Modifier.clickable { app.open(AlertPlace.DEVICE) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("The printer stopped with an error", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            }
+            Text(detail, style = MaterialTheme.typography.bodyMedium)
+            Text("How to fix", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @Composable
 private fun AlertCard(app: PrintDeckApp, a: IssueAlert, here: AlertPlace?, onOpenControls: () -> Unit, stop: (@Composable () -> Unit)?) {
     var open by rememberSaveable(a.id) { mutableStateOf(a.level == AlertLevel.CRITICAL) }

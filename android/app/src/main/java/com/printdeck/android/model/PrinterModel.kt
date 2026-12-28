@@ -774,9 +774,14 @@ class PrinterModel(
         }
     }
 
+    /** For tests on the demo printer: a job error code (and its text) laid on every report. */
+    @Volatile var errorForTest: Pair<String, String?>? = null
+
     /** Rust calls these on its own threads; state is set on the main thread. */
     private inner class Bridge : PrinterObserver {
-        override fun onStatus(status: StatusSnapshot) {
+        override fun onStatus(raw: StatusSnapshot) {
+            // The demo printer never fails a job with an error code, so a test can lay one on.
+            val status = errorForTest?.takeIf { isDemo }?.let { (c, t) -> raw.copy(errorCode = c, errorText = t) } ?: raw
             scope.launch {
                 // The session hands over its empty starting report straight away. That isn't
                 // the printer talking, so the saved report stays until a real one comes in.

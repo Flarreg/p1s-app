@@ -148,6 +148,7 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
             )
         }
         if (s.firmwareUpdating) FirmwareUpdateNote(s.firmwareProgress?.toInt())
+        com.printdeck.android.ui.alerts.PrinterErrorCard(app, s)
         AlertCards(app, onOpenControls)
         JobHeader(app, s, f, onStartPrint)
         com.printdeck.android.ui.alerts.WatchPanel(app)
