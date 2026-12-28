@@ -65,7 +65,7 @@ App shell (RootView, P1SApp)
 - [x] Keep the screen on (never, always, while printing) (SettingsActionsTest: Always sets the window flag, Never clears it)
 - [~] Notification when a print is due to finish (PrintNotifier)
 - [~] Notification when failure detection sees a problem (FailureNotifier)
-- [~] Cover screen page (Android only, no iPad equivalent): job, progress, temps, camera, Pause/Stop, Light (TourTest cover)
+- [x] Cover screen page (Android only, no iPad equivalent): job, progress, temps, camera, Pause/Stop, Light (TourTest cover)
 
 Dashboard
 - [x] Job header: name, state badge, layer, stage, progress, time left, finish time; Start a print when idle
@@ -83,9 +83,9 @@ Dashboard
 - [~] Lesser alerts panel with fix steps and Try again
 
 Controls
-- [~] Heaters: nozzle and bed setpoints, raise/lower, Turn both off, confirm above the warning temperatures
-- [~] Fans: part, aux, chamber sliders
-- [~] Speed and chamber light; Flash the light
+- [~] Heaters: nozzle and bed setpoints, raise/lower, Turn both off (ControlsDeviceTest passes), confirm above the warning temperatures (no test yet)
+- [~] Fans: part slider (ControlsDeviceTest passes), aux and chamber (no test yet)
+- [x] Speed and chamber light; Flash the light (ControlsDeviceTest)
 - [~] Motion: Home all axes (asks first), jog with step picker
 - [~] Jog pad sheet (RemoteControlView): XY pad, corners, Center, Park, Z, step, hold to keep moving, refuses while printing or before homing
 - [~] Extruder: feed and retract with the 170 °C minimum
@@ -121,8 +121,8 @@ Print queue and History (PrintsView)
 
 SD card (FilesView)
 - [x] List files, Read again (TourTest prints)
-- [~] Print again (with the gate), Delete from SD card (asks first), empty and error states
-- [~] Save to library from the SD card
+- [~] Print again (with the gate), Delete from SD card (asks first) (SdCardTest passes), empty and error states (no test yet)
+- [x] Save to library from the SD card (SdCardTest)
 - [x] Timelapses list and playback (Android way: the phone's video player)
 
 Library
@@ -153,10 +153,10 @@ Device
 - [~] AMS: trays, Set filament (material, color, filament), Load, Unload, I loaded a new roll, roll weight, AMS options (switch to matching spool, remember)
 - [~] Print options: pause on triggers, recover from step loss, sensitivity
 - [~] Printer checks (temperature limits steppers)
-- [~] Nozzle size: Set and Tell the printer
+- [x] Nozzle size: Set and Tell the printer (ControlsDeviceTest: 0.6 then 0.4, asks first)
 - [x] Calibration (asks first)
 - [x] Firmware page (ScreensTest)
-- [~] Maintenance: tasks, Mark as done, Mark all done, due levels
+- [~] Maintenance: tasks, Mark as done (ScreensTest), Mark all done (ControlsDeviceTest), due levels (no test yet)
 - [x] Timelapses entry
 
 Failure detection (DetectionSettings, WatchViews)
@@ -169,7 +169,7 @@ Settings
 - [~] Printer details page
 - [x] Appearance: theme (dark default), °F/°C (SettingsActionsTest: Celsius shows °C on the Printer tab)
 - [~] Appearance: accent, background, surfaces, density, motion, pure black, alert colors, background tint, preview, Restore defaults
-- [~] Sidebar settings (Android way: which tabs show in the bottom bar and their order)
+- [x] Sidebar settings (Android way: which tabs show in the bottom bar and their order; hidden tabs open from More) (SettingsActionsTest)
 - [~] Dashboard settings: what shows (SettingsActionsTest passes: camera and fans hidden and shown again; found not wired and fixed), open on (no test yet)
 - [x] Units page (SettingsActionsTest)
 - [~] Print defaults: AMS, bed leveling, flow, vibration, timelapse, sliced files open on, show the 3D model before printing, Reset print defaults
@@ -178,8 +178,8 @@ Settings
 - [~] Performance: lighter effects, typo search
 - [~] Print history: keep, clear
 - [~] Storage: clear model pictures, temporary files, everything
-- [~] Diagnostics: crash reports, delete
-- [~] About
+- [x] Diagnostics: crash reports, delete (SettingsActionsTest)
+- [x] About (SettingsActionsTest)
 - [~] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings
 - [~] Haptics, Confirmations toggles
 - [~] Demo printer page: pace, Try the alerts
