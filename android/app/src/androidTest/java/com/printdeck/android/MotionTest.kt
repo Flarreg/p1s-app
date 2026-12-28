@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -87,6 +88,25 @@ class MotionTest {
             val before = app.printer.toolhead.value.x!!
             tap("jog.xplus")
             compose.waitUntil(30_000) { (app.printer.toolhead.value.x ?: 0.0) > before }
+
+            // The corners, then hold a button to keep moving: more than one step's worth.
+            tap("goto.front_left")
+            compose.waitUntil(30_000) { app.printer.toolhead.value.x == 20.0 && app.printer.toolhead.value.y == 20.0 }
+            tap("goto.back_right")
+            compose.waitUntil(30_000) { app.printer.toolhead.value.x == t.xMax - 20.0 && app.printer.toolhead.value.y == t.yMax - 20.0 }
+            tap("goto.center")
+            compose.waitUntil(30_000) { app.printer.toolhead.value.x == t.xMax / 2.0 }
+            val y0 = app.printer.toolhead.value.y!!
+            tap("jog.yplus")
+            compose.waitUntil(30_000) { (app.printer.toolhead.value.y ?: 0.0) > y0 }
+            Thread.sleep(1500)
+            val y1 = app.printer.toolhead.value.y!!
+            val step = y1 - y0
+            clearNote()
+            compose.onNodeWithTag("jog.yminus").performTouchInput { down(center) }
+            Thread.sleep(2000)
+            compose.onNodeWithTag("jog.yminus").performTouchInput { up() }
+            compose.waitUntil(30_000) { (y1 - (app.printer.toolhead.value.y ?: y1)) > step * 1.5 }
             clearNote()
             compose.onAllNodesWithText("Park")[0].performScrollTo().performClick()
             compose.waitUntil(30_000) { app.printer.toolhead.value.z == 150.0 }
