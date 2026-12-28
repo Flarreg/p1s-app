@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Toys
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Download
@@ -140,6 +141,8 @@ fun SearchScreen(app: PrintDeckApp, onClose: () -> Unit) {
             }) else if (s?.jobActive == true) add(SearchHit("pause", "Pause print", icon = Icons.Outlined.Pause, kind = SearchHit.ACTION, enabled = pending == null) {
                 onClose(); printer.perform("Pause", success = "Paused") { it.pause() }
             })
+            if (s?.jobActive == true) add(SearchHit("skip", "Skip parts", "Stop printing some parts of this job", Icons.Outlined.Block,
+                "cancel object exclude", SearchHit.ACTION) { go("skip") })
             s?.chamberLight?.let { light ->
                 add(SearchHit("light", if (light) "Turn light off" else "Turn light on", "Chamber light", Icons.Outlined.Lightbulb, kind = SearchHit.ACTION, enabled = connected) {
                     onClose(); printer.perform("Chamber light") { it.setLight(!light) }

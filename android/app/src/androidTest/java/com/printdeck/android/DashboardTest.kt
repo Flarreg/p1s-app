@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -125,6 +126,17 @@ class DashboardTest {
             shot("follow-3d")
             compose.onAllNodesWithContentDescription("Done")[0].performClick()
             compose.waitUntil(10_000) { !has("viewer.screen") }
+            // Search everything offers Skip parts while printing, as on the iPad.
+            compose.onNodeWithTag("open.search").performClick()
+            waitTag("search.field")
+            compose.onNodeWithTag("search.field").performTextInput("skip")
+            waitTag("search.skip")
+            compose.onNodeWithTag("search.skip").performClick()
+            waitTag("skip.screen", 30_000)
+            shot("skip-from-search")
+            androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+            compose.waitUntil(10_000) { !has("skip.screen") }
+
             app.printer.perform("Stop") { it.stop() }
             compose.waitUntil(60_000) { s?.jobActive == false }
         }

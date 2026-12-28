@@ -133,6 +133,7 @@ fun AppRoot(app: PrintDeckApp) {
     androidx.compose.runtime.LaunchedEffect(openReq) {
         when (openReq) {
             null, "search" -> {}
+            "skip" -> tab = Tab.PRINTER
             "controls" -> { tab = Tab.CONTROLS; app.openPage.value = null }
             "sdcard", "queue", "history" -> tab = Tab.PRINTS
             "playground" -> tab = Tab.CONTROLS

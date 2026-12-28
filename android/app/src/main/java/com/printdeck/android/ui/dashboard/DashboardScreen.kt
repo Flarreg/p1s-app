@@ -263,6 +263,9 @@ private fun WaitingView(app: PrintDeckApp, onOpenSettings: () -> Unit) {
 @Composable
 private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onStartPrint: () -> Unit) {
     var showSkip by remember { mutableStateOf(false) }
+    // Search everything's "Skip parts".
+    val openReq by app.openPage.collectAsStateWithLifecycle()
+    LaunchedEffect(openReq) { if (openReq == "skip") { app.openPage.value = null; if (s.jobActive) showSkip = true } }
     if (showSkip) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showSkip = false },
