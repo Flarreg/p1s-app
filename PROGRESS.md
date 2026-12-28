@@ -80,7 +80,7 @@ Dashboard
 - [~] Filament panel: AMS trays, humidity (DashboardTest passes), external spool (the demo printer reports none)
 - [x] Camera panel: Start, live frame, Live badge (DashboardTest)
 - [x] Printer panel: model, firmware, Wi-Fi, connection (DashboardTest)
-- [~] Needs attention on the Printer tab (Android way: alert cards with fix steps); a job's printer error code with its words (was missing on Android, added; AttentionTest written)
+- [x] Needs attention on the Printer tab (Android way: alert cards with fix steps); a job's printer error code with its words, opening Device (was missing on Android, added) (AttentionTest)
 
 Controls
 - [x] Heaters: nozzle and bed setpoints, raise/lower, Turn both off, confirm above the warning temperatures (ControlsDeviceTest)
@@ -89,7 +89,7 @@ Controls
 - [x] Motion: Home all axes (asks first), jog with step picker (MotionTest)
 - [~] Jog pad sheet (RemoteControlView): XY pad, Center, Park, Z, step, refuses while printing or before homing (MotionTest passes); the other corners and hold to keep moving (no test yet)
 - [x] Extruder: feed and retract with the 170 °C minimum (MotionTest)
-- [~] Purge and cold pull helpers (FilamentHelpersView)
+- [x] Purge and cold pull helpers (FilamentHelpersView): heat, purge 20 mm, the three cold pull steps, asks before leaving the nozzle hot (FilamentHelpersTest)
 - [x] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console (ControlsSettingsTest: M400 confirmed)
 - [x] Macros: Save as macro, Run macro (asks first), Delete (ControlsSettingsTest)
 - [x] Playground… entry (ScreensTest, PlaygroundCameraTest)
@@ -108,7 +108,7 @@ Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Save to library
 - [x] Add to print queue
 - [x] View in 3D (PrintScreenTest)
-- [~] Ready to print sheet for a file shared in (plate, Not now)
+- [x] Ready to print sheet for a file brought in: what it is, Not now keeps it, Print sends it (ReadyToPrintTest); plate choice shows for multi-plate files
 - [x] Unsliced file: "This file needs slicing" path to the slice server (CadDesignsTest: a CAD part's Print opens it, then the slice server setup)
 - [~] Print taken but not started after 90 s message
 - [x] Wrong nozzle size or other-printer file refused before upload (check shows on Android) (PrintScreenTest: 0.6 mm set, 0.4 mm file refused before upload)
@@ -149,7 +149,7 @@ Camera
 - [x] Layer preview (LayerPreview): layer slider, first/last, only this layer, color by, color key, line types, live layer while printing (ViewerTest)
 
 Device
-- [~] Attention section with alert rows
+- [x] Attention section with alert rows and its footer (AttentionTest)
 - [x] AMS: trays, Set filament (ScreensTest), Load, AMS options (DeviceOptionsTest), Unload (ControlsDeviceTest), I loaded a new roll, roll weight (FilamentRollsTest, with the roll editor added)
 - [x] Print options: pause on triggers, recover from step loss, sensitivity (DeviceOptionsTest)
 - [x] Printer checks and camera: spaghetti check, pause when it triggers, sensitivity, record timelapses, camera recording (DeviceOptionsTest)
@@ -183,7 +183,7 @@ Settings
 - [x] About (SettingsActionsTest)
 - [~] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings
 - [~] Haptics, Confirmations toggles
-- [~] Demo printer page: pace, Try the alerts
+- [x] Demo printer page: pace (SettingsPagesTest), Try the alerts with a condition and a maintenance level, Clear everything, event rows (DemoPageTest)
 - [ ] Keyboard shortcuts page (Android way: not shown on a phone with no keyboard; listed below)
 
 Playground
