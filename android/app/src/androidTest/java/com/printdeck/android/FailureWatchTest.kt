@@ -53,6 +53,8 @@ class FailureWatchTest {
         ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
+            // At the demo's quick pace the sample can finish before an alert; real time keeps it going.
+            compose.runOnIdle { app.prefs.set("pref.demo.pace", "realTime"); app.printer.applyDemoPace() }
 
             // Settings › Failure detection: High, and pause on an alert.
             compose.onNodeWithTag("tab.more").performClick()
@@ -108,7 +110,7 @@ class FailureWatchTest {
             compose.waitUntil(60_000) { app.printer.status.value?.jobActive == false }
             compose.waitUntil(20_000) { !has("watch.alert") }
             assertEquals(false, app.printer.status.value?.jobActive)
-            compose.runOnIdle { app.prefs.remove(listOf("pref.watch.sensitivity", "pref.watch.autoPause")) }
+            compose.runOnIdle { app.prefs.remove(listOf("pref.watch.sensitivity", "pref.watch.autoPause", "pref.demo.pace")) }
         }
     }
 }

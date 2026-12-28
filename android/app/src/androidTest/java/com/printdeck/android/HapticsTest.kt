@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,7 +33,7 @@ class HapticsTest {
     private fun flipLight() {
         val was = light()
         clearNote()
-        compose.onNodeWithTag("light.switch").performClick()
+        compose.onNodeWithTag("light.switch").performScrollTo().performClick()
         compose.waitUntil(30_000) { light() != was }
         compose.waitForIdle()
         Thread.sleep(500)

@@ -498,8 +498,12 @@ class PrinterModel(
     // emulator tour, awaiting listFiles from a screen crashed the app in Rust.
     suspend fun listFiles(): List<uniffi.p1s_ffi.SdFile> = withContext(Dispatchers.IO) {
         sdErrorForTest?.takeIf { isDemo }?.let { throw java.io.IOException(it) }
+        if (sdEmptyForTest && isDemo) return@withContext emptyList()
         need().listFiles()
     }
+
+    /** For tests on the demo printer, whose card always holds its sample files and timelapse folder. */
+    @Volatile var sdEmptyForTest = false
 
     /** For tests on the demo printer, whose SD card always reads: the error a listing fails with. */
     @Volatile var sdErrorForTest: String? = null

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -80,10 +81,13 @@ class RegistrySettingsTest {
                             if (compose.onAllNodesWithText(ask).fetchSemanticsNodes().isNotEmpty()) lastText(ask).performClick()
                         }
                         is Kind.Choice -> {
+                            def.requires?.let { r -> compose.waitUntil(5_000) { app.settings.bool(r) } }
                             compose.onNodeWithTag(tag).performScrollTo().performTouchInput { click(Offset(width - 60f, height / 2f)) }
                             compose.waitForIdle()
                             val other = k.options.first { it.first != before }.second
-                            lastText(other).performClick()
+                            // The option in the menu that opened, not the row's own value.
+                            compose.waitUntil(5_000) { compose.onAllNodes(hasText(other) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
+                            compose.onAllNodes(hasText(other) and hasAnyAncestor(isPopup()))[0].performClick()
                         }
                         is Kind.Number -> {
                             compose.onNodeWithTag(tag).performScrollTo()

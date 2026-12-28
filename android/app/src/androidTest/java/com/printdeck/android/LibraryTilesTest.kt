@@ -61,8 +61,12 @@ class LibraryTilesTest {
             compose.runOnIdle { lib.addDemoSamples() }
             compose.waitUntil(30_000) { lib.models.value.isNotEmpty() }
             compose.runOnIdle { app.settings.set(SettingKey.showFileType, true); app.settings.set(SettingKey.showPrintCount, true) }
-            val model = lib.models.value.first()
-            val type = LibraryModel.fileType(model.name)
+            // Type badges show only when the library holds more than one kind of file, as on the iPad.
+            val other = lib.models.value.last()
+            compose.runOnIdle { lib.rename(other, other.name + ".stl") }
+            compose.waitUntil(10_000) { lib.mixedFileTypes }
+            val model = lib.models.value.first { LibraryModel.fileType(it.name) == "3MF" }
+            val type = "STL"
 
             // The badge shows on the tile, and goes when turned off.
             compose.onNodeWithTag("tab.models").performClick()

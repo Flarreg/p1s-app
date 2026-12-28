@@ -61,13 +61,12 @@ class SdStatesTest {
             waitText("calibration-cube", 30_000)
             compose.waitUntil(5_000) { !has("sd.error") }
 
-            // Empty: every file deleted from the demo printer's card.
-            kotlinx.coroutines.runBlocking {
-                app.printer.listFiles().filter { !it.isDir }.forEach { app.printer.deleteFile(it.name) }
-            }
+            // Empty: a card with nothing on it (the demo's always has its timelapse folder).
+            app.printer.sdEmptyForTest = true
             readAgain()
             waitTag("sd.empty", 30_000)
             shot("sd-empty")
+            app.printer.sdEmptyForTest = false
         }
     }
 }
