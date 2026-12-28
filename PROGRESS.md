@@ -146,7 +146,7 @@ Camera
 
 3D and layer preview
 - [~] Model preview (ModelPreview): turn, zoom, view from, reset, show choice, over-size warning, full screen, share picture (Android way: OpenGL ES viewer instead of SceneKit)
-- [~] Layer preview (LayerPreview): layer slider, first/last, only this layer, color by, color key, line types, live layer while printing
+- [x] Layer preview (LayerPreview): layer slider, first/last, only this layer, color by, color key, line types, live layer while printing (ViewerTest)
 
 Device
 - [~] Attention section with alert rows
@@ -170,15 +170,15 @@ Settings
 - [x] Appearance: theme (dark default), °F/°C (SettingsActionsTest: Celsius shows °C on the Printer tab)
 - [x] Appearance: accent, background, surfaces (added), density, motion, pure black, alert colors, background tint, preview (added), Restore defaults (AppearanceTest, RegistrySettingsTest)
 - [x] Sidebar settings (Android way: which tabs show in the bottom bar and their order; hidden tabs open from More) (SettingsActionsTest)
-- [~] Dashboard settings: what shows (SettingsActionsTest passes: camera and fans hidden and shown again; found not wired and fixed), open on (no test yet)
+- [x] Dashboard settings: what shows (SettingsActionsTest; found not wired and fixed), open on (SettingsPagesTest)
 - [x] Units page (SettingsActionsTest)
-- [~] Print defaults: AMS, bed leveling, flow, vibration, timelapse, sliced files open on, show the 3D model before printing, Reset print defaults
+- [x] Print defaults: AMS, bed leveling, flow, vibration, timelapse (RegistrySettingsTest rows), sliced files open on (added, reaches the viewer), show the 3D model before printing (ReadyToPrintTest), Reset print defaults (SettingsPagesTest)
 - [x] Camera settings (CameraTest)
 
 - [x] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission (AlertsTest, NotificationsTest; the permission is granted before the test, so the system prompt itself is not shown)
 - [~] Performance: lighter effects, typo search
-- [~] Print history: keep, clear
-- [~] Storage: clear model pictures, temporary files, everything
+- [x] Print history: keep, clear (SettingsPagesTest)
+- [x] Storage: clear model pictures (added), temporary files, Reset all settings (SettingsPagesTest)
 - [x] Diagnostics: crash reports, delete (SettingsActionsTest)
 - [x] About (SettingsActionsTest)
 - [~] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings
@@ -196,7 +196,7 @@ CAD
 - [x] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer (CadTest: the kernel loads on the emulator; extrude 327 ms)
 - [x] Designs: new, open, rename, duplicate, delete (CadDesignsTest)
 - [~] Sketch on a plane; sketch editor: lines, arcs, circles, polygons, constraints, dimensions, construction, patterns, Finish sketch
-- [~] Features: extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, mirror, patterns, split, move, sheet metal, flat pattern DXF
+- [~] Features: extrude, fillet (CadTest), chamfer, shell, hole, mirror, pattern (CadFeaturesTest); revolve, sweep, loft, split, move, sheet metal, flat pattern DXF (no test yet)
 - [~] History: roll back, suppress, undo (CadDesignsTest passes); edit, reorder, flip side (no test yet)
 - [~] Bodies, colors, construction planes, Check interference
 - [x] Parameters (CadTest)

@@ -62,6 +62,12 @@ class RegistrySettingsTest {
                 for (def in defs) {
                     def.requires?.let { r -> compose.runOnIdle { app.settings.set(r, true) } }
                     val tag = "setting.${def.key}"
+                    // Advanced rows sit under the page's Advanced fold, closed at first.
+                    if (def.advanced && !has(tag)) {
+                        clearNote()
+                        runCatching { lastText("Advanced").performScrollTo() }
+                        lastText("Advanced").performClick(); compose.waitForIdle()
+                    }
                     waitTag(tag, 10_000)
                     clearNote()
                     val before = value(def.key, def.kind)

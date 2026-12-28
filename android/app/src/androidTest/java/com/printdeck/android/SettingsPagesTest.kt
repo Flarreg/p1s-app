@@ -82,6 +82,14 @@ class SettingsPagesTest {
             compose.waitUntil(5_000) { RemoteThumbs.count == 0 }
             compose.onNodeWithTag("storage.temp").performScrollTo().performClick()
             compose.waitUntil(5_000) { !junk.exists() }
+            // Reset all settings asks first, then puts options back and keeps the printer.
+            compose.runOnIdle { app.prefs.set("pref.density", "compact") }
+            clearNote()
+            compose.onAllNodesWithText("Reset all settings")[0].performScrollTo().performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Reset all settings?").fetchSemanticsNodes().isNotEmpty() }
+            lastText("Reset all settings").performClick()
+            compose.waitUntil(5_000) { app.prefs.string("pref.density", "comfortable") == "comfortable" }
+            assertTrue(app.printer.settings.value != null)
             leave()
 
             // Print history: keep it or not, and Clear asks first.
