@@ -54,7 +54,7 @@ Made from the iPad source at fe45616 (ios/P1S, every screen, sheet, menu, settin
 App shell (RootView, P1SApp)
 - [x] Setup: address, serial, access code, Developer Mode help steps, custom ports, Try the demo printer (FreshInstallTest)
 - [~] Setup: Trust the printer's certificate again, Remove this printer (PrinterSetupTest passes), Stop using the demo printer (in SavedPrintersTest, next run)
-- [~] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting (Check now), closed (Connect)
+- [x] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting, closed (Try again) (ConnectionTest, against the demo printer on this phone); Check now shows after 20 s with no report
 - [x] Critical alert full-screen warning with fix steps, controls above the steps, hold-to-stop (TourTest critical)
 - [x] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice (AlertsTest)
 - [x] Undo banner (UndoHistory: undo a delete or clear) (LibraryPrintsTest: remove a model, then Undo)
@@ -70,7 +70,7 @@ App shell (RootView, P1SApp)
 Dashboard
 - [x] Job header: name, state badge, layer, stage, progress, time left, finish time; Start a print when idle
 - [x] Pause, Resume, Stop with "Stop this print?" (TourTest stop-confirm)
-- [~] Saved status note (shown from cache while reconnecting)
+- [x] Saved status note (shown from cache while reconnecting) (ConnectionTest; found it was replaced at once by the session's empty first report, fixed)
 - [~] Firmware update in progress note with percentage
 - [x] Waiting view while connecting, Check printer details after 20 s (PrinterSetupTest; it also shows until the first full report, as on the iPad)
 - [x] Follow in 3D (live print path at the current layer) (DashboardTest)
@@ -93,7 +93,7 @@ Controls
 - [x] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console (ControlsSettingsTest: M400 confirmed)
 - [x] Macros: Save as macro, Run macro (asks first), Delete (ControlsSettingsTest)
 - [x] Playground… entry (ScreensTest, PlaygroundCameraTest)
-- [~] Not connected state
+- [x] Not connected state (ConnectionTest)
 
 Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Choose a file, preview picture, name, time, weight, plate (TourTest print-screen)
@@ -114,8 +114,8 @@ Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Wrong nozzle size or other-printer file refused before upload (check shows on Android) (PrintScreenTest: 0.6 mm set, 0.4 mm file refused before upload)
 
 Print queue and History (PrintsView)
-- [~] Queue: list, reorder, remove, retry, Clear finished, Start the next print, "Is the build plate clear?", states (empty, waiting, busy, all done)
-- [~] History: list with outcome and duration, Show filter, Print again, Copy name, Delete, select many, Clear history (asks first)
+- [x] Queue: list, reorder, remove, retry, Clear finished, Start the next print, "Is the build plate clear?", states empty, waiting, printing, failed (LibraryPrintsTest, QueueHistoryTest)
+- [x] History: list with outcome and duration, Show filter, Copy name, Delete, select many (added, as the iPad's table), Clear history (asks first) (LibraryPrintsTest, QueueHistoryTest); Print again is the library's print path (LibraryPrintsTest)
 - [x] History recorded at the end of each print (calibration runs left out)
 - [x] Spool use counted per print (Spools)
 
@@ -126,8 +126,8 @@ SD card (FilesView)
 - [x] Timelapses list and playback (Android way: the phone's video player)
 
 Library
-- [~] Grid of saved models, tile size, file type badge, times printed
-- [~] Sort by, Favorites only (LibraryPrintsTest passes), Favorites first (no test yet)
+- [~] Grid of saved models, tile size (LibraryLayoutTest passes), file type badge, times printed (no test yet)
+- [x] Sort by, Favorites only (LibraryPrintsTest), Favorites first (LibraryLayoutTest)
 - [~] Add a file, Import (the file picker needs a person to pick), Rename, Remove, Select many (LibraryPrintsTest passes)
 - [x] Model detail: plate, copies, options, Print, Add to queue (LibraryPrintsTest)
 - [x] Empty state (LibraryPrintsTest)
@@ -151,7 +151,7 @@ Camera
 Device
 - [~] Attention section with alert rows
 - [~] AMS: trays, Set filament (material, color, filament), Load, Unload, I loaded a new roll, roll weight, AMS options (switch to matching spool, remember)
-- [~] Print options: pause on triggers, recover from step loss, sensitivity
+- [x] Print options: pause on triggers, recover from step loss, sensitivity (DeviceOptionsTest)
 - [~] Printer checks (temperature limits steppers)
 - [x] Nozzle size: Set and Tell the printer (ControlsDeviceTest: 0.6 then 0.4, asks first)
 - [x] Calibration (asks first)
@@ -187,7 +187,7 @@ Settings
 - [ ] Keyboard shortcuts page (Android way: not shown on a phone with no keyboard; listed below)
 
 Playground
-- [~] Draw on the bed, Trace it, Undo, Clear, home first, off while printing
+- [x] Draw on the bed, Trace it, Undo, Clear, home first, off while printing (PlaygroundDrawTest)
 - [~] Tunes (MIDI or tune list), Longest tune
 - [~] Image print, lithophane, drawing print, photo in grey; Open in Print (drawing print made and opened in Print: ScreensTest; every tool screen opens: PlaygroundCameraTest)
 - [~] Rattle finder (speed sweep), dials move the toolhead
