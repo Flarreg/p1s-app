@@ -133,7 +133,8 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
             }
         }
         val s = status
-        if (s == null) {
+        // As on the iPad: until the printer's first full report, the waiting view, not empty panels.
+        if (s == null || !s.hasData) {
             WaitingView(app, onOpenSettings)
             return@Column
         }

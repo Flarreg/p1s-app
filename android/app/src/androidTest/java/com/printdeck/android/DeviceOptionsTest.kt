@@ -68,6 +68,8 @@ class DeviceOptionsTest {
             waitTag("device.screen")
             waitTag("device.slot.0")
 
+            shot("device")
+            tapText("AMS options")   // the AMS switches sit under Show, as on the iPad
             flip("Read new spools when inserted") { s?.amsReadOnInsert }
             flip("Read all spools at power on") { s?.amsReadAtPowerOn }
             flip("Estimate what's left on Bambu spools") { s?.amsEstimateRemaining }
