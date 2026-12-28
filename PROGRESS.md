@@ -57,8 +57,8 @@ App shell (RootView, P1SApp)
 - [~] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting (Check now), closed (Connect)
 - [x] Critical alert full-screen warning with fix steps, controls above the steps, hold-to-stop (TourTest critical)
 - [~] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice
-- [~] Undo banner (UndoHistory: undo a delete or clear)
-- [~] Open a model file / files shared from other apps (Android way: file picker and Share sheet; iPad: drop to print)
+- [x] Undo banner (UndoHistory: undo a delete or clear) (LibraryPrintsTest: remove a model, then Undo)
+- [~] Open a model file / files shared from other apps (Android way: file picker and Share sheet; iPad: drop to print) (ShareInTest passes for the Share sheet; the file picker needs a person to pick)
 - [~] Search everything (SmartSearch: screens, settings, library, history, HMS codes, typo-tolerant)
 - [~] Command palette (Android way: the same search box; no hardware keyboard needed)
 - [~] Text size choice (small, default, large, extra large)
@@ -73,13 +73,13 @@ Dashboard
 - [~] Saved status note (shown from cache while reconnecting)
 - [~] Firmware update in progress note with percentage
 - [~] Waiting view while connecting, Check printer details after 20 s
-- [~] Follow in 3D (live print path at the current layer)
+- [x] Follow in 3D (live print path at the current layer) (DashboardTest)
 - [x] Skip parts (during a print)
-- [~] Conditions: nozzle, bed, fans, speed with Heat to menus, More in Controls, heat warning
-- [~] Speed picker
-- [~] Filament panel: AMS trays, humidity, external spool
-- [~] Camera panel: Start, live frame, Live badge
-- [~] Printer panel: model, firmware, Wi-Fi, connection
+- [~] Conditions: nozzle, bed, fans, speed with Heat to menus, More in Controls (DashboardTest passes), heat warning (in ControlsDeviceTest, next run)
+- [x] Speed picker (DashboardTest)
+- [~] Filament panel: AMS trays, humidity (DashboardTest passes), external spool (the demo printer reports none)
+- [x] Camera panel: Start, live frame, Live badge (DashboardTest)
+- [x] Printer panel: model, firmware, Wi-Fi, connection (DashboardTest)
 - [~] Lesser alerts panel with fix steps and Try again
 
 Controls
@@ -127,10 +127,10 @@ SD card (FilesView)
 
 Library
 - [~] Grid of saved models, tile size, file type badge, times printed
-- [~] Sort by, Favorites only, Favorites first
-- [~] Add a file, Import, Rename, Remove, Select many
-- [~] Model detail: plate, copies, options, Print, Add to queue
-- [~] Empty state
+- [~] Sort by, Favorites only (LibraryPrintsTest passes), Favorites first (no test yet)
+- [~] Add a file, Import (the file picker needs a person to pick), Rename, Remove, Select many (LibraryPrintsTest passes)
+- [x] Model detail: plate, copies, options, Print, Add to queue (LibraryPrintsTest)
+- [x] Empty state (LibraryPrintsTest)
 
 Explore
 - [~] Site list (12+ sources), search across sites
