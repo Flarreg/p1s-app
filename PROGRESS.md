@@ -86,9 +86,9 @@ Controls
 - [x] Heaters: nozzle and bed setpoints, raise/lower, Turn both off, confirm above the warning temperatures (ControlsDeviceTest)
 - [x] Fans: part, aux, chamber sliders (ControlsDeviceTest)
 - [x] Speed and chamber light; Flash the light (ControlsDeviceTest)
-- [~] Motion: Home all axes (asks first), jog with step picker
-- [~] Jog pad sheet (RemoteControlView): XY pad, corners, Center, Park, Z, step, hold to keep moving, refuses while printing or before homing
-- [~] Extruder: feed and retract with the 170 °C minimum
+- [x] Motion: Home all axes (asks first), jog with step picker (MotionTest)
+- [~] Jog pad sheet (RemoteControlView): XY pad, Center, Park, Z, step, refuses while printing or before homing (MotionTest passes); the other corners and hold to keep moving (no test yet)
+- [x] Extruder: feed and retract with the 170 °C minimum (MotionTest)
 - [~] Purge and cold pull helpers (FilamentHelpersView)
 - [x] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console (ControlsSettingsTest: M400 confirmed)
 - [x] Macros: Save as macro, Run macro (asks first), Delete (ControlsSettingsTest)
@@ -103,7 +103,7 @@ Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Costs about $x (filament and electricity prices)
 - [x] Upload and print confirm, upload progress, printer starts (TourTest print-confirm, printing)
 - [x] Print gate: serious "Print anyway?", critical three steps with wait, typed "print anyway" and hold (TourTest gate)
-- [~] Hold printing when maintenance is overdue (gate input)
+- [x] Hold printing when maintenance is overdue (gate input) (MaintenanceTest: three steps, Don't print backs out)
 - [~] Choose another, Done
 - [x] Save to library
 - [x] Add to print queue
@@ -140,9 +140,9 @@ Explore
 - [~] Explore settings: Thingiverse token, slice server (set up, Test connection) (ExploreTest opens them; Test connection would contact a computer, so not run)
 
 Camera
-- [~] Start camera, live frames (ScreensTest passes), error and Try again (no test yet)
-- [~] Camera page with chamber light, Full screen, share a picture
-- [~] Camera settings: start when opening, frame rate
+- [~] Start camera, live frames (ScreensTest), a camera that can't be reached shows why with Start camera (CameraTest); Try again while the first picture is slow (no test yet)
+- [x] Camera page with chamber light, Full screen, share a picture (CameraTest, PlaygroundCameraTest)
+- [x] Camera settings: start when opening, frame rate (CameraTest)
 
 3D and layer preview
 - [~] Model preview (ModelPreview): turn, zoom, view from, reset, show choice, over-size warning, full screen, share picture (Android way: OpenGL ES viewer instead of SceneKit)
@@ -156,7 +156,7 @@ Device
 - [x] Nozzle size: Set and Tell the printer (ControlsDeviceTest: 0.6 then 0.4, asks first)
 - [x] Calibration (asks first)
 - [x] Firmware page (ScreensTest)
-- [~] Maintenance: tasks, Mark as done (ScreensTest), Mark all done (ControlsDeviceTest), due levels (no test yet)
+- [x] Maintenance: tasks, Mark as done (ScreensTest, MaintenanceTest), Mark all done (ControlsDeviceTest), due levels (MaintenanceTest)
 - [x] Timelapses entry
 
 Failure detection (DetectionSettings, WatchViews)
@@ -173,7 +173,8 @@ Settings
 - [~] Dashboard settings: what shows (SettingsActionsTest passes: camera and fans hidden and shown again; found not wired and fixed), open on (no test yet)
 - [x] Units page (SettingsActionsTest)
 - [~] Print defaults: AMS, bed leveling, flow, vibration, timelapse, sliced files open on, show the 3D model before printing, Reset print defaults
-- [~] Camera settings
+- [x] Camera settings (CameraTest)
+
 - [x] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission (AlertsTest, NotificationsTest; the permission is granted before the test, so the system prompt itself is not shown)
 - [~] Performance: lighter effects, typo search
 - [~] Print history: keep, clear
