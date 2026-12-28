@@ -667,7 +667,31 @@ private fun ColumnScope.TabsPage(app: PrintDeckApp) {
         PrefChoice(app, "Open on", "pref.sidebar.start", "PRINTER",
             listOf("PRINTER" to "Printer", "CONTROLS" to "Controls", "MODELS" to "Models", "PRINTS" to "Prints", "MORE" to "More"))
     }
-    Note("A phone's bottom bar holds five places, so every one stays. Camera, Device, CAD, Playground and Settings are under More.")
+    // The iPad's sidebar order and hidden sections: here the bottom bar's tabs.
+    val changes by app.prefs.changes.collectAsStateWithLifecycle()
+    val order = remember(changes) {
+        val saved = app.prefs.string("pref.tabs.order", "").split(',').mapNotNull { n -> com.printdeck.android.ui.Tab.entries.firstOrNull { it.name == n } }
+        (saved + com.printdeck.android.ui.Tab.entries.filter { it !in saved }).filter { it != com.printdeck.android.ui.Tab.MORE }
+    }
+    val hidden = remember(changes) { app.prefs.string("pref.tabs.hidden", "").split(',').filter { it.isNotEmpty() }.toSet() }
+    fun save(list: List<com.printdeck.android.ui.Tab>) = app.prefs.set("pref.tabs.order", list.joinToString(",") { it.name })
+    Section("Tabs", footer = "Printer and More always show; More holds everything that isn't a tab.") {
+        order.forEachIndexed { i, t ->
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).testTag("tabs.row.${t.name.lowercase()}"), verticalAlignment = Alignment.CenterVertically) {
+                Text(t.title, modifier = Modifier.weight(1f))
+                IconButton(onClick = { save(order.toMutableList().also { it.add(i - 1, it.removeAt(i)) }) }, enabled = i > 0) {
+                    Icon(androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp, "Move ${t.title} up")
+                }
+                IconButton(onClick = { save(order.toMutableList().also { it.add(i + 1, it.removeAt(i)) }) }, enabled = i < order.lastIndex) {
+                    Icon(androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown, "Move ${t.title} down")
+                }
+                Switch(checked = t == com.printdeck.android.ui.Tab.PRINTER || t.name !in hidden, enabled = t != com.printdeck.android.ui.Tab.PRINTER,
+                    onCheckedChange = { on -> app.prefs.set("pref.tabs.hidden", (if (on) hidden - t.name else hidden + t.name).joinToString(",")) },
+                    modifier = Modifier.testTag("tabs.show.${t.name.lowercase()}"))
+            }
+        }
+    }
+    TextButton(onClick = { app.prefs.remove(listOf("pref.tabs.order", "pref.tabs.hidden")) }) { Text("Restore the default order") }
 }
 
 @Composable
@@ -703,7 +727,7 @@ private fun ColumnScope.StoragePage(app: PrintDeckApp) {
             app.settings.remove(listOf(PrintDefaults.useAms, PrintDefaults.bedLeveling, PrintDefaults.flowCalibration, PrintDefaults.vibration, PrintDefaults.timelapse))
             app.prefs.remove(listOf("pref.accent", "pref.background", "pref.density", "pref.motion", "pref.haptics", "pref.camera.autoStart", "pref.camera.frameRate",
                 "pref.dashboard.fans", "pref.dashboard.ams", "pref.dashboard.camera", "pref.dashboard.details", "pref.keepAwake", "pref.banner.duration", "pref.banner.success",
-                "pref.notify.due", "pref.sidebar.start", "pref.print.confirmExplore", "pref.print.previewExplore", "pref.library.sort"))
+                "pref.notify.due", "pref.sidebar.start", "pref.tabs.order", "pref.tabs.hidden", "pref.print.confirmExplore", "pref.print.previewExplore", "pref.library.sort"))
             app.prefs.setAppearance(Appearance.DARK); app.prefs.setFahrenheit(true)
         }, onDismiss = { confirmReset = false })
 }

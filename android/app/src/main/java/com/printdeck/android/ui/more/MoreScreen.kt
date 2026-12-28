@@ -108,8 +108,13 @@ private fun MoreList(app: PrintDeckApp, open: (String) -> Unit) {
     ) {
         Text("More", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
 
-        // The iPad sidebar's other places.
+        // The iPad sidebar's other places, and any tab hidden in Settings › Bottom bar.
+        val barChanges by app.prefs.changes.collectAsStateWithLifecycle()
+        val hiddenTabs = androidx.compose.runtime.remember(barChanges) { com.printdeck.android.ui.Tab.entries - com.printdeck.android.ui.barTabs(app).toSet() }
         Section(null) {
+            hiddenTabs.forEach { t ->
+                Box(Modifier.testTag("more.tab.${t.name.lowercase()}")) { ReadingRow(t.title, "", icon = t.icon, onClick = { app.openPage.value = "tab:${t.name}" }) }
+            }
             Box(Modifier.testTag("more.search")) { ReadingRow("Search everything", "", icon = androidx.compose.material.icons.Icons.Outlined.Search, onClick = { app.openPage.value = "search" }) }
             Box(Modifier.testTag("more.device")) { ReadingRow("Device", "", icon = Icons.Outlined.Print, onClick = { open("device") },
                 trailing = { val due = app.maintenance.dueCount; if (due > 0) Text("$due due", color = com.printdeck.android.ui.theme.LocalStatusColors.current.orange) }) }

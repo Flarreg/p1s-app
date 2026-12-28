@@ -110,8 +110,14 @@ fun AppRoot(app: PrintDeckApp) {
         return
     }
 
+    // Settings › Bottom bar: the order of the tabs and which show, as the iPad's sidebar
+    // settings. Printer and More always show, since More holds everything else.
+    val barPrefs by app.prefs.changes.collectAsStateWithLifecycle()
+    val tabs = androidx.compose.runtime.remember(barPrefs) { barTabs(app) }
     // Settings › Bottom bar › Open on.
     var tab by rememberSaveable { mutableStateOf(runCatching { Tab.valueOf(app.prefs.string("pref.sidebar.start", "PRINTER")) }.getOrDefault(Tab.PRINTER)) }
+    // A tab hidden in Settings › Bottom bar can't stay open.
+    androidx.compose.runtime.LaunchedEffect(tabs) { if (tab !in tabs) tab = Tab.PRINTER }
     val incoming by app.incoming.file.collectAsStateWithLifecycle()
     incoming?.let { f ->
         Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->
@@ -179,7 +185,7 @@ fun AppRoot(app: PrintDeckApp) {
         bottomBar = {
             if (!wide) {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    Tab.entries.forEach { t ->
+                    tabs.forEach { t ->
                         NavigationBarItem(
                             selected = tab == t,
                             onClick = { tab = t },
@@ -197,7 +203,7 @@ fun AppRoot(app: PrintDeckApp) {
         Row(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
             if (wide) {
                 NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    Tab.entries.forEach { t ->
+                    tabs.forEach { t ->
                         NavigationRailItem(
                             selected = tab == t,
                             onClick = { tab = t },
@@ -224,4 +230,12 @@ fun AppRoot(app: PrintDeckApp) {
             }
         }
     }
+}
+
+/** The bottom bar's tabs in the order chosen in Settings › Bottom bar, without hidden ones. */
+fun barTabs(app: PrintDeckApp): List<Tab> {
+    val order = app.prefs.string("pref.tabs.order", "").split(',').mapNotNull { n -> Tab.entries.firstOrNull { it.name == n } }
+    val all = (order + Tab.entries.filter { it !in order }).filter { it != Tab.MORE } + Tab.MORE
+    val hidden = app.prefs.string("pref.tabs.hidden", "").split(',').toSet()
+    return all.filter { it == Tab.PRINTER || it == Tab.MORE || it.name !in hidden }
 }

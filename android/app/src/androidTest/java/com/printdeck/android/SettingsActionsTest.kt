@@ -147,6 +147,24 @@ class SettingsActionsTest {
             tapText("Done")
             leaveSettings()
 
+            // Bottom bar: hide Controls (it moves to More and still opens), move Prints up, then restore.
+            openSettings("TABS")
+            tap("tabs.show.controls")
+            compose.onAllNodesWithContentDescription("Move Prints up")[0].performClick()
+            compose.waitForIdle()
+            shot("bottom-bar-settings")
+            compose.waitUntil(5_000) { !has("tab.controls") }
+            assertTrue(app.prefs.string("pref.tabs.order", "").contains("PRINTS,MODELS"))
+            leaveSettings()
+            waitTag("more.tab.controls")
+            tap("more.tab.controls")
+            waitTag("controls.scroll")
+            shot("controls-from-more")
+            openSettings("TABS")
+            tapText("Restore the default order")
+            compose.waitUntil(5_000) { has("tab.controls") }
+            leaveSettings()
+
             // Reset all settings: a changed accent and density go back to the defaults.
             openSettings("APPEARANCE")
             tap("accent.blue")

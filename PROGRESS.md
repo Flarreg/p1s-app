@@ -62,7 +62,7 @@ App shell (RootView, P1SApp)
 - [~] Search everything (SmartSearch: screens, settings, library, history, HMS codes, typo-tolerant)
 - [~] Command palette (Android way: the same search box; no hardware keyboard needed)
 - [~] Text size choice (small, default, large, extra large)
-- [~] Keep the screen on (never, always, while printing)
+- [x] Keep the screen on (never, always, while printing) (SettingsActionsTest: Always sets the window flag, Never clears it)
 - [~] Notification when a print is due to finish (PrintNotifier)
 - [~] Notification when failure detection sees a problem (FailureNotifier)
 - [~] Cover screen page (Android only, no iPad equivalent): job, progress, temps, camera, Pause/Stop, Light (TourTest cover)
@@ -167,11 +167,11 @@ Failure detection (DetectionSettings, WatchViews)
 Settings
 - [~] Saved printers: Switch, Forget, demo printer (More tab has part of this)
 - [~] Printer details page
-- [~] Appearance: theme (dark default), °F/°C
+- [x] Appearance: theme (dark default), °F/°C (SettingsActionsTest: Celsius shows °C on the Printer tab)
 - [~] Appearance: accent, background, surfaces, density, motion, pure black, alert colors, background tint, preview, Restore defaults
 - [~] Sidebar settings (Android way: which tabs show in the bottom bar and their order)
-- [~] Dashboard settings: what shows, open on
-- [~] Units page
+- [~] Dashboard settings: what shows (SettingsActionsTest passes: camera and fans hidden and shown again; found not wired and fixed), open on (no test yet)
+- [x] Units page (SettingsActionsTest)
 - [~] Print defaults: AMS, bed leveling, flow, vibration, timelapse, sliced files open on, show the 3D model before printing, Reset print defaults
 - [~] Camera settings
 - [~] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission
