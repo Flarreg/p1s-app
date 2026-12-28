@@ -778,6 +778,9 @@ class PrinterModel(
     private inner class Bridge : PrinterObserver {
         override fun onStatus(status: StatusSnapshot) {
             scope.launch {
+                // The session hands over its empty starting report straight away. That isn't
+                // the printer talking, so the saved report stays until a real one comes in.
+                if (_statusIsCached.value && !status.hasData) return@launch
                 val previous = if (_statusIsCached.value) null else _status.value
                 _status.value = status
                 _statusIsCached.value = false

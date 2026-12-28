@@ -55,6 +55,12 @@ class QueueHistoryTest {
         runCatching { node.performScrollTo() }   // menus and dialogs have nothing to scroll
         node.performClick(); compose.waitForIdle()
     }
+    /** The dialog's button: the queue card behind it can carry the same words. */
+    private fun confirmClear() {
+        clearNote()
+        val all = compose.onAllNodesWithText("The plate is clear, start next")
+        all[all.fetchSemanticsNodes().size - 1].performClick(); compose.waitForIdle()
+    }
     private fun rows() = compose.onAllNodesWithTag("history.row").fetchSemanticsNodes().size
 
     @Test
@@ -120,7 +126,7 @@ class QueueHistoryTest {
             // Start the next print asks if the plate is clear first.
             tap("queue.start")
             waitText("Is the build plate clear?", 10_000)
-            tapText("The plate is clear, start next")
+            confirmClear()
             compose.waitUntil(120_000) { lib.queue.value.firstOrNull()?.state is QueueState.Printing }
             shot("queue-printing")
 
@@ -137,7 +143,7 @@ class QueueHistoryTest {
             // Stop it again, then Clear finished takes the failed item off.
             tap("queue.start")
             waitText("Is the build plate clear?", 10_000)
-            tapText("The plate is clear, start next")
+            confirmClear()
             compose.waitUntil(120_000) { lib.queue.value.firstOrNull()?.state is QueueState.Printing }
             app.printer.perform("Stop") { it.stop() }
             compose.waitUntil(90_000) { lib.queue.value.firstOrNull()?.state is QueueState.Failed }
