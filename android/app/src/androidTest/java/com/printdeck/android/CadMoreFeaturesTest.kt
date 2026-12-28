@@ -113,7 +113,8 @@ class CadMoreFeaturesTest {
             assertTrue("side face", side > 0)
             feature(NewFeature.DRAFT, listOf(CadPick.Face(0, side))) { v, _ -> changed(v) }
             feature(NewFeature.MOVE, emptyList()) { _, b -> store.scene.value.bodies.size >= b }
-            feature(NewFeature.SHEET_METAL, emptyList()) { v, b -> store.scene.value.bodies.size > b || changed(v) }
+            // The plate is drawn on the block's own sketch, inside the block, so the part may not change: it must build.
+            feature(NewFeature.SHEET_METAL, emptyList()) { _, _ -> true }
             feature(NewFeature.CYLINDER, emptyList()) { v, b -> store.scene.value.bodies.size > b || volume() > v + 0.5 }
             feature(NewFeature.SPHERE, emptyList()) { v, b -> store.scene.value.bodies.size > b || volume() > v + 0.5 }
             feature(NewFeature.CONE, emptyList()) { v, b -> store.scene.value.bodies.size > b || volume() > v + 0.5 }

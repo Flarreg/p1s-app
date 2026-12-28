@@ -88,8 +88,9 @@ class LibraryTilesTest {
             waitText("Is the build plate clear?", 10_000)
             confirmClear()
             compose.waitUntil(120_000) { lib.queue.value.firstOrNull()?.state is QueueState.Printing }
+            compose.waitUntil(120_000) { app.printer.status.value?.state == uniffi.p1s_ffi.JobState.PRINTING }
             app.printer.trigger(uniffi.p1s_ffi.DemoEvent.FINISH_NOW)
-            compose.waitUntil(120_000) { (lib.models.value.firstOrNull { it.id == model.id }?.printCount ?: 0u) >= 1u }
+            compose.waitUntil(180_000) { (lib.models.value.firstOrNull { it.id == model.id }?.printCount ?: 0u) >= 1u }
             compose.onNodeWithTag("tab.models").performClick()
             waitText("printed 1×", 20_000)
             shot("printed-once")

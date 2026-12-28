@@ -149,11 +149,11 @@ fun SettingRow(app: PrintDeckApp, def: SettingDef, version: Int = 0) {
             when (val k = def.kind) {
                 is Kind.Toggle -> Switch(s.bool(def.key), { set(it) }, enabled = enabled)
                 is Kind.Choice -> Box {
-                    TextButton(onClick = { choiceMenu = true }, enabled = enabled) {
+                    TextButton(onClick = { choiceMenu = true }, enabled = enabled, modifier = Modifier.testTag("setting.${def.key}.choice")) {
                         Text(k.options.firstOrNull { it.first == s.string(def.key) }?.second ?: "")
                     }
                     DropdownMenu(expanded = choiceMenu, onDismissRequest = { choiceMenu = false }) {
-                        k.options.forEach { (v, t) -> DropdownMenuItem(text = { Text(t) }, onClick = { choiceMenu = false; set(v) }) }
+                        k.options.forEach { (v, t) -> DropdownMenuItem(text = { Text(t) }, onClick = { choiceMenu = false; set(v) }, modifier = Modifier.testTag("setting.${def.key}.option.$v")) }
                     }
                 }
                 is Kind.Number -> Row(verticalAlignment = Alignment.CenterVertically) {

@@ -104,7 +104,7 @@ class MotionTest {
             val step = y1 - y0
             clearNote()
             compose.onNodeWithTag("jog.yminus").performTouchInput { down(center) }
-            Thread.sleep(2000)
+            Thread.sleep(5000)   // a move waits for the printer to answer the last one
             compose.onNodeWithTag("jog.yminus").performTouchInput { up() }
             compose.waitUntil(30_000) { (y1 - (app.printer.toolhead.value.y ?: y1)) > step * 1.5 }
             clearNote()

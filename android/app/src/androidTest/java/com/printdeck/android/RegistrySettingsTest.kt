@@ -3,6 +3,7 @@ package com.printdeck.android
 import android.content.Intent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -82,12 +83,14 @@ class RegistrySettingsTest {
                         }
                         is Kind.Choice -> {
                             def.requires?.let { r -> compose.waitUntil(5_000) { app.settings.bool(r) } }
-                            compose.onNodeWithTag(tag).performScrollTo().performTouchInput { click(Offset(width - 60f, height / 2f)) }
+                            val button = "$tag.choice"
+                            compose.onNodeWithTag(tag).performScrollTo()
+                            compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag(button).assertIsEnabled() }.isSuccess }
+                            compose.onNodeWithTag(button).performClick()
                             compose.waitForIdle()
-                            val other = k.options.first { it.first != before }.second
-                            // The option in the menu that opened, not the row's own value.
-                            compose.waitUntil(5_000) { compose.onAllNodes(hasText(other) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
-                            compose.onAllNodes(hasText(other) and hasAnyAncestor(isPopup()))[0].performClick()
+                            val other = k.options.first { it.first != before }.first
+                            waitTag("$tag.option.$other", 5_000)
+                            compose.onNodeWithTag("$tag.option.$other").performClick()
                         }
                         is Kind.Number -> {
                             compose.onNodeWithTag(tag).performScrollTo()

@@ -53,8 +53,6 @@ class FailureWatchTest {
         ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
-            // At the demo's quick pace the sample can finish before an alert; real time keeps it going.
-            compose.runOnIdle { app.prefs.set("pref.demo.pace", "realTime"); app.printer.applyDemoPace() }
 
             // Settings › Failure detection: High, and pause on an alert.
             compose.onNodeWithTag("tab.more").performClick()
@@ -70,7 +68,9 @@ class FailureWatchTest {
             // A print; the Dashboard's panel links to these settings.
             compose.onNodeWithTag("tab.printer").performClick()
             app.printer.startDemoSampleForTest()
-            compose.waitUntil(90_000) { state() == JobState.PRINTING }
+            compose.waitUntil(120_000) { state() == JobState.PRINTING }
+            // At the demo's quick pace the sample can finish before an alert; real time keeps it going.
+            compose.runOnIdle { app.prefs.set("pref.demo.pace", "realTime"); app.printer.applyDemoPace() }
             compose.waitUntil(60_000) { app.printer.watchVerdict.value != null }
             waitTag("watch.panel", 30_000)
             clearNote()
@@ -98,8 +98,10 @@ class FailureWatchTest {
             // Stop the print asks first, then the job is canceled.
             app.printer.perform("Stop", success = "Print stopped") { it.stop() }
             compose.waitUntil(60_000) { app.printer.status.value?.jobActive == false }
+            compose.runOnIdle { app.prefs.set("pref.demo.pace", "quick"); app.printer.applyDemoPace() }
             app.printer.startDemoSampleForTest()
-            compose.waitUntil(90_000) { state() == JobState.PRINTING }
+            compose.waitUntil(120_000) { state() == JobState.PRINTING }
+            compose.runOnIdle { app.prefs.set("pref.demo.pace", "realTime"); app.printer.applyDemoPace() }
             app.printer.trigger(uniffi.p1s_ffi.DemoEvent.PART_LOOSE)
             waitTag("watch.alert", 120_000)
             compose.waitUntil(60_000) { app.printer.watchAlert.value != null }

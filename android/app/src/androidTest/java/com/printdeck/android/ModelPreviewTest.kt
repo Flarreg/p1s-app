@@ -68,8 +68,9 @@ class ModelPreviewTest {
         ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             app.explore.importAndPrint(box(300.0, 40.0, 10.0), "wide-box.stl", null, print = false)
-            compose.waitUntil(60_000) { app.library.models.value.any { it.name.contains("wide-box") } }
-            val m = app.library.models.value.first { it.name.contains("wide-box") }
+            fun wide(n: String) = n.lowercase().replace('-', ' ').replace('_', ' ').contains("wide box")
+            compose.waitUntil(60_000) { app.library.models.value.any { wide(it.name) } }
+            val m = app.library.models.value.first { wide(it.name) }
             compose.onNodeWithTag("tab.models").performClick()
             waitTag("model.${m.name}", 20_000)
             clearNote()

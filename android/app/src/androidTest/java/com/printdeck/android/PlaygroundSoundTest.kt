@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -62,6 +63,12 @@ class PlaygroundSoundTest {
         lastText("Start").performClick()
         waitTag("playground.stop", 20_000)
     }
+    /** From a tool back to the Playground's list of tools. */
+    private fun toTools() {
+        clearNote()
+        compose.onAllNodesWithContentDescription("Back").let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
+        waitTag("playground.screen", 10_000)
+    }
     private fun stop() { tap("playground.stop"); compose.waitUntil(30_000) { !has("playground.stop") } }
 
     /** C, E and G, a quarter note each: a format 0 MIDI file. */
@@ -111,6 +118,7 @@ class PlaygroundSoundTest {
                 val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
                 saved = uri
                 app.contentResolver.openOutputStream(uri)!!.use { it.write(midi()) }
+                toTools()
                 tap("playground.music")
                 waitTag("tool.music")
                 tapText("Choose a music file")
@@ -132,6 +140,7 @@ class PlaygroundSoundTest {
                 stop()
 
                 // Two-dial sketch: off until switched on, then a turn of a dial moves the toolhead.
+                toTools()
                 tap("playground.etch")
                 waitTag("tool.etch")
                 if (!app.printer.homed.value) { tap("playground.home"); compose.waitUntil(90_000) { app.printer.homed.value } }
@@ -153,6 +162,7 @@ class PlaygroundSoundTest {
                 shot("dials")
 
                 // The speed run.
+                toTools()
                 tap("playground.speed")
                 waitTag("tool.speed")
                 if (!app.printer.homed.value) { tap("playground.home"); compose.waitUntil(90_000) { app.printer.homed.value } }

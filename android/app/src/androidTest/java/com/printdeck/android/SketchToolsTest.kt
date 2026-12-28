@@ -121,7 +121,11 @@ class SketchToolsTest {
             compose.waitUntil(5_000) { ents().any { it.construction } }
 
             // A linear pattern of the circle: three in a row.
-            on { m.select(V2(20.0, 28.0), tol, false); m.patternLinear(3, V2(0.0, 20.0)) }
+            val circle = ents().first { it.kind == SketchEntity.Kind.CIRCLE }
+            val c = m.point(circle.center)!!; val r = circle.radius ?: 0.0
+            on { m.selection = setOf(com.printdeck.android.model.cad.SketchItem.Entity(ents().indexOf(circle))) }
+            assertTrue("circle at $c r $r", r > 0)
+            on { m.patternLinear(3, V2(0.0, r * 3)) }
             compose.waitUntil(5_000) { count(SketchEntity.Kind.CIRCLE) == 3 }
             shot("pattern")
             assertTrue(e.kind == SketchEntity.Kind.LINE)
