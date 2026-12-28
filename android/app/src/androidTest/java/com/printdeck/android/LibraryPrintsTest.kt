@@ -103,12 +103,12 @@ class LibraryPrintsTest {
 
             // Select both and add them to the queue.
             val before = lib.queue.value.size
-            val count = lib.models.value.size
+            val samples = lib.models.value.size
             tapText("Select")
             lib.models.value.forEach { m -> compose.onNodeWithTag("model.${m.name}").performScrollTo().performClick() }
             shot("select-many")
             tapText("Add to queue")
-            compose.waitUntil(10_000) { lib.queue.value.size == before + count }
+            compose.waitUntil(10_000) { lib.queue.value.size == before + samples }
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Select models").fetchSemanticsNodes().isEmpty() }
 
             // Model detail: copies and Add to queue.
@@ -117,7 +117,7 @@ class LibraryPrintsTest {
             tap("detail.copiesUp")
             shot("model-detail")
             tap("detail.queue")
-            compose.waitUntil(10_000) { lib.queue.value.size == before + count + 1 }
+            compose.waitUntil(10_000) { lib.queue.value.size == before + samples + 1 }
             compose.onAllNodesWithContentDescription("Done")[0].performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("model.detail").fetchSemanticsNodes().isEmpty() }
 
@@ -139,7 +139,7 @@ class LibraryPrintsTest {
             tapText("Move up")
             compose.onAllNodesWithContentDescription("Actions for", substring = true)[0].performClick()
             compose.onNodeWithTag("queue.remove").performClick()
-            compose.waitUntil(10_000) { lib.queue.value.size == before + count }
+            compose.waitUntil(10_000) { lib.queue.value.size == before + samples }
             if (compose.onAllNodesWithTag("queue.start").fetchSemanticsNodes().isNotEmpty()) {
                 tap("queue.start")
                 waitText("plate", 10_000)
