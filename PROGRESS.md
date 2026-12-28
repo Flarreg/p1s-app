@@ -104,7 +104,7 @@ Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Upload and print confirm, upload progress, printer starts (TourTest print-confirm, printing)
 - [x] Print gate: serious "Print anyway?", critical three steps with wait, typed "print anyway" and hold (TourTest gate)
 - [x] Hold printing when maintenance is overdue (gate input) (MaintenanceTest: three steps, Don't print backs out)
-- [x] Choose another (FilePickerTest), Done (PrintFlowTest)
+- [x] Choose another (FilePickerTest), Done on the 3D view (PrintScreenTest)
 - [x] Save to library
 - [x] Add to print queue
 - [x] View in 3D (PrintScreenTest)
