@@ -62,11 +62,18 @@ object PrintNotifier {
         if (minutes <= 0) return
         val job = status.jobName?.takeIf { it.isNotEmpty() } ?: "Your print"
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        am.set(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + minutes * 60_000, pending(context, job))
+        val at = System.currentTimeMillis() + minutes * 60_000
+        am.set(AlarmManager.RTC_WAKEUP, at, pending(context, job))
+        scheduledFor = at
     }
+
+    /** When the reminder set now goes off; null when none is set. */
+    @Volatile var scheduledFor: Long? = null
+        private set
 
     fun cancel(context: Context) {
         context.getSystemService(AlarmManager::class.java)?.cancel(pending(context, null))
+        scheduledFor = null
     }
 
     private fun pending(context: Context, job: String?): PendingIntent {

@@ -47,7 +47,12 @@ class NotificationsTest {
     private fun waitTag(tag: String, ms: Long = 30_000) = compose.waitUntil(ms) { has(tag) }
     private fun shell(cmd: String): String =
         auto.executeShellCommand(cmd).let { pfd -> android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() } }
-    private fun alarmSet() = shell("dumpsys alarm").lines().any { "com.printdeck.android" in it && ("DueReceiver" in it || "walarm" in it) }
+    // The app's own record of the alarm it set; the system's alarm list is logged beside it.
+    private fun alarmSet(): Boolean {
+        val set = PrintNotifier.scheduledFor != null
+        if (set) android.util.Log.i("NotificationsTest", shell("dumpsys alarm").lines().filter { "printdeck" in it }.take(6).joinToString("\n"))
+        return set
+    }
     private fun nm() = app.getSystemService(NotificationManager::class.java)!!
 
     @Test

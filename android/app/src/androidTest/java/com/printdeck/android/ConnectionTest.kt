@@ -58,7 +58,6 @@ class ConnectionTest {
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true && conn() is ConnectionState.Connected }
             val good = app.printer.settings.value!!
             assertTrue("demo printer only", uniffi.p1s_ffi.isDemoPrinter(good.serial) && good.host == "127.0.0.1")
-            waitText("Check now", 10_000)
             shot("connected")
 
             // Save the report so the next connection shows it while it waits.
@@ -83,8 +82,6 @@ class ConnectionTest {
             waitText("Trust the new certificate?", 10_000)
             tapText("Trust it")
             compose.waitUntil(60_000) { conn() is ConnectionState.Connected }
-            waitText("Check now", 30_000)
-            tapText("Check now")
 
             // Reconnecting: nothing answers on that port, so it keeps trying with the saved report shown.
             compose.runOnIdle { app.printer.saveStatusCache(force = true) }

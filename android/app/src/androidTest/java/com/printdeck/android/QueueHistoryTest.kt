@@ -64,6 +64,7 @@ class QueueHistoryTest {
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
             val lib = app.library
+            compose.runOnIdle { lib.addDemoSamples() }
             compose.waitUntil(30_000) { lib.models.value.isNotEmpty() }
 
             // History: three prints, one of each outcome.
