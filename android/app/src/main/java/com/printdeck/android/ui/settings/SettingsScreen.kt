@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -750,21 +751,63 @@ private fun ColumnScope.AboutPage() {
     }
 }
 
-/** Each loaded roll with what's left, set by hand or refilled. */
+/** Each loaded roll with what's left; tap one to set what's left and its roll weight, as on the iPad (SpoolEditor). */
 @Composable
 private fun ColumnScope.SpoolList(app: PrintDeckApp) {
     val spools by app.spools.spools.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf<com.printdeck.android.model.SpoolStore.Spool?>(null) }
     if (spools.isEmpty() || !app.spools.enabled) return
-    Section("Rolls loaded now", footer = "Bambu rolls with a tag report what's left themselves; others start at the new roll weight and are counted down by each print from this app.") {
+    val low = app.settings.double(SettingKey.spoolLowGrams)
+    val orange = com.printdeck.android.ui.theme.LocalStatusColors.current.orange
+    Section("Rolls loaded now", footer = "Bambu rolls with a tag report what's left themselves; others start at the new roll weight and are counted down by each print from this app. Tap a roll to set what's left.") {
         spools.forEach { s ->
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { editing = s }.padding(horizontal = 16.dp, vertical = 10.dp).testTag("spool.${s.tray}"),
+                verticalAlignment = Alignment.CenterVertically) {
+                com.printdeck.android.ui.device.FilamentSwatch(s.colorHex, 24)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(app.spools.label(s))
-                    Text("About ${s.gramsLeft.toInt()} g of ${s.fullGrams.toInt()} g" + if (s.guessed) " (a guess until set)" else "",
+                    Text(app.spools.label(s), maxLines = 1)
+                    Text(if (s.guessed) "Assumed full until you set it" else "Counted from your prints",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = { app.spools.refill(s.tray) }) { Text("This is a new roll") }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${s.gramsLeft.toInt()} g left", color = if (s.gramsLeft <= low) orange else MaterialTheme.colorScheme.onSurface)
+                    androidx.compose.material3.LinearProgressIndicator(progress = { (s.gramsLeft / maxOf(1.0, s.fullGrams)).toFloat().coerceIn(0f, 1f) },
+                        modifier = Modifier.width(90.dp))
+                }
             }
         }
     }
+    editing?.let { sp -> SpoolEditor(app, sp) { editing = null } }
+}
+
+@Composable
+private fun SpoolEditor(app: PrintDeckApp, spool: com.printdeck.android.model.SpoolStore.Spool, onDone: () -> Unit) {
+    var left by remember { mutableStateOf(spool.gramsLeft) }
+    var full by remember { mutableStateOf(spool.fullGrams) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(app.spools.label(spool)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("spool.editor")) {
+                Row { Text("Left on the roll", Modifier.weight(1f)); Text("${left.toInt()} g") }
+                androidx.compose.material3.Slider(value = left.toFloat(), onValueChange = { left = (Math.round(it / 5.0) * 5.0).coerceIn(0.0, full) },
+                    valueRange = 0f..full.toFloat(), modifier = Modifier.testTag("spool.left"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Roll weight: ${full.toInt()} g", Modifier.weight(1f))
+                    IconButton(onClick = { full = (full - 50).coerceAtLeast(250.0); left = minOf(left, full) }, enabled = full > 250) {
+                        Text("\u2212", style = MaterialTheme.typography.titleLarge)
+                    }
+                    IconButton(onClick = { full = (full + 50).coerceAtMost(3000.0) }, enabled = full < 3000, modifier = Modifier.testTag("spool.fullUp")) {
+                        Text("+", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+                Text("Weigh the roll and take off the empty spool's weight (often 200 to 250 g for cardboard, printed on the label) for the best count.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { left = full }, modifier = Modifier.testTag("spool.new")) { Text("This is a new roll") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { app.spools.set(spool.tray, left, full); onDone() }, modifier = Modifier.testTag("spool.save")) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
 }
