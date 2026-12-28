@@ -58,5 +58,13 @@ class ShareInTest {
             compose.waitUntil(30_000) { compose.onAllNodesWithText("calibration", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
             shot("shared-file")
         }
+
+        // Opened from a file manager (Open with PrintDeck): the same print screen.
+        val view = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setDataAndType(uri, "model/3mf")
+            .putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ActivityScenario.launch<MainActivity>(view).useShot(failShot) {
+            waitTag("print.start", 60_000)
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("calibration", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
+        }
     }
 }
