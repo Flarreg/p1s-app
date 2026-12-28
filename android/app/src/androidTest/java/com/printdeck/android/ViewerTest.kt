@@ -111,8 +111,11 @@ class ViewerTest {
             if (hasText("Only")) {
                 compose.onAllNodesWithText("Only")[0].performClick()
                 compose.onAllNodesWithText("Show only", substring = true)[0].performClick()
+                // Coloured by speed, the key counts the line types left out, with Show all.
+                lastText("Speed").performClick()
                 waitText("line types hidden", 5_000)
                 lastText("Show all").performClick()
+                lastText("Line type").performClick()
             }
             lastText("Only this layer").performClick()
             shot("color-key")

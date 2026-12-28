@@ -52,7 +52,11 @@ class SettingsPagesTest {
     private fun clearNote() { compose.runOnIdle { app.printer.dismissBanner() }; compose.waitForIdle() }
     private fun lastText(t: String) = compose.onAllNodesWithText(t).let { it[it.fetchSemanticsNodes().size - 1] }
     private fun tapText(t: String) { clearNote(); compose.onAllNodesWithText(t)[0].performScrollTo().performClick(); compose.waitForIdle() }
-    private fun choose(row: String, option: String) { tapText(row); lastText(option).performClick(); compose.waitForIdle() }
+    /** A choice row: its title can also head the section above it, so the row is the last one with that text. */
+    private fun choose(row: String, option: String) {
+        clearNote(); lastText(row).performScrollTo().performClick(); compose.waitForIdle()
+        lastText(option).performClick(); compose.waitForIdle()
+    }
     private fun back() { compose.onAllNodesWithContentDescription("Back")[0].performClick(); compose.waitForIdle() }
     private fun open(page: String) {
         compose.onNodeWithTag("tab.more").performClick()

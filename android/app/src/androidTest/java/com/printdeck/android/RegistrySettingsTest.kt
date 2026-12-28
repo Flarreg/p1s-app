@@ -88,7 +88,7 @@ class RegistrySettingsTest {
                     }
                     compose.waitUntil(5_000) { value(def.key, def.kind) != before }
                     // Reset to default from the row's long press.
-                    compose.onNodeWithTag(tag).performScrollTo().performTouchInput { longClick() }
+                    compose.onNodeWithTag(tag).performScrollTo().performTouchInput { longClick(Offset(24f, height / 2f)) }   // on the title, not the (i)
                     compose.waitForIdle()
                     lastText("Reset to default").performClick()
                     compose.waitUntil(5_000) { app.settings.isDefault(def) }
