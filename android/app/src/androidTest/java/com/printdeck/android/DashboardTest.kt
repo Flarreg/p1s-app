@@ -29,6 +29,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class DashboardTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
     private val s get() = app.printer.status.value
@@ -54,7 +55,7 @@ class DashboardTest {
     @Test
     fun printerTabPanels() {
         val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { s?.hasData == true }
 

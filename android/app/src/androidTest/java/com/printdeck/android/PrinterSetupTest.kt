@@ -32,6 +32,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class PrinterSetupTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
 
@@ -59,7 +60,7 @@ class PrinterSetupTest {
     @Test
     fun printerThatNeverAnswers() {
         val intent = Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("setup.demo", 60_000)
             type("IP address", "192.0.2.10")
             type("Serial number", "01P00A000000000")

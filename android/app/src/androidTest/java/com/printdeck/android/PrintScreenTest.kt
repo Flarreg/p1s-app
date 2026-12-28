@@ -35,6 +35,7 @@ import java.util.zip.ZipOutputStream
 @RunWith(AndroidJUnit4::class)
 class PrintScreenTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
 
@@ -74,7 +75,7 @@ class PrintScreenTest {
     @Test
     fun printScreenChecks() {
         val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
 
@@ -122,7 +123,7 @@ class PrintScreenTest {
             // Wrong nozzle: the printer has 0.6 mm, the file was sliced for 0.4 mm. Refused, nothing uploaded.
             app.printer.perform("Nozzle setting") { it.setNozzle(0.6f, NozzleMaterial.HARDENED_STEEL) }
             compose.waitUntil(30_000) { app.printer.status.value?.nozzleDiameter?.toFloatOrNull()?.let { kotlin.math.abs(it - 0.6f) < 0.01f } == true }
-            compose.onNodeWithTag("print.start").performScrollTo().performClick()
+            compose.onNodeWithTag("print.start").performClick()
             waitText("Print plate 1")
             tapText("Upload and print")
             waitText("mm nozzle", 30_000)

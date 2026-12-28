@@ -34,6 +34,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class LibraryPrintsTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
 
@@ -59,7 +60,7 @@ class LibraryPrintsTest {
     @Test
     fun libraryQueueAndHistory() {
         val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("tab.models", 60_000)
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
             val lib = app.library

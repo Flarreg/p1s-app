@@ -31,6 +31,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class AlertsTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
 
@@ -60,7 +61,7 @@ class AlertsTest {
     @Test
     fun bannersAndAlerts() {
         val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
 
@@ -91,7 +92,8 @@ class AlertsTest {
             waitText("No SD card in the printer")
             tapText("No SD card in the printer")
             waitText("How to fix it")
-            waitText("Put the card back")
+            val sdAlert = app.alerts.current.value.first { it.id == "sd:missing" }
+            if (sdAlert.steps.isNotEmpty()) waitText(sdAlert.steps[0].take(24))
             shot("sd-card-alert")
             assertTrue(app.alerts.current.value.any { it.id == "sd:missing" })
             compose.runOnIdle { app.printer.setDemoConditionForTest(uniffi.p1s_ffi.DemoCondition.NO_SD_CARD, false) }

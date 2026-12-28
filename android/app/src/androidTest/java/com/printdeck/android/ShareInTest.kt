@@ -24,6 +24,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class ShareInTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
 
     private fun shot(name: String) {
@@ -39,7 +40,7 @@ class ShareInTest {
     fun sharedFileOpensToPrint() {
         // First start the demo printer and take one of its files, as another app would hold it.
         val start = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val file = ActivityScenario.launch<MainActivity>(start).use {
+        val file = ActivityScenario.launch<MainActivity>(start).useShot(failShot) {
             waitTag("light.switch", 60_000)
             val (name, bytes) = kotlinx.coroutines.runBlocking {
                 val f = app.printer.listFiles().first { !it.isDir && it.name.contains("calibration-cube") }
@@ -52,7 +53,7 @@ class ShareInTest {
         val share = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("model/3mf")
             .putExtra(Intent.EXTRA_STREAM, uri).putExtra("demo", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        ActivityScenario.launch<MainActivity>(share).use {
+        ActivityScenario.launch<MainActivity>(share).useShot(failShot) {
             waitTag("print.start", 60_000)
             compose.waitUntil(30_000) { compose.onAllNodesWithText("calibration", substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
             shot("shared-file")

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.test.core.app.ActivityScenario
@@ -30,6 +31,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class ExploreTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
 
@@ -47,7 +49,7 @@ class ExploreTest {
     @Test
     fun exploreWithoutAToken() {
         val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             assertTrue("This test must run with no token, so no site is contacted", app.explore.exploreSettings.value.thingiverseToken.isNullOrEmpty())
             compose.onNodeWithTag("tab.models").performClick()
@@ -64,7 +66,9 @@ class ExploreTest {
             }
             shot("sites")
 
-            // Explore and slicer settings.
+            // Explore and slicer settings, at the top of the page.
+            compose.onNodeWithTag("explore.grid").performScrollToIndex(0)
+            waitTag("explore.settings", 10_000)
             compose.onNodeWithTag("explore.settings").performClick()
             waitTag("explore.token")
             waitText("Computer address")

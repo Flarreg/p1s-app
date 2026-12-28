@@ -33,6 +33,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class ControlsDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
 
@@ -64,7 +65,7 @@ class ControlsDeviceTest {
     @Test
     fun controlsAndDevice() {
         val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) {
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { s?.hasData == true }
             compose.onNodeWithTag("tab.controls").performClick()

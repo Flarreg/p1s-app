@@ -33,6 +33,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class SettingsActionsTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val failShot = ShotOnFailure()
     private val app get() = ApplicationProvider.getApplicationContext<PrintDeckApp>()
     private var n = 0
 
@@ -70,7 +71,7 @@ class SettingsActionsTest {
     @Test
     fun settingsChangeTheApp() {
         val intent = Intent(app, MainActivity::class.java).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+        ActivityScenario.launch<MainActivity>(intent).useShot(failShot) { scenario ->
             waitTag("light.switch", 60_000)
             compose.waitUntil(60_000) { app.printer.status.value?.hasData == true }
 
