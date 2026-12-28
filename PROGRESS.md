@@ -80,7 +80,7 @@ Dashboard
 - [~] Filament panel: AMS trays, humidity (DashboardTest passes), external spool (the demo printer reports none)
 - [x] Camera panel: Start, live frame, Live badge (DashboardTest)
 - [x] Printer panel: model, firmware, Wi-Fi, connection (DashboardTest)
-- [~] Lesser alerts panel with fix steps and Try again
+- [~] Needs attention on the Printer tab (Android way: alert cards with fix steps); a job's printer error code with its words (was missing on Android, added; AttentionTest written)
 
 Controls
 - [x] Heaters: nozzle and bed setpoints, raise/lower, Turn both off, confirm above the warning temperatures (ControlsDeviceTest)
@@ -152,7 +152,7 @@ Device
 - [~] Attention section with alert rows
 - [x] AMS: trays, Set filament (ScreensTest), Load, AMS options (DeviceOptionsTest), Unload (ControlsDeviceTest), I loaded a new roll, roll weight (FilamentRollsTest, with the roll editor added)
 - [x] Print options: pause on triggers, recover from step loss, sensitivity (DeviceOptionsTest)
-- [~] Printer checks (temperature limits steppers)
+- [x] Printer checks and camera: spaghetti check, pause when it triggers, sensitivity, record timelapses, camera recording (DeviceOptionsTest)
 - [x] Nozzle size: Set and Tell the printer (ControlsDeviceTest: 0.6 then 0.4, asks first)
 - [x] Calibration (asks first)
 - [x] Firmware page (ScreensTest)
