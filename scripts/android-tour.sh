@@ -661,6 +661,18 @@ if ! grep -q "^OK (" "$out/instrument-preview.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# The camera's first picture taking long: why, and Try again.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.CameraSlowTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-camslow.log"
+if ! grep -q "^OK (" "$out/instrument-camslow.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-camslow.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-camslow.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Controls beyond the basics and every Settings page.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
