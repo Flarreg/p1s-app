@@ -90,6 +90,23 @@ class ControlsDeviceTest {
             val sliders = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             sliders[0].performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(50f) }
             compose.waitUntil(30_000) { (s?.partFanPercent?.toInt() ?: 0) in 40..60 }
+            sliders[1].performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
+            compose.waitUntil(30_000) { (s?.auxFanPercent?.toInt() ?: 0) in 20..40 }
+            sliders[2].performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(70f) }
+            compose.waitUntil(30_000) { (s?.chamberFanPercent?.toInt() ?: 0) in 60..80 }
+
+            // Above the warning point (set to 60 °C for the bed here) it asks first.
+            val warnBefore = app.prefs.bedWarnC
+            app.prefs.bedWarnC = 60
+            repeat(4) { tapDesc("Raise Bed setpoint") }   // off, 50, 55, 60, 65
+            tapText("Set bed to", substring = true)
+            waitText("Heat the bed to")
+            shot("heat-warning")
+            tapText("Heat to", substring = true)
+            compose.waitUntil(30_000) { (s?.bedTarget ?: 0f) >= 64f }
+            app.prefs.bedWarnC = warnBefore
+            tapText("Turn both off")
+            compose.waitUntil(30_000) { (s?.bedTarget ?: 1f) < 1f }
 
             // Speed: Sport, then back to Standard. Flash the light.
             tapText("Sport")
