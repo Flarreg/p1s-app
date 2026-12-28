@@ -148,6 +148,17 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
             )
         }
         if (s.firmwareUpdating) FirmwareUpdateNote(s.firmwareProgress?.toInt())
+        // As on the iPad: a print finishing, failing, pausing or starting can be felt.
+        com.printdeck.android.ui.BuzzOn(s.state) { old, new ->
+            when (new) {
+                JobState.FINISHED -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm
+                JobState.FAILED -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject
+                JobState.PAUSED -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                JobState.PRINTING -> if (old != JobState.PAUSED) androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm else null
+                else -> null
+            }
+        }
+        com.printdeck.android.ui.BuzzOn(s.chamberLight) { _, _ -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick }
         com.printdeck.android.ui.alerts.PrinterErrorCard(app, s)
         AlertCards(app, onOpenControls)
         JobHeader(app, s, f, onStartPrint)

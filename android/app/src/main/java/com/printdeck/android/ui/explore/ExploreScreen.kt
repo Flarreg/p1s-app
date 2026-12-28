@@ -136,6 +136,7 @@ fun ExploreScreen(app: PrintDeckApp) {
     val stages by explore.stages.collectAsStateWithLifecycle()
     val importStage by explore.importStage.collectAsStateWithLifecycle()
     val justSent by explore.justSent.collectAsStateWithLifecycle()
+    com.printdeck.android.ui.BuzzOn(justSent.size) { old, new -> if (new > old) androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm else null }
     val upload by app.library.upload.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf(explore.query) }
     var showSettings by remember { mutableStateOf(false) }
@@ -261,6 +262,7 @@ fun ExploreDialogs(app: PrintDeckApp, openSettings: () -> Unit) {
     val needsSlicer by explore.needsSlicer.collectAsStateWithLifecycle()
     val warning by explore.pendingWarning.collectAsStateWithLifecycle()
     val clear by explore.pendingClearPlate.collectAsStateWithLifecycle()
+    com.printdeck.android.ui.BuzzOn(clear != null) { _, asking -> if (asking) androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress else null }
     val review by explore.pendingReview.collectAsStateWithLifecycle()
     needsSlicer?.let { msg ->
         AlertDialog(

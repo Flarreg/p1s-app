@@ -71,6 +71,8 @@ fun AppRoot(app: PrintDeckApp) {
     val banner by printer.banner.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
+    // A confirmation taps, an error buzzes, as on the iPad.
+    BuzzOn(banner) { _, b -> b?.let { if (it.isError) androidx.compose.ui.hapticfeedback.HapticFeedbackType.Reject else androidx.compose.ui.hapticfeedback.HapticFeedbackType.Confirm } }
     LaunchedEffect(banner) {
         val b = banner ?: return@LaunchedEffect
         val undo = b.undo
@@ -116,6 +118,7 @@ fun AppRoot(app: PrintDeckApp) {
     val tabs = androidx.compose.runtime.remember(barPrefs) { barTabs(app) }
     // Settings › Bottom bar › Open on.
     var tab by rememberSaveable { mutableStateOf(runCatching { Tab.valueOf(app.prefs.string("pref.sidebar.start", "PRINTER")) }.getOrDefault(Tab.PRINTER)) }
+    BuzzOn(tab) { _, _ -> androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick }
     // A tab hidden in Settings › Bottom bar can't stay open.
     androidx.compose.runtime.LaunchedEffect(tabs) { if (tab !in tabs) tab = Tab.PRINTER }
     val incoming by app.incoming.file.collectAsStateWithLifecycle()

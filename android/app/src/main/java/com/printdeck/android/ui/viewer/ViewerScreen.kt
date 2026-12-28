@@ -223,6 +223,7 @@ private fun LayerBar(app: PrintDeckApp, path: PrintPath, v: GlViewer?, live: Boo
     var layer by rememberSaveable { mutableIntStateOf(last) }
     var progress by remember { mutableFloatStateOf(1f) }
     var playing by remember { mutableStateOf(false) }
+    com.printdeck.android.ui.BuzzOn(layer) { _, _ -> if (!playing) androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick else null }
     // The starting choices from Settings › Print defaults › 3D preview, which also reach a preview already open.
     val prefChanges by app.prefs.changes.collectAsStateWithLifecycle()
     var single by rememberSaveable(prefChanges) { mutableStateOf(app.prefs.bool("pref.viewer.singleLayer", false)) }
