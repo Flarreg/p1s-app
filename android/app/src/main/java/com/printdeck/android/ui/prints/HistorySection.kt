@@ -122,7 +122,7 @@ fun HistorySection(app: PrintDeckApp, onStartPrint: () -> Unit) {
         ConfirmDialog(
             title = "Clear print history?",
             message = "This can't be undone.",
-            confirm = "Clear ${entries.size} prints",
+            confirm = if (entries.size == 1) "Clear 1 print" else "Clear ${entries.size} prints",
             onConfirm = { history.clear() },
             onDismiss = { confirmClear = false },
         )

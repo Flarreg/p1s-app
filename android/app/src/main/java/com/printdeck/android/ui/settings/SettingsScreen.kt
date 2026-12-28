@@ -316,7 +316,7 @@ private fun ColumnScope.DiagnosticsPage() {
             dismissButton = { TextButton(onClick = { reading = null }) { Text("Close") } },
         )
     }
-    if (confirmDelete) com.printdeck.android.ui.ConfirmDialog("Delete all crash reports?", "This can't be undone.", "Delete ${reports.size} reports",
+    if (confirmDelete) com.printdeck.android.ui.ConfirmDialog("Delete all crash reports?", "This can't be undone.", if (reports.size == 1) "Delete 1 report" else "Delete ${reports.size} reports",
         onConfirm = { com.printdeck.android.model.Diagnostics.deleteAll(); reports = emptyList() }, onDismiss = { confirmDelete = false })
 }
 

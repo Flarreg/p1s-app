@@ -165,6 +165,29 @@ class SettingsActionsTest {
             compose.waitUntil(5_000) { has("tab.controls") }
             leaveSettings()
 
+            // Diagnostics: a crash report shows, opens, and Delete all reports asks first.
+            File(File(app.filesDir, "diagnostics").apply { mkdirs() }, "test-report.txt").writeText("Test crash report\nat a test line")
+            openSettings("DIAGNOSTICS")
+            waitText("Test crash report")
+            tapText("Test crash report")
+            waitText("at a test line")
+            shot("crash-report")
+            tapText("Close")
+            tapText("This session's log")
+            tapText("Close")
+            tapText("Delete all reports")
+            waitText("Delete all crash reports?")
+            compose.onAllNodes(androidx.compose.ui.test.hasText("Delete ", substring = true) and
+                androidx.compose.ui.test.hasText("all", substring = true).not() and androidx.compose.ui.test.hasClickAction())[0].performClick()
+            waitText("No crashes recorded.")
+            leaveSettings()
+
+            // About.
+            openSettings("ABOUT")
+            waitText("Control and print for the Bambu Lab P1S")
+            shot("about")
+            leaveSettings()
+
             // Reset all settings: a changed accent and density go back to the defaults.
             openSettings("APPEARANCE")
             tap("accent.blue")
