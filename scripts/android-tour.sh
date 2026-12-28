@@ -685,6 +685,18 @@ if ! grep -q "^OK (" "$out/instrument-extras.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# CAD on its own sketches: construction plane, split, revolve, loft, flat pattern.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.CadAdvancedTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-cad7.log"
+if ! grep -q "^OK (" "$out/instrument-cad7.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-cad7.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL|cadkernel|jna" | tail -120 >> "$out/crash-cad7.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Controls beyond the basics and every Settings page.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
