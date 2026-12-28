@@ -196,6 +196,17 @@ class SettingsActionsTest {
             tapText("Compact")
             compose.waitUntil(5_000) { app.prefs.string("pref.density", "comfortable") == "compact" }
             shot("compact")
+            // Text size, font and pure black, then Reset all settings below puts them back.
+            tap("setting.pref.look.textSize")
+            tapText("Larger")
+            compose.waitUntil(5_000) { app.settings.string(com.printdeck.android.model.SettingKey.textSize) == "large" }
+            tap("setting.pref.look.fontStyle")
+            tapText("Rounded")
+            compose.waitUntil(5_000) { app.settings.string(com.printdeck.android.model.SettingKey.fontStyle) == "rounded" }
+            val black = app.settings.bool(com.printdeck.android.model.SettingKey.trueBlack)
+            tap("setting.pref.look.trueBlack")
+            compose.waitUntil(5_000) { app.settings.bool(com.printdeck.android.model.SettingKey.trueBlack) == !black }
+            shot("larger-rounded")
             leaveSettings()
             openSettings("STORAGE")
             tapText("Clear temporary files")
@@ -205,6 +216,8 @@ class SettingsActionsTest {
             compose.waitForIdle()
             assertEquals("green", app.prefs.string("pref.accent", "green"))
             assertEquals("comfortable", app.prefs.string("pref.density", "comfortable"))
+            assertEquals("system", app.settings.string(com.printdeck.android.model.SettingKey.textSize))
+            assertEquals("default", app.settings.string(com.printdeck.android.model.SettingKey.fontStyle))
         }
     }
 }
