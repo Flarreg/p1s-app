@@ -48,7 +48,11 @@ class LibraryPrintsTest {
     private fun waitTag(tag: String, ms: Long = 30_000) = compose.waitUntil(ms) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
     private fun waitText(text: String, ms: Long = 30_000) = compose.waitUntil(ms) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun clearNote() { compose.runOnIdle { app.printer.dismissBanner() }; compose.waitForIdle() }
-    private fun tap(tag: String) { clearNote(); compose.onNodeWithTag(tag).performScrollTo().performClick() }
+    private fun tap(tag: String) {
+        clearNote(); val node = compose.onNodeWithTag(tag)
+        runCatching { node.performScrollTo() } // the model sheet's buttons have nothing to scroll
+        node.performClick()
+    }
     private fun tapText(text: String) { clearNote(); compose.onAllNodesWithText(text)[0].performClick(); compose.waitForIdle() }
     private fun longPress(tag: String) { clearNote(); compose.onNodeWithTag(tag).performScrollTo().performTouchInput { longClick() }; compose.waitForIdle() }
 

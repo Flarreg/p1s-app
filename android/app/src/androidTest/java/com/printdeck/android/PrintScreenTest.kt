@@ -100,15 +100,15 @@ class PrintScreenTest {
             compose.onAllNodesWithContentDescription("Done")[0].performClick()
             compose.waitUntil(10_000) { !has("viewer.screen") }
 
-            // Different material: slot 1 says PETG, the file wants PLA.
-            val tray = app.printer.status.value?.ams?.firstOrNull()?.trays?.firstOrNull()
-            if (tray != null) {
-                app.printer.perform("Filament") { it.setTrayFilament(TrayFilamentSetting(tray.index, "GFG99", "PETG", "FFFFFF", 230.toUShort(), 260.toUShort())) }
-                compose.waitUntil(30_000) { app.printer.status.value?.ams?.firstOrNull()?.trays?.firstOrNull()?.material == "PETG" }
+            // Different material: every slot says PETG, the file wants PLA.
+            val trays = app.printer.status.value?.ams?.flatMap { it.trays }.orEmpty().filter { it.loaded }
+            if (trays.isNotEmpty()) {
+                trays.forEach { t -> app.printer.perform("Filament") { it.setTrayFilament(TrayFilamentSetting(t.index, "GFG99", "PETG", t.colorHex ?: "FFFFFF", 230.toUShort(), 260.toUShort())) } }
+                compose.waitUntil(30_000) { app.printer.status.value?.ams?.flatMap { it.trays }.orEmpty().filter { it.loaded }.all { it.material == "PETG" } }
                 compose.waitUntil(30_000) { compose.onAllNodesWithContentDescription("Different material").fetchSemanticsNodes().isNotEmpty() }
                 shot("different-material")
-                app.printer.perform("Filament") { it.setTrayFilament(TrayFilamentSetting(tray.index, "GFL99", "PLA", "FFFFFF", 190.toUShort(), 230.toUShort())) }
-                compose.waitUntil(30_000) { app.printer.status.value?.ams?.firstOrNull()?.trays?.firstOrNull()?.material == "PLA" }
+                trays.forEach { t -> app.printer.perform("Filament") { it.setTrayFilament(TrayFilamentSetting(t.index, t.filamentId ?: "GFL99", t.material ?: "PLA", t.colorHex ?: "FFFFFF", t.nozzleTempMin ?: 190.toUShort(), t.nozzleTempMax ?: 230.toUShort())) } }
+                compose.waitUntil(30_000) { app.printer.status.value?.ams?.flatMap { it.trays }.orEmpty().filter { it.loaded }.map { it.material } == trays.map { it.material } }
             }
 
             // Wrong nozzle: the printer has 0.6 mm, the file was sliced for 0.4 mm. Refused, nothing uploaded.
