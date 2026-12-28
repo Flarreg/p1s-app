@@ -56,12 +56,12 @@ App shell (RootView, P1SApp)
 - [~] Setup: Trust the printer's certificate again, Remove this printer, Stop using the demo printer
 - [~] Connection banner states: wrong access code (Change the access code), certificate changed (Trust it), reconnecting (Check now), closed (Connect)
 - [x] Critical alert full-screen warning with fix steps, controls above the steps, hold-to-stop (TourTest critical)
-- [~] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice
+- [x] Lesser alerts banner (minor/serious summary line) and "Show banners for" choice (AlertsTest)
 - [x] Undo banner (UndoHistory: undo a delete or clear) (LibraryPrintsTest: remove a model, then Undo)
 - [~] Open a model file / files shared from other apps (Android way: file picker and Share sheet; iPad: drop to print) (ShareInTest passes for the Share sheet; the file picker needs a person to pick)
 - [~] Search everything (SmartSearch: screens, settings, library, history, HMS codes, typo-tolerant)
 - [~] Command palette (Android way: the same search box; no hardware keyboard needed)
-- [~] Text size choice (small, default, large, extra large)
+- [x] Text size choice (small, default, large, extra large) (SettingsActionsTest)
 - [x] Keep the screen on (never, always, while printing) (SettingsActionsTest: Always sets the window flag, Never clears it)
 - [~] Notification when a print is due to finish (PrintNotifier)
 - [~] Notification when failure detection sees a problem (FailureNotifier)
@@ -75,7 +75,7 @@ Dashboard
 - [~] Waiting view while connecting, Check printer details after 20 s
 - [x] Follow in 3D (live print path at the current layer) (DashboardTest)
 - [x] Skip parts (during a print)
-- [~] Conditions: nozzle, bed, fans, speed with Heat to menus, More in Controls (DashboardTest passes), heat warning (in ControlsDeviceTest, next run)
+- [x] Conditions: nozzle, bed, fans, speed with Heat to menus, More in Controls, heat warning (DashboardTest, ControlsDeviceTest)
 - [x] Speed picker (DashboardTest)
 - [~] Filament panel: AMS trays, humidity (DashboardTest passes), external spool (the demo printer reports none)
 - [x] Camera panel: Start, live frame, Live badge (DashboardTest)
@@ -83,8 +83,8 @@ Dashboard
 - [~] Lesser alerts panel with fix steps and Try again
 
 Controls
-- [~] Heaters: nozzle and bed setpoints, raise/lower, Turn both off (ControlsDeviceTest passes), confirm above the warning temperatures (no test yet)
-- [~] Fans: part slider (ControlsDeviceTest passes), aux and chamber (no test yet)
+- [x] Heaters: nozzle and bed setpoints, raise/lower, Turn both off, confirm above the warning temperatures (ControlsDeviceTest)
+- [x] Fans: part, aux, chamber sliders (ControlsDeviceTest)
 - [x] Speed and chamber light; Flash the light (ControlsDeviceTest)
 - [~] Motion: Home all axes (asks first), jog with step picker
 - [~] Jog pad sheet (RemoteControlView): XY pad, corners, Center, Park, Z, step, hold to keep moving, refuses while printing or before homing
@@ -97,9 +97,9 @@ Controls
 
 Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [x] Choose a file, preview picture, name, time, weight, plate (TourTest print-screen)
-- [~] Plate picker for multi-plate files
+- [x] Plate picker for multi-plate files (PrintScreenTest)
 - [x] Use the AMS, tray per filament, Before printing options (bed leveling, flow, vibration, timelapse)
-- [~] Different material warning per filament
+- [x] Different material warning per filament (PrintScreenTest)
 - [x] Costs about $x (filament and electricity prices)
 - [x] Upload and print confirm, upload progress, printer starts (TourTest print-confirm, printing)
 - [x] Print gate: serious "Print anyway?", critical three steps with wait, typed "print anyway" and hold (TourTest gate)
@@ -107,11 +107,11 @@ Print a file (PrintView, ReadyToPrintView, PrintGateSheet)
 - [~] Choose another, Done
 - [x] Save to library
 - [x] Add to print queue
-- [~] View in 3D
+- [x] View in 3D (PrintScreenTest)
 - [~] Ready to print sheet for a file shared in (plate, Not now)
 - [~] Unsliced file: "This file needs slicing" path to the slice server
 - [~] Print taken but not started after 90 s message
-- [~] Wrong nozzle size or other-printer file refused before upload (check shows on Android)
+- [x] Wrong nozzle size or other-printer file refused before upload (check shows on Android) (PrintScreenTest: 0.6 mm set, 0.4 mm file refused before upload)
 
 Print queue and History (PrintsView)
 - [~] Queue: list, reorder, remove, retry, Clear finished, Start the next print, "Is the build plate clear?", states (empty, waiting, busy, all done)
@@ -133,11 +133,11 @@ Library
 - [x] Empty state (LibraryPrintsTest)
 
 Explore
-- [~] Site list (12+ sources), search across sites
+- [~] Site list (12+ sources) (ExploreTest: every site listed), search across sites (would contact the sites, so tests use no site)
 - [~] Model cards, Print (download, slice if needed, gate, plate clear), Keep in library
 - [~] In-app browser per site (Android way: WebView): tabs, back/forward/reload, address, Copy link, Share, Open in browser, block ads and trackers, files on this page, download handler
 - [~] Ask before downloading from Explore
-- [~] Explore settings: Thingiverse token, slice server (set up, Test connection)
+- [~] Explore settings: Thingiverse token, slice server (set up, Test connection) (ExploreTest opens them; Test connection would contact a computer, so not run)
 
 Camera
 - [~] Start camera, live frames (ScreensTest passes), error and Try again (no test yet)
