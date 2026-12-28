@@ -78,7 +78,23 @@ class DeviceOptionsTest {
             if (s?.spaghettiDetection == true) flip("Pause the print when it triggers") { s?.spaghettiPausesPrint }
             shot("device-switches")
 
+            // Spaghetti check sensitivity: High, then back to what it was.
+            if (s?.spaghettiDetection != true) {
+                tapText("Spaghetti check")
+                compose.waitUntil(30_000) { s?.spaghettiDetection == true }
+            }
+            val sens = s?.spaghettiSensitivity ?: uniffi.p1s_ffi.DetectionSensitivity.MEDIUM
+            tapText("High")
+            compose.waitUntil(30_000) { s?.spaghettiSensitivity == uniffi.p1s_ffi.DetectionSensitivity.HIGH }
+            tapText(sens.name.lowercase().replaceFirstChar { it.uppercase() })
+            compose.waitUntil(30_000) { s?.spaghettiSensitivity == sens }
+
             // Print options: the printer doesn't report them, so the phone remembers what it sent.
+            val recovery = app.prefs.bool("pref.device.autoRecovery", true)
+            tapText("Recover from step loss")
+            compose.waitUntil(10_000) { app.prefs.bool("pref.device.autoRecovery", true) == !recovery }
+            tapText("Recover from step loss")
+            compose.waitUntil(10_000) { app.prefs.bool("pref.device.autoRecovery", true) == recovery }
             val refill = app.prefs.bool("pref.device.autoRefill", false)
             tapText("Switch to a matching spool when one runs out")
             assertEquals(!refill, app.prefs.bool("pref.device.autoRefill", false))
