@@ -163,6 +163,18 @@ if ! grep -q "^OK (" "$out/instrument-dashboard.log"; then
 fi
 adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
 
+# Device switches checked against the printer, and loading a slot.
+adb shell pm clear com.printdeck.android >/dev/null
+sleep 2
+adb shell am instrument -w -e class com.printdeck.android.DeviceOptionsTest \
+  com.printdeck.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument-device2.log"
+if ! grep -q "^OK (" "$out/instrument-device2.log"; then
+  status=1
+  adb logcat -d -b crash > "$out/crash-device2.log"
+  adb logcat -d -t 400 | grep -iE "printdeck|AndroidRuntime|FATAL" | tail -120 >> "$out/crash-device2.log"
+fi
+adb exec-out run-as com.printdeck.android tar c files/shots 2>/dev/null | tar x -C "$out" --strip-components=2 || true
+
 # Library, queue and history.
 adb shell pm clear com.printdeck.android >/dev/null
 sleep 2
