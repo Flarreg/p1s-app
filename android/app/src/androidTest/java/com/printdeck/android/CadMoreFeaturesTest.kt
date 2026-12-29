@@ -27,9 +27,9 @@ import java.io.File
 
 /**
  * More CAD features on the OpenCascade kernel, each built on a block and then
- * undone: push/pull, draft, move/copy (plate and flanges is in
- * (CadAdvancedTest), the cylinder, sphere, cone, torus and coil primitives, and a
- * thread on the cylinder. Each must build without an error.
+ * undone: push/pull, draft, move/copy, the cylinder, sphere, cone, torus and
+ * coil primitives, and a thread on the cylinder. Each must build without an
+ * error. Plate and flanges is in CadAdvancedTest, on a sketch of its own.
  */
 @RunWith(AndroidJUnit4::class)
 class CadMoreFeaturesTest {
