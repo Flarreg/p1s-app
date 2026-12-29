@@ -67,8 +67,7 @@ class RegistrySettingsTest {
                     // Advanced rows sit under the page's Advanced fold, closed at first.
                     if (def.advanced && !has(tag)) {
                         clearNote()
-                        runCatching { lastText("Advanced").performScrollTo() }
-                        lastText("Advanced").performClick(); compose.waitForIdle()
+                        compose.onNodeWithTag("settings.advanced").performScrollTo().performClick(); compose.waitForIdle()
                     }
                     waitTag(tag, 10_000)
                     clearNote()

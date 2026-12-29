@@ -74,7 +74,7 @@ fun ColumnScope.RegistryPage(app: PrintDeckApp, page: Page, extra: @Composable C
     extra()
     if (advanced.isNotEmpty()) {
         Section(null) {
-            Row(Modifier.fillMaxWidth().clickable { showAdvanced = !showAdvanced }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { showAdvanced = !showAdvanced }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("settings.advanced"), verticalAlignment = Alignment.CenterVertically) {
                 Text("Advanced", modifier = Modifier.weight(1f))
                 Icon(if (showAdvanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
             }
@@ -101,7 +101,7 @@ fun RegistryGroups(app: PrintDeckApp, page: Page) {
     var showAdvanced by remember { mutableStateOf(false) }
     groups(basic).forEach { g -> Section(g) { basic.filter { it.group == g }.forEach { SettingRow(app, it, version) } } }
     if (advanced.isNotEmpty()) Section(null) {
-        Row(Modifier.fillMaxWidth().clickable { showAdvanced = !showAdvanced }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable { showAdvanced = !showAdvanced }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("settings.advanced"), verticalAlignment = Alignment.CenterVertically) {
             Text("More ${page.title.lowercase()} options", modifier = Modifier.weight(1f))
             Icon(if (showAdvanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
         }

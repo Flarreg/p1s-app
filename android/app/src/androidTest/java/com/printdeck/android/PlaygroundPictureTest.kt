@@ -60,13 +60,13 @@ class PlaygroundPictureTest {
         assertTrue("the system file picker opened", device.wait(Until.hasObject(By.pkg(java.util.regex.Pattern.compile(".*documentsui.*"))), 20_000))
         var file = device.wait(Until.findObject(By.textContains("picture-test")), 5_000)
         if (file == null) {
-            device.findObject(By.desc("Show roots"))?.click()
-            device.wait(Until.findObject(By.text("Downloads")), 5_000)?.click()
+            runCatching { device.findObject(By.desc("Show roots"))?.click() }
+            runCatching { device.wait(Until.findObject(By.text("Downloads")), 5_000)?.click() }
             file = device.wait(Until.findObject(By.textContains("picture-test")), 5_000)
         }
         if (file == null) {
             // Pictures show as a grid of thumbnails with no names; the list shows names.
-            device.findObject(By.desc("List view"))?.click()
+            runCatching { device.findObject(By.desc("List view"))?.click() }
             file = device.wait(Until.findObject(By.textContains("picture-test")), 10_000)
         }
         assertTrue("$fileName shows in the picker", file != null)

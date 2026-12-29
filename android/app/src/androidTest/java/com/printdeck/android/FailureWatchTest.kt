@@ -106,7 +106,7 @@ class FailureWatchTest {
             waitTag("watch.alert", 120_000)
             compose.waitUntil(60_000) { app.printer.watchAlert.value != null }
             shot("loose-part")
-            lastText("Stop the print").performScrollTo().performClick()
+            lastText("Stop the print").let { runCatching { it.performScrollTo() }; it.performClick() }
             waitText("Stop this print?", 10_000)
             lastText("Stop print").performClick()
             compose.waitUntil(60_000) { app.printer.status.value?.jobActive == false }
