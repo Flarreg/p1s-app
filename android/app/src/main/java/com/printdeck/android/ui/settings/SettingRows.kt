@@ -122,7 +122,8 @@ fun SettingRow(app: PrintDeckApp, def: SettingDef, version: Int = 0) {
     var menu by remember { mutableStateOf(false) }
     var typing by remember { mutableStateOf(false) }
     var choiceMenu by remember { mutableStateOf(false) }
-    val enabled = def.requires?.let { s.bool(it) } ?: true
+    // Followed as state, so the row lights up the moment the switch it depends on turns on.
+    val enabled = def.requires?.let { s.boolFlow(it).collectAsStateWithLifecycle().value } ?: true
     fun set(v: Any) {
         val risky = def.danger != null && v == false
         if (risky) pending = v else write(s, def, v)
@@ -147,7 +148,7 @@ fun SettingRow(app: PrintDeckApp, def: SettingDef, version: Int = 0) {
                 }
             }
             when (val k = def.kind) {
-                is Kind.Toggle -> Switch(s.bool(def.key), { set(it) }, enabled = enabled)
+                is Kind.Toggle -> Switch(s.boolFlow(def.key).collectAsStateWithLifecycle().value, { set(it) }, enabled = enabled)
                 is Kind.Choice -> Box {
                     TextButton(onClick = { choiceMenu = true }, enabled = enabled, modifier = Modifier.testTag("setting.${def.key}.choice")) {
                         Text(k.options.firstOrNull { it.first == s.string(def.key) }?.second ?: "")

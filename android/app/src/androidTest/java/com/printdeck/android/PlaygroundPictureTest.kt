@@ -70,7 +70,13 @@ class PlaygroundPictureTest {
             file = device.wait(Until.findObject(By.textContains("picture-test")), 10_000)
         }
         assertTrue("$fileName shows in the picker", file != null)
-        file!!.click()
+        // The list can redraw while it loads, so look the file up again just before the tap.
+        var tapped = false
+        repeat(5) {
+            if (!tapped) runCatching { device.wait(Until.findObject(By.textContains("picture-test")), 3_000)!!.click(); tapped = true }
+                .onFailure { Thread.sleep(500) }
+        }
+        assertTrue("tapped $fileName", tapped)
         device.waitForIdle()
     }
 

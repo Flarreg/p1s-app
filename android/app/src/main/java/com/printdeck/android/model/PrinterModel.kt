@@ -676,7 +676,12 @@ class PrinterModel(
     private fun watchStatus(snapshot: StatusSnapshot) {
         val f = prefs.fahrenheit.value
         if (f != watchFahrenheit) { watch.setFahrenheit(f); watchFahrenheit = f }
-        if (snapshot.jobName != watchJob) {
+        if (!snapshot.jobActive) {
+            // The job is over. The printer keeps its name afterwards, so printing the same file
+            // again is a new job too: what was alerted or paused for this one starts fresh, as
+            // the Rust watch itself does.
+            if (watchJob != null) { watchJob = null; alertedKinds.clear(); pausedKinds.clear(); cameraOptOutJob = null }
+        } else if (snapshot.jobName != watchJob) {
             watchJob = snapshot.jobName
             alertedKinds.clear(); pausedKinds.clear()
             _watchAlert.value = null

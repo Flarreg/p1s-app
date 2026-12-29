@@ -27,8 +27,8 @@ import java.io.File
 
 /**
  * More CAD features on the OpenCascade kernel, each built on a block and then
- * undone: push/pull, draft, move/copy, plate and flanges (sheet metal) from
- * the sketch, the cylinder, sphere, cone, torus and coil primitives, and a
+ * undone: push/pull, draft, move/copy (plate and flanges is in
+ * (CadAdvancedTest), the cylinder, sphere, cone, torus and coil primitives, and a
  * thread on the cylinder. Each must build without an error.
  */
 @RunWith(AndroidJUnit4::class)
@@ -113,8 +113,7 @@ class CadMoreFeaturesTest {
             assertTrue("side face", side > 0)
             feature(NewFeature.DRAFT, listOf(CadPick.Face(0, side))) { v, _ -> changed(v) }
             feature(NewFeature.MOVE, emptyList()) { _, b -> store.scene.value.bodies.size >= b }
-            // The plate is drawn on the block's own sketch, inside the block, so the part may not change: it must build.
-            feature(NewFeature.SHEET_METAL, emptyList()) { _, _ -> true }
+            // Plate and flanges needs a sketch of its own: CadAdvancedTest builds one.
             feature(NewFeature.CYLINDER, emptyList()) { v, b -> store.scene.value.bodies.size > b || volume() > v + 0.5 }
             feature(NewFeature.SPHERE, emptyList()) { v, b -> store.scene.value.bodies.size > b || volume() > v + 0.5 }
             feature(NewFeature.CONE, emptyList()) { v, b -> store.scene.value.bodies.size > b || volume() > v + 0.5 }

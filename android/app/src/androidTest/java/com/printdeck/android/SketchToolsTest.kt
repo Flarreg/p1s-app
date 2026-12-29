@@ -125,8 +125,9 @@ class SketchToolsTest {
             val c = m.point(circle.center)!!; val r = circle.radius ?: 0.0
             on { m.selection = setOf(com.printdeck.android.model.cad.SketchItem.Entity(ents().indexOf(circle))) }
             assertTrue("circle at $c r $r", r > 0)
+            val circles = count(SketchEntity.Kind.CIRCLE)
             on { m.patternLinear(3, V2(0.0, r * 3)) }
-            compose.waitUntil(5_000) { count(SketchEntity.Kind.CIRCLE) == 3 }
+            compose.waitUntil(5_000) { count(SketchEntity.Kind.CIRCLE) == circles + 2 }
             shot("pattern")
             assertTrue(e.kind == SketchEntity.Kind.LINE)
 
