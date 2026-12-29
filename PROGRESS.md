@@ -87,7 +87,7 @@ Controls
 - [x] Fans: part, aux, chamber sliders (ControlsDeviceTest)
 - [x] Speed and chamber light; Flash the light (ControlsDeviceTest)
 - [x] Motion: Home all axes (asks first), jog with step picker (MotionTest)
-- [~] Jog pad sheet (RemoteControlView): XY pad, Center, Park, Z, step, refuses while printing or before homing (MotionTest passes); the other corners and hold to keep moving (no test yet)
+- [x] Jog pad sheet (RemoteControlView): XY pad, Center, Park, Z, step, refuses while printing or before homing, the corners, hold to keep moving (MotionTest)
 - [x] Extruder: feed and retract with the 170 °C minimum (MotionTest)
 - [x] Purge and cold pull helpers (FilamentHelpersView): heat, purge 20 mm, the three cold pull steps, asks before leaving the nozzle hot (FilamentHelpersTest)
 - [x] Send G-code console: send, printer confirmed/refused/sent lines, Copy to the console (ControlsSettingsTest: M400 confirmed)
@@ -145,7 +145,7 @@ Camera
 - [x] Camera settings: start when opening, frame rate (CameraTest)
 
 3D and layer preview
-- [~] Model preview (ModelPreview): turn, zoom, view from, reset, show choice, over-size warning, full screen, share picture (Android way: OpenGL ES viewer instead of SceneKit)
+- [x] Model preview (Android way: OpenGL ES viewer instead of SceneKit, opened full screen): turn, zoom, view from, reset, Model or Layers, share picture (ViewerTest), over-size warning (ModelPreviewTest)
 - [x] Layer preview (LayerPreview): layer slider, first/last, only this layer, color by, color key, line types, live layer while printing (ViewerTest)
 
 Device
@@ -195,13 +195,13 @@ Playground
 CAD
 - [x] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer (CadTest: the kernel loads on the emulator; extrude 327 ms)
 - [x] Designs: new, open, rename, duplicate, delete (CadDesignsTest)
-- [~] Sketch on a plane; sketch editor: lines, arcs, circles, polygons, constraints, dimensions, construction, patterns, Finish sketch
-- [~] Features: extrude, fillet (CadTest), chamfer, shell, hole, mirror, pattern (CadFeaturesTest); revolve, sweep, loft, split, move, sheet metal, flat pattern DXF (no test yet)
+- [x] Sketch on a plane (CadAdvancedTest); sketch editor: lines, arcs, circles, polygons, slots, a constraint, a dimension, construction, patterns, Finish sketch (SketchToolsTest)
+- [x] Features: extrude, fillet (CadTest), chamfer, shell, hole, mirror, pattern (CadFeaturesTest), push/pull, draft, move, primitives, thread (CadMoreFeaturesTest), revolve, loft, split, plate and flanges, flat pattern DXF (CadAdvancedTest); sweep: no test (needs a path sketch)
 - [x] History: roll back, suppress, undo (CadDesignsTest); rename, reorder, edit with Flip side (CadBodiesTest)
-- [~] Bodies: color, hide and show, Check interference (CadBodiesTest); construction planes (no test yet)
+- [x] Bodies: color, hide and show, Check interference (CadBodiesTest); construction planes (CadAdvancedTest)
 - [x] Parameters (CadTest)
 - [x] Import STEP (CadBodiesTest, the part's own STEP export brought back); export STL, 3MF, STEP; send to Print (CadDesignsTest)
-- [x] Drawings: sheet, standard views, dimensions (CadTest), title block, export PDF and DXF (CadDrawingTest); notes (no test yet)
+- [x] Drawings: sheet, standard views, dimensions (CadTest), notes, title block, export PDF and DXF (CadDrawingTest)
 - [x] Viewport: view angle, reset, edges, grid, section view (CadBodiesTest); turn and zoom (CadTest pictures)
 - [x] Find tool (CadBodiesTest: typing finds Cylinder and starts it), More tools menu
 
