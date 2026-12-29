@@ -160,9 +160,9 @@ Device
 - [x] Timelapses entry
 
 Failure detection (DetectionSettings, WatchViews)
-- [~] Watch prints for failures, sensitivity, pause on alert, send a notification
+- [x] Watch prints for failures, sensitivity, pause on alert, send a notification (FailureWatchTest: sensitivity, pause on alert, alerts again when the same file is printed again)
 - [x] PC server pairing (Android way: QR through the phone camera, or typed): a wrong code refused, pair with a real p1s-server, Check again, Unpair (PcPairingTest, against p1s-server on the CI machine)
-- [~] Failure warning screen with camera picture: Stop print, Ignore, Settings
+- [x] Failure warning screen with camera picture: Stop print, Ignore, Settings (FailureWatchTest)
 
 Settings
 - [x] Saved printers: Switch, Forget, demo printer (SavedPrintersTest; found More didn't show the demo section when the demo started, fixed)
@@ -176,12 +176,12 @@ Settings
 - [x] Camera settings (CameraTest)
 
 - [x] Alerts and banners: show banners for, Try the alerts (sample banner, sample error), notify when due to finish, notifications permission (AlertsTest, NotificationsTest; the permission is granted before the test, so the system prompt itself is not shown)
-- [~] Performance: lighter effects, typo search
+- [x] Performance: lighter effects, typo search (RegistrySettingsTest: Battery Saver row; SearchTest: typos)
 - [x] Print history: keep, clear (SettingsPagesTest)
 - [x] Storage: clear model pictures (added), temporary files, Reset all settings (SettingsPagesTest)
 - [x] Diagnostics: crash reports, delete (SettingsActionsTest)
 - [x] About (SettingsActionsTest)
-- [~] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings
+- [x] Every setting in SettingsRegistry (jog pad, heaters warn temps, extruder, G-code console, maintenance, safety asks, library layout, CAD display, search, playground, filament rolls, cost, purge) with Reset per page and Reset all settings (RegistrySettingsTest: every row, Advanced folds included)
 - [x] Haptics (HapticsTest; Android buzzed only on the stop button before, now where the iPad does), Confirmations (AlertsTest)
 - [x] Demo printer page: pace (SettingsPagesTest), Try the alerts with a condition and a maintenance level, Clear everything, event rows (DemoPageTest)
 - [ ] Keyboard shortcuts page (Android way: not shown on a phone with no keyboard; listed below)
@@ -189,7 +189,7 @@ Settings
 Playground
 - [x] Draw on the bed, Trace it, Undo, Clear, home first, off while printing (PlaygroundDrawTest)
 - [x] Tunes: a MIDI file picked in Files, its preview, Play on the motors, Stop (PlaygroundSoundTest); longest tune setting (RegistrySettingsTest rows)
-- [~] Image print, lithophane, drawing print, photo in grey; Open in Print (drawing print made and opened in Print: ScreensTest; every tool screen opens: PlaygroundCameraTest)
+- [x] Image print, lithophane, drawing print, photo in grey; Open in Print (drawing print made and opened in Print: ScreensTest; every tool screen opens: PlaygroundCameraTest) (PlaygroundPictureTest: lithophane and image print from a picked picture)
 - [x] Rattle finder (shake test): mark a speed while it runs, Clear; dials move the toolhead once switched on (PlaygroundSoundTest)
 
 CAD
