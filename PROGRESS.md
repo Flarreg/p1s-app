@@ -126,7 +126,7 @@ SD card (FilesView)
 - [x] Timelapses list and playback (Android way: the phone's video player)
 
 Library
-- [~] Grid of saved models, tile size (LibraryLayoutTest passes), file type badge, times printed (no test yet)
+- [x] Grid of saved models, tile size (LibraryLayoutTest), file type badge when the library holds more than one type, times printed after a queued print finishes (LibraryTilesTest)
 - [x] Sort by, Favorites only (LibraryPrintsTest), Favorites first (LibraryLayoutTest)
 - [x] Add a file, Import (FilePickerTest), Rename, Remove, Select many (LibraryPrintsTest)
 - [x] Model detail: plate, copies, options, Print, Add to queue (LibraryPrintsTest)
@@ -188,9 +188,9 @@ Settings
 
 Playground
 - [x] Draw on the bed, Trace it, Undo, Clear, home first, off while printing (PlaygroundDrawTest)
-- [~] Tunes (MIDI or tune list), Longest tune
+- [x] Tunes: a MIDI file picked in Files, its preview, Play on the motors, Stop (PlaygroundSoundTest); longest tune setting (RegistrySettingsTest rows)
 - [~] Image print, lithophane, drawing print, photo in grey; Open in Print (drawing print made and opened in Print: ScreensTest; every tool screen opens: PlaygroundCameraTest)
-- [~] Rattle finder (speed sweep), dials move the toolhead
+- [x] Rattle finder (shake test): mark a speed while it runs, Clear; dials move the toolhead once switched on (PlaygroundSoundTest)
 
 CAD
 - [x] OpenCascade built for Android (arm64, x86_64) with the same C kernel layer (CadTest: the kernel loads on the emulator; extrude 327 ms)
