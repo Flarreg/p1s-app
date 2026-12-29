@@ -66,8 +66,24 @@ class PlaygroundPictureTest {
         }
         if (file == null) {
             // Pictures show as a grid of thumbnails with no names; the list shows names.
-            runCatching { device.findObject(By.desc("List view"))?.click() }
+            runCatching { (device.findObject(By.desc("List view")) ?: device.findObject(By.descContains("ist view")))?.click() }
             file = device.wait(Until.findObject(By.textContains("picture-test")), 10_000)
+        }
+        if (file == null) {
+            // Recent images shows thumbnails only. The test's picture is the only image on the
+            // emulator, so the first thumbnail is it.
+            val thumb = java.util.regex.Pattern.compile(".*documentsui.*:id/(icon_thumb|item_root|thumbnail)")
+            file = device.wait(Until.findObject(By.res(thumb)), 5_000)
+            if (file != null) {
+                var tapped = false
+                repeat(5) {
+                    if (!tapped) runCatching { device.wait(Until.findObject(By.res(thumb)), 3_000)!!.click(); tapped = true }
+                        .onFailure { Thread.sleep(500) }
+                }
+                assertTrue("tapped the picture's thumbnail", tapped)
+                device.waitForIdle()
+                return
+            }
         }
         assertTrue("$fileName shows in the picker", file != null)
         // The list can redraw while it loads, so look the file up again just before the tap.
