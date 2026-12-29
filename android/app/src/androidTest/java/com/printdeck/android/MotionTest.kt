@@ -104,7 +104,9 @@ class MotionTest {
             val step = y1 - y0
             clearNote()
             compose.onNodeWithTag("jog.yminus").performTouchInput { down(center) }
-            Thread.sleep(5000)   // a move waits for the printer to answer the last one
+            // The app's repeat timer runs on the test's clock, so move that on while the
+            // button is held; a move also waits for the printer to answer the last one.
+            repeat(10) { compose.mainClock.advanceTimeBy(500); Thread.sleep(500) }
             compose.onNodeWithTag("jog.yminus").performTouchInput { up() }
             compose.waitUntil(30_000) { (y1 - (app.printer.toolhead.value.y ?: y1)) > step * 1.5 }
             clearNote()
