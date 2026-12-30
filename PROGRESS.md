@@ -228,6 +228,23 @@ Android log
 - Dec 27: OpenCascade 7.9.3 and the CAD kernel built for arm64-v8a and x86_64 by occt-android.yml (release occt-android). CAD tab ported: model, rebuild, sketch solver through Rust, sketch editor, feature panel, history, bodies, parameters, interference, measure, section, drawings with PDF and DXF. Checked to compile here against Compose; CadTest on the emulator runs on branch android-cad.
 - Dec 27: firmware update note on the Printer tab and the Battery Saver camera setting, the last two pieces the iPad had that Android didn't.
 - Dec 27: CadTest passes on the emulator with the real kernel: sketch a rectangle, extrude, fillet the top edges (checked after OK, as the iPad test does), parameters, a drawing with four views and overall dimensions. ScreensTest and PlaygroundCameraTest pass. CAD merged into main. New tests: Controls extras and every Settings page, library/queue/history, heaters/fans/speed/nozzle/maintenance.
+## Android look pass (asked Dec 30: "make visuals look better")
+
+Looks only: printing, connection and safety work as before, and the full emulator run has to pass on the final build. Judged from dark pictures of every screen beside the iPad's.
+
+- [x] Tonal buttons, the bottom bar pill and chips in plain greys, the accent only for what is on and the main action
+- [x] Switches: white thumb, no outline when off
+- [x] Sliders: thin track and small thumb, no step dots or end dot
+- [x] Choices (segmented): no check mark, the chosen one a lighter grey
+- [x] Messages at the foot of the screen: dark panel, not pale lavender
+- [x] Secondary buttons: light text on a thin grey outline instead of green
+- [x] Cards: 16 dp corners; easier-to-read notes under cards; titles lined up with the cards
+- [x] Lone buttons in cards (Choose a file, Try the demo printer) are list rows
+- [x] Job buttons on the Printer tab in two even rows; preheat presets in an even grid
+- [x] Critical problem screen: controls on one line, the damage text readable, one loud button
+- [ ] Screen by screen pass from the new pictures
+- [ ] Full emulator run passes; new .apk
+
 ## Log
 - Dec 23: fake printer can now fill its SD card and cut an upload part way (`set_sd_capacity`, `cut_next_upload_after`), keeping the partial file like the real FTP server.
 - Dec 23: fixed: a command sent just as the link dropped could be sent on the next connection seconds later (bambu-mqtt `discard_queued`, test). `send` can no longer hang waiting for room in the request queue.
