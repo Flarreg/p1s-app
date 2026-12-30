@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -120,13 +121,15 @@ fun SetupScreen(app: PrintDeckApp, firstRun: Boolean, addingNew: Boolean = false
                 "Demo printer",
                 footer = "A simulated P1S that runs on this phone, with an AMS, a camera and two sample prints. Nothing is sent over the network, and your printer settings are kept.",
             ) {
-                OutlinedButton(
-                    // Started by the printer model, not this screen: the screen
-                    // goes away as soon as the demo starts.
+                // Started by the printer model, not this screen: the screen
+                // goes away as soon as the demo starts.
+                com.printdeck.android.ui.ActionRow(
+                    if (startingDemo) "Starting the demo printer…" else "Try the demo printer",
+                    Icons.Outlined.Science,
                     onClick = { printer.useDemoPrinter(); onDone() },
                     enabled = !startingDemo,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("setup.demo"),
-                ) { Text(if (startingDemo) "Starting the demo printer…" else "Try the demo printer") }
+                    modifier = Modifier.testTag("setup.demo"),
+                )
             }
         }
 

@@ -1,5 +1,6 @@
 package com.printdeck.android.ui
 
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -181,4 +182,27 @@ fun CommandStatus(app: com.printdeck.android.PrintDeckApp, key: String, idle: St
 fun sending(app: com.printdeck.android.PrintDeckApp, key: String): Boolean {
     val states by app.printer.commandStates.collectAsStateWithLifecycle()
     return states[key] == com.printdeck.android.model.PrinterModel.CommandState.Sending
+}
+
+/** A row in a [Section] that does something: an accent icon and label, and a chevron, as in a settings list. */
+@Composable
+fun ActionRow(
+    title: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = tint, modifier = Modifier.weight(1f))
+        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

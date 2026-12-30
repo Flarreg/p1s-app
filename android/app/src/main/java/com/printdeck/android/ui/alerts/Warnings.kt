@@ -123,17 +123,17 @@ fun WarningControls(app: PrintDeckApp) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (s?.jobActive == true) {
                     if (s?.state != JobState.PAUSED) {
-                        OutlinedButton(onClick = { printer.perform("Pause", success = "Paused") { it.pause() } }, enabled = connected && pending == null, modifier = Modifier.weight(1f)) {
-                            Text(if (pending == "Pause") "Pausing…" else "Pause print")
+                        OutlinedButton(onClick = { printer.perform("Pause", success = "Paused") { it.pause() } }, enabled = connected && pending == null, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f)) {
+                            Text(if (pending == "Pause") "Pausing…" else "Pause print", maxLines = 1)
                         }
                     }
-                    OutlinedButton(onClick = { confirmStop = true }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Stop print", color = LocalStatusColors.current.red) }
+                    OutlinedButton(onClick = { confirmStop = true }, enabled = connected, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f)) { Text("Stop print", color = LocalStatusColors.current.red, maxLines = 1) }
                 }
                 OutlinedButton(onClick = {
                     listOf(FanKind.PART, FanKind.AUX, FanKind.CHAMBER).forEach { fan ->
                         printer.perform("Fans to full", key = "fan.$fan") { it.setFan(fan, 100u.toUByte()) }
                     }
-                }, enabled = connected, modifier = Modifier.weight(1f)) { Text("Fans to full") }
+                }, enabled = connected, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f)) { Text("Fans to full", maxLines = 1) }
             }
             if (!connected) Text("Not connected to the printer, so these can't be sent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -166,7 +166,7 @@ private fun CriticalDetail(alert: IssueAlert, showTitle: Boolean, go: ((AlertPla
         .border(1.dp, red.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (showTitle) Text(alert.title, style = MaterialTheme.typography.titleMedium)
         Fact("What's wrong", alert.why)
-        if (alert.risk.isNotBlank()) Fact("What it can damage", alert.risk, red)
+        if (alert.risk.isNotBlank()) Fact("What it can damage", alert.risk, labelColor = red)
         if (alert.steps.isNotEmpty()) {
             Text("How to fix it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             alert.steps.forEachIndexed { i, step -> Row { Text("${i + 1}.", fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(min = 22.dp)); Text(step) } }
@@ -178,9 +178,10 @@ private fun CriticalDetail(alert: IssueAlert, showTitle: Boolean, go: ((AlertPla
 }
 
 @Composable
-private fun Fact(label: String, text: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
+private fun Fact(label: String, text: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+                 labelColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = labelColor)
         Text(text, color = color)
     }
 }
@@ -233,7 +234,8 @@ fun CriticalAlertPopup(app: PrintDeckApp) {
             actions = {
                 HoldToStop(disabled = emergency) { app.printer.emergencyStop() }
                 val place = live[0].goTo
-                Button(onClick = { if (one && place != null) go(place) else go(AlertPlace.DEVICE) }, modifier = Modifier.fillMaxWidth()) {
+                // Grey, so the red stop button stays the one loud thing here.
+                androidx.compose.material3.FilledTonalButton(onClick = { if (one && place != null) go(place) else go(AlertPlace.DEVICE) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(if (one && place != null) placeLabel(place) else "Open Device")
                 }
                 TextButton(onClick = { popup = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("critical.close")) { Text("Close") }

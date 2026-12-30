@@ -1,5 +1,6 @@
 package com.printdeck.android.ui.print
 
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -98,16 +99,8 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit, onOpenLibrary: () -> 
         Text("Prints", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 2.dp))
         Section("Print a file", footer = "A sliced 3MF prints with its full settings. You can also share a 3MF to PrintDeck from another app.") {
             // A plain row, as in a settings list, not a lone button in a box.
-            androidx.compose.foundation.layout.Row(
-                Modifier.fillMaxWidth().clickable { picker.launch(arrayOf("*/*")) }.heightIn(min = 56.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp).testTag("prints.choose"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(androidx.compose.material.icons.Icons.Outlined.FileOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
-                Text("Choose a file", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            com.printdeck.android.ui.ActionRow("Choose a file", androidx.compose.material.icons.Icons.Outlined.FileOpen,
+                onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("prints.choose"))
             pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) }
         }
         // The iPad's Print queue and History screens, and its SD card screen, as three parts of one tab.
