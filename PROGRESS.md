@@ -242,7 +242,7 @@ Looks only: printing, connection and safety work as before, and the full emulato
 - [x] Lone buttons in cards (Choose a file, Try the demo printer) are list rows
 - [x] Job buttons on the Printer tab in two even rows; preheat presets in an even grid
 - [x] Critical problem screen: controls on one line, the damage text readable, one loud button
-- [ ] Screen by screen pass from the new pictures
+- [x] Screen by screen pass from the new pictures: progress bars, grey setting values with arrows, copies stepper, queue start line, history numbers, safety gate button, setup spacing (the picture tests for these screens pass)
 - [ ] Full emulator run passes; new .apk
 
 ## Log
