@@ -1,0 +1,6 @@
+Certificate fingerprint 5caf18c08272ec2dc2145dbe1a852f842e5cdcc4bc92aca31352a559e304a629
+p1s-server 2.0.0 on ip-10-0-135-4
+No slicer: pairing and failure detection only.
+Listening on 0.0.0.0:8766 (HTTPS)
+0 iPads paired. Run `p1s-server pair` to add one.
+Paired sdk_gphone64_x86_64
