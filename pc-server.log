@@ -1,0 +1,5 @@
+Certificate fingerprint f27ab4dd5fa7a460e58fdee6c82b7f377eaf650b41c33dd4a68e4f10bd302a6a
+p1s-server 2.0.0 on runnervmee2he
+No slicer: pairing and failure detection only.
+Listening on 0.0.0.0:8766 (HTTPS)
+0 iPads paired. Run `p1s-server pair` to add one.
