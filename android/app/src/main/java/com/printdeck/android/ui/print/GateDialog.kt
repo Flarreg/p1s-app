@@ -182,7 +182,7 @@ private fun CriticalGate(alerts: List<IssueAlert>, answer: (Boolean) -> Unit) {
                                 secondsLeft > 0 -> "I understand the risk ($secondsLeft)"
                                 else -> "I understand the risk"
                             },
-                            color = if (onRed) Color.White else MaterialTheme.colorScheme.primary,
+                            color = if (onRed) Color.White else Color.Unspecified,
                         )
                     }
                 }

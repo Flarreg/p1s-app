@@ -173,7 +173,8 @@ private fun Summary(s: PrintHistory.Summary) {
 private fun androidx.compose.foundation.layout.RowScope.Metric(title: String, value: String, detail: String) {
     Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        // One line: a long time like "5 h 24 min" steps down a size rather than wrapping.
+        Text(value, style = if (value.length > 7) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
     }
 }

@@ -51,10 +51,11 @@ class ScreensTest {
     }
 
     private fun waitTag(tag: String, ms: Long = 30_000) =
-        compose.waitUntil(ms) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        // A look while the screen is mid-layout can throw; that look just counts as not yet.
+        compose.waitUntil(ms) { runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
 
     private fun waitText(text: String, ms: Long = 30_000) =
-        compose.waitUntil(ms) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(ms) { runCatching { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
 
     private fun tap(tag: String) { clearNote(); compose.onNodeWithTag(tag).performScrollTo().performClick() }
     private fun tapText(text: String) { clearNote(); compose.onAllNodesWithText(text)[0].performScrollTo().performClick() }
