@@ -243,7 +243,7 @@ Looks only: printing, connection and safety work as before, and the full emulato
 - [x] Job buttons on the Printer tab in two even rows; preheat presets in an even grid
 - [x] Critical problem screen: controls on one line, the damage text readable, one loud button
 - [x] Screen by screen pass from the new pictures: progress bars, grey setting values with arrows, copies stepper, queue start line, history numbers, safety gate button, setup spacing (the picture tests for these screens pass)
-- [ ] Full emulator run passes; new .apk
+- [x] Full emulator run passes (all 56 at 544cc9d); new .apk: PrintDeck-android-dec30-look.apk
 
 ## Log
 - Dec 23: fake printer can now fill its SD card and cut an upload part way (`set_sd_capacity`, `cut_next_upload_after`), keeping the partial file like the real FTP server.
