@@ -1,5 +1,6 @@
 package com.printdeck.android.ui.models
 
+import androidx.compose.material.icons.outlined.Remove
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -357,10 +358,14 @@ private fun ModelDetail(app: PrintDeckApp, m: SavedModel, onClose: () -> Unit, o
             }
             Section("Print options", footer = "AMS slots are matched to the filaments when each print starts. Between prints the queue waits for you to confirm the plate is clear.") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Copies: $copies", modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { if (copies > 1) copies-- }, enabled = copies > 1) { Text("−") }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = { if (copies < 50) copies++ }, enabled = copies < 50, modifier = Modifier.testTag("detail.copiesUp")) { Text("+") }
+                    Text("Copies", modifier = Modifier.weight(1f))
+                    androidx.compose.material3.FilledTonalIconButton(onClick = { if (copies > 1) copies-- }, enabled = copies > 1) {
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Remove, "Fewer copies")
+                    }
+                    Text("$copies", style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(44.dp))
+                    androidx.compose.material3.FilledTonalIconButton(onClick = { if (copies < 50) copies++ }, enabled = copies < 50, modifier = Modifier.testTag("detail.copiesUp")) {
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Add, "More copies")
+                    }
                 }
                 Toggle("Use the AMS", useAms) { useAms = it }
                 Toggle("Auto bed leveling", bedLeveling) { bedLeveling = it }

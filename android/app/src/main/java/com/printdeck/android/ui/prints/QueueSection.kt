@@ -93,8 +93,11 @@ fun QueueSection(app: PrintDeckApp, onOpenLibrary: () -> Unit) {
                         Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("The plate is clear, start next")
                     }
                 }
-                is QueueNext.Ready -> Button(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("queue.start")) {
-                    Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start the next print")
+                is QueueNext.Ready -> {
+                    Text("The printer is free for the next one.")
+                    Button(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("queue.start")) {
+                        Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start the next print")
+                    }
                 }
             }
         }
