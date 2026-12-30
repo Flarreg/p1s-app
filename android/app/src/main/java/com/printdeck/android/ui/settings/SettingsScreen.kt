@@ -43,10 +43,10 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
+import com.printdeck.android.ui.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
+import com.printdeck.android.ui.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -830,7 +830,7 @@ private fun SpoolEditor(app: PrintDeckApp, spool: com.printdeck.android.model.Sp
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("spool.editor")) {
                 Row { Text("Left on the roll", Modifier.weight(1f)); Text("${left.toInt()} g") }
-                androidx.compose.material3.Slider(value = left.toFloat(), onValueChange = { left = (Math.round(it / 5.0) * 5.0).coerceIn(0.0, full) },
+                com.printdeck.android.ui.Slider(value = left.toFloat(), onValueChange = { left = (Math.round(it / 5.0) * 5.0).coerceIn(0.0, full) },
                     valueRange = 0f..full.toFloat(), modifier = Modifier.testTag("spool.left"))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Roll weight: ${full.toInt()} g", Modifier.weight(1f))

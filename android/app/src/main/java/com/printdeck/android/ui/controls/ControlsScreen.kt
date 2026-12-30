@@ -27,12 +27,12 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
+import com.printdeck.android.ui.OutlinedButton
+import com.printdeck.android.ui.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.printdeck.android.ui.Slider
+import com.printdeck.android.ui.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -83,7 +83,7 @@ fun ControlsScreen(app: PrintDeckApp) {
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Controls", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp).weight(1f))
+            Text("Controls", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 2.dp).weight(1f))
             androidx.compose.material3.TextButton(onClick = { playground = true }, modifier = Modifier.testTag("controls.playground")) { Text("Playground") }
         }
         val s = status
@@ -118,16 +118,30 @@ private fun HeatersPanel(app: PrintDeckApp, s: StatusSnapshot, f: Boolean) {
                 ?: s.ams.flatMap { it.trays }.firstOrNull { it.index == s.activeTray })
             val presets = listOfNotNull(loaded) + PreheatPreset.all
             Text("Preheat both", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
-            FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.forEach { p ->
-                    AssistChip(
-                        onClick = {
-                            // The bed first: it takes longest.
-                            heatOrAsk(app, nozzle = false, celsius = p.bed, jobActive = false) { ask = it }
-                            heatOrAsk(app, nozzle = true, celsius = p.nozzle, jobActive = false) { ask = it }
-                        },
-                        label = { Text("${p.name}  ${Format.temp(p.nozzle.toFloat(), f)} / ${Format.temp(p.bed.toFloat(), f)}") },
-                    )
+            // An even grid, three to a row, name over the two temperatures, as on the iPad.
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { p ->
+                            androidx.compose.material3.Surface(
+                                onClick = {
+                                    // The bed first: it takes longest.
+                                    heatOrAsk(app, nozzle = false, celsius = p.bed, jobActive = false) { ask = it }
+                                    heatOrAsk(app, nozzle = true, celsius = p.nozzle, jobActive = false) { ask = it }
+                                },
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text("${Format.temp(p.nozzle.toFloat(), f)} / ${Format.temp(p.bed.toFloat(), f)}", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
             TextButton(

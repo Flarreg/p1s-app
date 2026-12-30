@@ -35,7 +35,7 @@ import com.printdeck.android.ui.theme.LocalStatusColors
 @Composable
 fun CadSheet(title: String, tag: String, onDismiss: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, leading: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f).testTag(tag), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Surface(Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.9f).testTag(tag), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     leading()

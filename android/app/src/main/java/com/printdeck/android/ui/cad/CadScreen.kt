@@ -1,5 +1,7 @@
 package com.printdeck.android.ui.cad
 
+import com.printdeck.android.ui.SegmentedButton
+import com.printdeck.android.ui.Slider
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -534,7 +536,7 @@ private fun ToolFinder(store: CadStore, onDismiss: () -> Unit) {
     val q = query.trim().lowercase()
     val matches = if (q.isEmpty()) NewFeature.entries else NewFeature.entries.filter { "${it.title} ${it.summary} ${it.group}".lowercase().contains(q) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f).testTag("cad.finder"), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.85f).testTag("cad.finder"), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Find tool", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

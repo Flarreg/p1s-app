@@ -80,7 +80,7 @@ fun PrinterErrorCard(app: PrintDeckApp, s: uniffi.p1s_ffi.StatusSnapshot) {
     val detail = s.errorText?.let { "$it Printer code $shown." }
         ?: "The printer reports error $shown. Check the printer's screen for what it says."
     val tint = levelColor(AlertLevel.CRITICAL)
-    Surface(shape = RoundedCornerShape(20.dp), color = tint.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth().testTag("alert.printerError")) {
+    Surface(shape = RoundedCornerShape(16.dp), color = tint.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth().testTag("alert.printerError")) {
         Column(Modifier.clickable { app.open(AlertPlace.DEVICE) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
@@ -98,7 +98,7 @@ private fun AlertCard(app: PrintDeckApp, a: IssueAlert, here: AlertPlace?, onOpe
     var open by rememberSaveable(a.id) { mutableStateOf(a.level == AlertLevel.CRITICAL) }
     val tint = levelColor(a.level)
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = tint.copy(alpha = 0.12f),
         modifier = Modifier.fillMaxWidth().then(if (com.printdeck.android.ui.theme.LocalLook.current.reducedMotion) Modifier else Modifier.animateContentSize()).testTag("alert.${a.id}"),
     ) {

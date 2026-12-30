@@ -50,8 +50,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
+import com.printdeck.android.ui.OutlinedButton
+import com.printdeck.android.ui.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
@@ -125,7 +125,7 @@ fun DashboardScreen(app: PrintDeckApp, onOpenControls: () -> Unit, onOpenSetting
                 if (printer.isDemo) "Demo P1S" else printer.settings.value?.name?.ifBlank { null } ?: "Dashboard",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).padding(horizontal = 4.dp).testTag("dashboard.title"),
+                modifier = Modifier.weight(1f).padding(horizontal = 2.dp).testTag("dashboard.title"),
             )
             // Search everything: the iPad's ⌘K palette.
             androidx.compose.material3.IconButton(onClick = { app.openPage.value = "search" }, modifier = Modifier.testTag("open.search")) {
@@ -341,47 +341,51 @@ private fun JobHeader(app: PrintDeckApp, s: StatusSnapshot, f: Boolean, onStartP
             }
         }
         if (s.jobActive) {
-            // Wraps on a narrow phone: Pause, Skip parts, Follow in 3D and Stop don't fit one line.
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (s.state == JobState.PAUSED) {
-                    FilledTonalButton(
-                        onClick = { printer.perform("Resume", success = "Resumed") { it.resume() } },
-                        enabled = pending == null,
-                        modifier = Modifier.testTag("job.resume"),
-                    ) {
-                        Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(if (pending == "Resume") "Sending…" else "Resume")
+            // Two even rows: what changes the print (Pause or Resume, Stop), then what looks at it.
+            val sent by printer.lastSent.collectAsStateWithLifecycle()
+            val job = sent
+            val data = job?.bytes
+            var follow by remember { mutableStateOf(false) }
+            val gap = Arrangement.spacedBy(10.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = gap) {
+                    if (s.state == JobState.PAUSED) {
+                        FilledTonalButton(
+                            onClick = { printer.perform("Resume", success = "Resumed") { it.resume() } },
+                            enabled = pending == null,
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("job.resume"),
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(if (pending == "Resume") "Sending…" else "Resume")
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = { printer.perform("Pause", success = "Paused") { it.pause() } },
+                            enabled = pending == null,
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("job.pause"),
+                        ) {
+                            Icon(Icons.Outlined.Pause, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(if (pending == "Pause") "Sending…" else "Pause")
+                        }
                     }
-                } else {
                     FilledTonalButton(
-                        onClick = { printer.perform("Pause", success = "Paused") { it.pause() } },
+                        onClick = { if (confirmStop) askStop = true else printer.perform("Stop", success = "Print stopped") { it.stop() } },
                         enabled = pending == null,
-                        modifier = Modifier.testTag("job.pause"),
+                        colors = ButtonDefaults.filledTonalButtonColors(contentColor = com.printdeck.android.ui.theme.LocalStatusColors.current.red),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("job.stop"),
                     ) {
-                        Icon(Icons.Outlined.Pause, null); Spacer(Modifier.width(6.dp)); Text(if (pending == "Pause") "Sending…" else "Pause")
+                        Icon(Icons.Outlined.Stop, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(if (pending == "Stop") "Sending…" else "Stop")
                     }
                 }
-                OutlinedButton(onClick = { showSkip = true }, modifier = Modifier.testTag("job.skip")) {
-                    Text("Skip parts")
-                }
-                // Follow in 3D: the print path of the job this phone sent, at the layer printing now.
-                val sent by printer.lastSent.collectAsStateWithLifecycle()
-                val job = sent
-                val data = job?.bytes
-                if (job != null && data != null) {
-                    var follow by remember { mutableStateOf(false) }
-                    OutlinedButton(onClick = { follow = true }, modifier = Modifier.testTag("job.follow3d")) { Text("Follow in 3D") }
-                    if (follow) com.printdeck.android.ui.viewer.ViewerScreen(app, job.name, data, job.plate, startLayers = true, live = true) { follow = false }
-                }
-                OutlinedButton(
-                    onClick = { if (confirmStop) askStop = true else printer.perform("Stop", success = "Print stopped") { it.stop() } },
-                    enabled = pending == null,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("job.stop"),
-                ) {
-                    Icon(Icons.Outlined.Stop, null); Spacer(Modifier.width(6.dp)); Text(if (pending == "Stop") "Sending…" else "Stop")
+                Row(horizontalArrangement = gap) {
+                    OutlinedButton(onClick = { showSkip = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("job.skip")) {
+                        Text("Skip parts")
+                    }
+                    // Follow in 3D: the print path of the job this phone sent, at the layer printing now.
+                    if (job != null && data != null) {
+                        OutlinedButton(onClick = { follow = true }, modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("job.follow3d")) { Text("Follow in 3D") }
+                    } else Spacer(Modifier.weight(1f))
                 }
             }
+            if (follow && job != null && data != null) com.printdeck.android.ui.viewer.ViewerScreen(app, job.name, data, job.plate, startLayers = true, live = true) { follow = false }
         }
     }
     if (askStop) {

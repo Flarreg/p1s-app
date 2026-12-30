@@ -1,5 +1,7 @@
 package com.printdeck.android.ui.cad
 
+import com.printdeck.android.ui.OutlinedButton
+import com.printdeck.android.ui.SegmentedButton
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture

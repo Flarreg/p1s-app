@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,7 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SegmentedButton
+import com.printdeck.android.ui.SegmentedButton
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,12 +95,19 @@ fun PrintsScreen(app: PrintDeckApp, onStarted: () -> Unit, onOpenLibrary: () -> 
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Text("Prints", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
+        Text("Prints", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 2.dp))
         Section("Print a file", footer = "A sliced 3MF prints with its full settings. You can also share a 3MF to PrintDeck from another app.") {
-            Button(
-                onClick = { picker.launch(arrayOf("*/*")) },
-                modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("prints.choose"),
-            ) { Text("Choose a file") }
+            // A plain row, as in a settings list, not a lone button in a box.
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth().clickable { picker.launch(arrayOf("*/*")) }.heightIn(min = 56.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp).testTag("prints.choose"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.FileOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
+                Text("Choose a file", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             pickError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) }
         }
         // The iPad's Print queue and History screens, and its SD card screen, as three parts of one tab.
