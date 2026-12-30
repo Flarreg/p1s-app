@@ -1,5 +1,6 @@
 package com.printdeck.android.ui
 
+import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -114,7 +115,7 @@ fun pdSliderColors(): SliderColors {
     val c = MaterialTheme.colorScheme
     return SliderDefaults.colors(
         activeTrackColor = c.primary,
-        inactiveTrackColor = c.surfaceContainerHighest,
+        inactiveTrackColor = Color(0xFF464C52),
         disabledActiveTrackColor = c.onSurface.copy(alpha = 0.3f),
         disabledInactiveTrackColor = c.surfaceContainerHighest.copy(alpha = 0.6f),
         activeTickColor = Color.Transparent,
@@ -185,3 +186,37 @@ fun OutlinedButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) = androidx.compose.material3.OutlinedButton(onClick, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+
+/** A determinate bar: one even rounded track, with no gap or end dot. */
+@Composable
+fun LinearProgressIndicator(
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = Color(0xFF3A4046),
+    strokeCap: androidx.compose.ui.graphics.StrokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+    gapSize: androidx.compose.ui.unit.Dp = 0.dp,
+    drawStopIndicator: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {},
+) = androidx.compose.material3.LinearProgressIndicator(progress, modifier, color, trackColor, strokeCap, gapSize, drawStopIndicator)
+
+/** The same bar for work of unknown length. */
+@Composable
+fun LinearProgressIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = Color(0xFF3A4046),
+    strokeCap: androidx.compose.ui.graphics.StrokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+) = androidx.compose.material3.LinearProgressIndicator(modifier, color, trackColor, strokeCap, 0.dp)
+
+/** The value of a choice at the end of a settings row: grey text with up-and-down arrows, as Android and the iPad show a menu. */
+@Composable
+fun ChoiceButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    androidx.compose.material3.TextButton(
+        onClick = onClick, enabled = enabled, modifier = modifier,
+        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 4.dp),
+    ) {
+        androidx.compose.material3.Text(text, style = MaterialTheme.typography.bodyLarge)
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.UnfoldMore, null, Modifier.size(18.dp))
+    }
+}

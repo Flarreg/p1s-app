@@ -103,7 +103,7 @@ fun SetupScreen(app: PrintDeckApp, firstRun: Boolean, addingNew: Boolean = false
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .imePadding()
-            .padding(horizontal = 16.dp, vertical = 20.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp)
             .widthIn(max = 640.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {

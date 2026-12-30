@@ -150,9 +150,8 @@ fun SettingRow(app: PrintDeckApp, def: SettingDef, version: Int = 0) {
             when (val k = def.kind) {
                 is Kind.Toggle -> Switch(s.boolFlow(def.key).collectAsStateWithLifecycle().value, { set(it) }, enabled = enabled)
                 is Kind.Choice -> Box {
-                    TextButton(onClick = { choiceMenu = true }, enabled = enabled, modifier = Modifier.testTag("setting.${def.key}.choice")) {
-                        Text(k.options.firstOrNull { it.first == s.string(def.key) }?.second ?: "")
-                    }
+                    com.printdeck.android.ui.ChoiceButton(k.options.firstOrNull { it.first == s.string(def.key) }?.second ?: "", { choiceMenu = true },
+                        enabled = enabled, modifier = Modifier.testTag("setting.${def.key}.choice"))
                     DropdownMenu(expanded = choiceMenu, onDismissRequest = { choiceMenu = false }) {
                         k.options.forEach { (v, t) -> DropdownMenuItem(text = { Text(t) }, onClick = { choiceMenu = false; set(v) }, modifier = Modifier.testTag("setting.${def.key}.option.$v")) }
                     }

@@ -412,7 +412,7 @@ fun PrefChoice(app: PrintDeckApp, title: String, key: String, default: String, o
     Row(Modifier.fillMaxWidth().clickable { open = true }.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f))
         Box {
-            TextButton(onClick = { open = true }) { Text(options.firstOrNull { it.first == cur }?.second ?: "") }
+            com.printdeck.android.ui.ChoiceButton(options.firstOrNull { it.first == cur }?.second ?: "", { open = true })
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 options.forEach { (v, t) -> DropdownMenuItem(text = { Text(t) }, onClick = { open = false; app.prefs.set(key, v) }) }
             }
@@ -811,7 +811,7 @@ private fun ColumnScope.SpoolList(app: PrintDeckApp) {
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${s.gramsLeft.toInt()} g left", color = if (s.gramsLeft <= low) orange else MaterialTheme.colorScheme.onSurface)
-                    androidx.compose.material3.LinearProgressIndicator(progress = { (s.gramsLeft / maxOf(1.0, s.fullGrams)).toFloat().coerceIn(0f, 1f) },
+                    com.printdeck.android.ui.LinearProgressIndicator(progress = { (s.gramsLeft / maxOf(1.0, s.fullGrams)).toFloat().coerceIn(0f, 1f) },
                         modifier = Modifier.width(90.dp))
                 }
             }
